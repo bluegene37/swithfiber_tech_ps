@@ -84,8 +84,28 @@ void main() {
     late AppDatabase db;
     late JobRepository repository;
 
+    // Gene - Nov, 29, 2026: Deterministic polling helper replacing brittle 50ms delays under parallel CI load.
+    Future<void> waitForCondition(
+      bool Function() predicate, {
+      Duration timeout = const Duration(seconds: 3),
+      Duration step = const Duration(milliseconds: 20),
+    }) async {
+      final deadline = DateTime.now().add(timeout);
+      while (!predicate() && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(step);
+      }
+    }
+
+    /*
     setUp(() {
       db = AppDatabase.forTesting();
+      repository = JobRepository(db.jobOrdersDao, api: MockJobOrdersApi());
+    });
+    */
+    // Gene - Nov, 29, 2026: Await PowerSync database schema readiness before starting test operations.
+    setUp(() async {
+      db = AppDatabase.forTesting();
+      await db.ready;
       repository = JobRepository(db.jobOrdersDao, api: MockJobOrdersApi());
     });
 
@@ -109,7 +129,9 @@ void main() {
       );
       addTearDown(() => signals.dispose());
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot hydration.
+      await waitForCondition(() => signals.allJobs.value.length == 1);
 
       expect(signals.allJobs.value.length, 1);
       expect(signals.newJobAlert.value, isNull);
@@ -126,7 +148,10 @@ void main() {
       );
       addTearDown(() => signals.dispose());
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for the initial empty snapshot emission before inserting.
+      final initialRef = signals.allJobs.value;
+      await waitForCondition(() => !identical(signals.allJobs.value, initialRef));
       expect(signals.newJobAlert.value, isNull);
 
       final newJob = createSampleJob(
@@ -137,7 +162,9 @@ void main() {
       );
       await db.jobOrdersDao.insertOrUpdateJob(newJob);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for newJobAlert signal emission.
+      await waitForCondition(() => signals.newJobAlert.value != null);
 
       expect(signals.newJobAlert.value, isNotNull);
       expect(signals.newJobAlert.value?.id, 502);
@@ -158,7 +185,10 @@ void main() {
       );
       addTearDown(() => signals.dispose());
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot emission.
+      final initialRef = signals.allJobs.value;
+      await waitForCondition(() => !identical(signals.allJobs.value, initialRef));
 
       final completedJob = createSampleJob(
         id: 503,
@@ -168,7 +198,9 @@ void main() {
       );
       await db.jobOrdersDao.insertOrUpdateJob(completedJob);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for completed job to propagate through watch stream.
+      await waitForCondition(() => signals.allJobs.value.any((j) => j.id == 503));
 
       expect(signals.newJobAlert.value, isNull);
       expect(alertedJob, isNull);
@@ -185,7 +217,10 @@ void main() {
       addTearDown(() => signals.dispose());
 
       signals.setTechnicianEmail('tech@switchfiber.ph');
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot after scoping technician email.
+      final initialRef = signals.allJobs.value;
+      await waitForCondition(() => !identical(signals.allJobs.value, initialRef));
 
       final otherTechJob = createSampleJob(
         id: 504,
@@ -196,7 +231,9 @@ void main() {
       );
       await db.jobOrdersDao.insertOrUpdateJob(otherTechJob);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for other technician's job to reach allJobs.
+      await waitForCondition(() => signals.allJobs.value.any((j) => j.id == 504));
 
       expect(signals.newJobAlert.value, isNull);
       expect(alertedJob, isNull);
@@ -210,7 +247,9 @@ void main() {
       );
       await db.jobOrdersDao.insertOrUpdateJob(myJob);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for assigned job alert emission.
+      await waitForCondition(() => signals.newJobAlert.value?.id == 505);
 
       expect(signals.newJobAlert.value?.id, 505);
       expect(alertedJob?.id, 505);
@@ -236,7 +275,9 @@ void main() {
       addTearDown(() => signals.dispose());
 
       signals.setTechnicianEmail('tech@switchfiber.ph');
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot containing job 506.
+      await waitForCondition(() => signals.allJobs.value.any((j) => j.id == 506));
 
       expect(signals.newJobAlert.value, isNull);
       expect(alertedJob, isNull);
@@ -250,7 +291,9 @@ void main() {
       );
       await db.jobOrdersDao.insertOrUpdateJob(reassignedJob);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for reassigned job alert emission.
+      await waitForCondition(() => signals.newJobAlert.value?.id == 506);
 
       expect(signals.newJobAlert.value?.id, 506);
       expect(alertedJob?.id, 506);

@@ -87,8 +87,27 @@ void main() {
   group('ServiceOrdersSignals New Service Order Alert Signal Tests', () {
     late AppDatabase db;
 
+    // Gene - Nov, 29, 2026: Deterministic polling helper replacing brittle 50ms delays under parallel CI load.
+    Future<void> waitForCondition(
+      bool Function() predicate, {
+      Duration timeout = const Duration(seconds: 3),
+      Duration step = const Duration(milliseconds: 20),
+    }) async {
+      final deadline = DateTime.now().add(timeout);
+      while (!predicate() && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(step);
+      }
+    }
+
+    /*
     setUp(() {
       db = AppDatabase.forTesting();
+    });
+    */
+    // Gene - Nov, 29, 2026: Await PowerSync database schema readiness before starting test operations.
+    setUp(() async {
+      db = AppDatabase.forTesting();
+      await db.ready;
     });
 
     tearDown(() async {
@@ -112,7 +131,9 @@ void main() {
       );
       addTearDown(() => signals.dispose());
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot hydration.
+      await waitForCondition(() => signals.allOrders.value.length == 1);
 
       expect(signals.allOrders.value.length, 1);
       expect(signals.newOrderAlert.value, isNull);
@@ -130,7 +151,10 @@ void main() {
       );
       addTearDown(() => signals.dispose());
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for the initial empty snapshot emission before inserting.
+      final initialRef = signals.allOrders.value;
+      await waitForCondition(() => !identical(signals.allOrders.value, initialRef));
       expect(signals.newOrderAlert.value, isNull);
 
       final newOrder = createSampleOrder(
@@ -141,7 +165,9 @@ void main() {
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(newOrder);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for newOrderAlert signal emission.
+      await waitForCondition(() => signals.newOrderAlert.value != null);
 
       expect(signals.newOrderAlert.value, isNotNull);
       expect(signals.newOrderAlert.value?.id, 602);
@@ -162,7 +188,10 @@ void main() {
       );
       addTearDown(() => signals.dispose());
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot emission.
+      final initialRef = signals.allOrders.value;
+      await waitForCondition(() => !identical(signals.allOrders.value, initialRef));
 
       // Insert Done service order
       final doneOrder = createSampleOrder(
@@ -173,7 +202,9 @@ void main() {
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(doneOrder);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for Done order to propagate through watch stream.
+      await waitForCondition(() => signals.allOrders.value.any((o) => o.id == 603));
       expect(signals.newOrderAlert.value, isNull);
       expect(alertedOrder, isNull);
 
@@ -186,7 +217,9 @@ void main() {
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(resolvedOrder);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for Resolved order to propagate through watch stream.
+      await waitForCondition(() => signals.allOrders.value.any((o) => o.id == 604));
       expect(signals.newOrderAlert.value, isNull);
       expect(alertedOrder, isNull);
     });
@@ -203,7 +236,10 @@ void main() {
       addTearDown(() => signals.dispose());
 
       signals.setTechnicianEmail('tech1@switchfiber.ph');
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot after scoping technician email.
+      final initialRef = signals.allOrders.value;
+      await waitForCondition(() => !identical(signals.allOrders.value, initialRef));
 
       final otherTechOrder = createSampleOrder(
         id: 605,
@@ -213,7 +249,9 @@ void main() {
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(otherTechOrder);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for other technician's order to reach allOrders.
+      await waitForCondition(() => signals.allOrders.value.any((o) => o.id == 605));
       expect(signals.newOrderAlert.value, isNull);
       expect(alertedOrder, isNull);
     });
@@ -237,7 +275,9 @@ void main() {
       addTearDown(() => signals.dispose());
 
       signals.setTechnicianEmail('tech1@switchfiber.ph');
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for initial snapshot containing order 606.
+      await waitForCondition(() => signals.allOrders.value.any((o) => o.id == 606));
 
       expect(signals.newOrderAlert.value, isNull);
 
@@ -250,7 +290,9 @@ void main() {
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(reassignedOrder);
 
-      await Future.delayed(const Duration(milliseconds: 50));
+      // await Future.delayed(const Duration(milliseconds: 50));
+      // Gene - Nov, 29, 2026: Wait deterministically for reassigned order alert emission.
+      await waitForCondition(() => signals.newOrderAlert.value?.id == 606);
       expect(signals.newOrderAlert.value?.id, 606);
       expect(alertedOrder?.id, 606);
     });

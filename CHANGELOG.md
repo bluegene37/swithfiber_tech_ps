@@ -21,6 +21,7 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 - **Android AGP 9 WorkManager Build.** Upgraded `workmanager` to `^0.10.10` (`workmanager_android 0.10.9`) to fix Kotlin compilation under AGP 9 with `android.builtInKotlin=false` and improve Android 16 background isolate reliability.
 - **Terminal Ghost Start Locks & Active Order Banner.** Tightened `ServiceOrderDto.isOpen` and active Repairs filtering so completed/cancelled history rows cannot silently hide `Start` buttons, excluded site-exception Job Orders (`Rescheduled`/`Failed`) from holding active locks, and added a persistent active-order banner with one-tap *Finish* across Job Orders and Service Orders.
 - **iOS TestFlight `BGTaskScheduler` Launch Crash.** Pre-registered `dev.genexis.swithfibertech.backgroundSync` and `WorkmanagerPlugin.setPluginRegistrantCallback` during `AppDelegate.didFinishLaunchingWithOptions` (and set `initialDelay: 15m` in `BackgroundSyncService`) so `workmanager_apple` never registers a launch handler after app launch finishes.
+- **Signal Skeleton Timer Cleanup & CI Alert Test Stability.** Made the 900 ms initial-load skeleton timer in `JobsSignals` and `LcpNapSignals` cancellable and disposal-aware to prevent post-dispose timer leaks, and replaced hardcoded 50 ms delays in new job and service-order alert tests with deterministic condition polling.
 
 ## [1.0.3] - 2026-11-07
 
