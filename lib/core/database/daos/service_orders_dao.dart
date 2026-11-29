@@ -22,6 +22,7 @@ class ServiceOrdersDao {
   Future<List<ServiceOrderDto>> getAllOrders() async =>
       _map(await _db.getAll('SELECT * FROM $table $_byIdDesc'));
 
+  /*
   // Gene - Nov, 28, 2026: Paginated local SQLite history query (ORDER BY modified_date DESC LIMIT ? OFFSET ?) for PowerSync v13 on-demand service order history.
   Future<List<ServiceOrderDto>> getHistoryOrdersPage({
     int limit = 50,
@@ -45,6 +46,69 @@ class ServiceOrdersDao {
     final sql = 'SELECT * FROM $table WHERE ${whereParts.join(' AND ')} '
         'ORDER BY COALESCE(modified_date, date_installed, updated_at) DESC, CAST(id AS INTEGER) DESC '
         'LIMIT ? OFFSET ?';
+    params.addAll([limit, offset]);
+    return _map(await _db.getAll(sql, params));
+  }
+  */
+  // Gene - Nov, 29, 2026: Extended paginated history SQLite query with optional statusFilter, city, and search parameters matching JobOrdersDao.
+  Future<List<ServiceOrderDto>> getHistoryOrdersPage({
+    int limit = 50,
+    int offset = 0,
+    String? technicianEmail,
+    String? statusFilter,
+    String? city,
+    String? search,
+  }) async {
+    const failedExpr =
+        "(LOWER(COALESCE(visit_status, '')) IN ('failed', 'cancelled', 'canceled') OR "
+        "LOWER(COALESCE(support_status, '')) IN ('cancelled', 'canceled'))";
+    final whereParts = <String>[
+      "(LOWER(COALESCE(visit_status, '')) IN ('done', 'failed', 'resolved', 'completed', 'cancelled', 'canceled') OR "
+          "LOWER(COALESCE(support_status, '')) IN ('resolved', 'closed', 'completed', 'done', 'cancelled', 'canceled'))",
+    ];
+    final params = <Object?>[];
+
+    final cleanEmail = technicianEmail?.trim().toLowerCase();
+    if (cleanEmail != null && cleanEmail.isNotEmpty) {
+      whereParts.add(
+        "(TRIM(COALESCE(assigned_email, '')) = '' OR LOWER(assigned_email) = ?)",
+      );
+      params.add(cleanEmail);
+    }
+
+    final cleanStatus = statusFilter?.trim().toLowerCase();
+    if (cleanStatus == 'failed') {
+      whereParts.add(failedExpr);
+    } else if (cleanStatus == 'done') {
+      whereParts.add('NOT $failedExpr');
+    }
+
+    final cleanCity = city?.trim().toLowerCase();
+    if (cleanCity != null && cleanCity.isNotEmpty) {
+      whereParts.add("LOWER(COALESCE(city, '')) = ?");
+      params.add(cleanCity);
+    }
+
+    final cleanSearch = search?.trim().toLowerCase();
+    if (cleanSearch != null && cleanSearch.isNotEmpty) {
+      final pattern = '%$cleanSearch%';
+      whereParts.add(
+        "(LOWER(COALESCE(account_number, '')) LIKE ? OR "
+        "LOWER(COALESCE(full_name, '')) LIKE ? OR "
+        "LOWER(COALESCE(address, '')) LIKE ? OR "
+        "LOWER(COALESCE(barangay, '')) LIKE ? OR "
+        "LOWER(COALESCE(city, '')) LIKE ? OR "
+        "LOWER(COALESCE(concern, '')) LIKE ? OR "
+        "LOWER(COALESCE(id, '')) LIKE ? OR "
+        "LOWER('so-' || CASE WHEN length(COALESCE(id, '')) < 4 "
+        "THEN substr('0000' || COALESCE(id, ''), -4, 4) ELSE COALESCE(id, '') END) LIKE ?)",
+      );
+      params.addAll(List<Object?>.filled(8, pattern));
+    }
+
+    final sql = 'SELECT * FROM $table WHERE ${whereParts.join(' AND ')} '
+        'ORDER BY COALESCE(modified_date, tech_modified_date, stop_timestamp, created_date, date_installed, updated_at) DESC, '
+        'CAST(id AS INTEGER) DESC LIMIT ? OFFSET ?';
     params.addAll([limit, offset]);
     return _map(await _db.getAll(sql, params));
   }

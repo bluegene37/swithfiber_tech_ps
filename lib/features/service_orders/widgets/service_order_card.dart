@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+// Gene - Nov, 29, 2026: Added services.dart for Copy contact clipboard parity with Job Orders.
+import 'package:flutter/services.dart';
 // Gene - Nov, 20, 2026: Added signals_flutter import for reactive unread NEW tag display on ServiceOrderCard.
 import 'package:signals_flutter/signals_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -561,6 +563,7 @@ class ServiceOrderCard extends StatelessWidget {
 }
 */
 // Gene - Nov, 26, 2026: Redesigned ServiceOrderCard to share Job Order's expandable StatusRailRow layout with distinct violet colorway, Start/Stop/Start Again bar, and 4-action footer.
+/*
 class ServiceOrderCard extends StatefulWidget {
   final ServiceOrderDto order;
   final ServiceOrdersSignals signals;
@@ -579,6 +582,27 @@ class ServiceOrderCard extends StatefulWidget {
   @override
   State<ServiceOrderCard> createState() => _ServiceOrderCardState();
 }
+*/
+// Gene - Nov, 29, 2026: Added optional readOnly flag to ServiceOrderCard for view-only detail presentation parity.
+class ServiceOrderCard extends StatefulWidget {
+  final ServiceOrderDto order;
+  final ServiceOrdersSignals signals;
+  final LcpNapSignals? lcpNapSignals;
+  final JobsSignals? jobsSignals;
+  final bool readOnly;
+
+  const ServiceOrderCard({
+    super.key,
+    required this.order,
+    required this.signals,
+    this.lcpNapSignals,
+    this.jobsSignals,
+    this.readOnly = false,
+  });
+
+  @override
+  State<ServiceOrderCard> createState() => _ServiceOrderCardState();
+}
 
 class _ServiceOrderCardState extends State<ServiceOrderCard> {
   bool _isExpanded = false;
@@ -588,6 +612,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
     setState(() => _isExpanded = !_isExpanded);
   }
 
+  /*
   void _openDetails(ServiceOrderDto order) {
     widget.signals.markOrderAsRead(order.id);
     Navigator.of(context).push(
@@ -601,7 +626,25 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       ),
     );
   }
+  */
+  // Gene - Nov, 29, 2026: Forward readOnly and initialOrder to ServiceOrderDetailScreen so finished/rescheduled tickets always open cleanly in view-only mode.
+  void _openDetails(ServiceOrderDto order) {
+    widget.signals.markOrderAsRead(order.id);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ServiceOrderDetailScreen(
+          orderId: order.id,
+          signals: widget.signals,
+          lcpNapSignals: widget.lcpNapSignals,
+          jobsSignals: widget.jobsSignals,
+          readOnly: widget.readOnly || order.isHistory,
+          initialOrder: order,
+        ),
+      ),
+    );
+  }
 
+  /*
   (String, Color, Color) _statusVisuals(
     BuildContext context,
     ServiceOrderDto order,
@@ -635,6 +678,61 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       AppTheme.serviceOrderInkOf(context),
     );
   }
+  */
+  // Gene - Nov, 29, 2026: Align Service Order rail and status ink visuals with Job Orders (Pending sync -> Finished/Failed -> Rescheduled -> Priority/Scheduled).
+  (String, Color, Color) _statusVisuals(
+    BuildContext context,
+    ServiceOrderDto order,
+  ) {
+    if (!order.isSynced) {
+      return ('Pending sync', AppTheme.warning, AppTheme.warningInkOf(context));
+    }
+    final rawStatus = order.visitStatus?.trim().isNotEmpty == true
+        ? order.visitStatus!.trim()
+        : order.supportStatus.trim();
+    if (order.isHistory) {
+      if (order.isFailedOrCancelled) {
+        return (
+          rawStatus.isNotEmpty ? rawStatus : 'Failed',
+          AppTheme.danger,
+          AppTheme.dangerInkOf(context),
+        );
+      }
+      return (
+        rawStatus.isNotEmpty ? rawStatus : 'Done',
+        AppTheme.success,
+        AppTheme.successInkOf(context),
+      );
+    }
+    if (order.isRescheduled) {
+      return (
+        rawStatus.toLowerCase().startsWith('reschedule')
+            ? rawStatus
+            : 'Rescheduled',
+        AppTheme.warning,
+        AppTheme.warningInkOf(context),
+      );
+    }
+    if (order.isUrgent) {
+      return (
+        rawStatus.isNotEmpty ? rawStatus : 'Open',
+        AppTheme.danger,
+        AppTheme.dangerInkOf(context),
+      );
+    }
+    if ((order.priorityLevel ?? '').toLowerCase().contains('high')) {
+      return (
+        rawStatus.isNotEmpty ? rawStatus : 'Open',
+        AppTheme.warning,
+        AppTheme.warningInkOf(context),
+      );
+    }
+    return (
+      rawStatus.isNotEmpty ? rawStatus : 'Scheduled',
+      AppTheme.serviceOrderAccent,
+      AppTheme.serviceOrderInkOf(context),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -647,7 +745,12 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
             .where((o) => o.id == widget.order.id)
             .firstOrNull ??
         widget.order;
+    /*
     final isTimingLocked = order.isOpen && !order.isTimingInProgress;
+    */
+    // Gene - Nov, 29, 2026: Lock Navigate/Call/SMS/Details only for workable (open, non-rescheduled) tickets before Start; Rescheduled and Finished tickets stay view-only unlocked like Job Orders.
+    final isTimingLocked =
+        !widget.readOnly && order.canWork && !order.isTimingInProgress;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isUrgent = order.isUrgent;
     final (statusLabel, railColor, statusInk) = _statusVisuals(context, order);
@@ -680,17 +783,23 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       if (order.plan?.trim().isNotEmpty == true) order.plan!.trim(),
     ].join(' · ');
 
+    /*
     final isNew = order.isOpen && !signals.isOrderRead(order.id);
+    */
+    // Gene - Nov, 29, 2026: Only mark open, non-rescheduled (scheduled) Service Orders as NEW, matching Job Orders.
+    final isNew =
+        !widget.readOnly && order.isScheduled && !signals.isOrderRead(order.id);
     final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
 
     return StatusRailRow(
       leading: distanceStr,
       railColor: railColor,
       statusInk: statusInk,
-      borderColor: isUrgent
+      borderColor: (isUrgent && !order.isRescheduled && !order.isHistory)
           ? AppTheme.danger
           : AppTheme.serviceOrderSubtleBorderOf(context),
-      borderWidth: isUrgent ? 1.5 : 1.0,
+      borderWidth:
+          (isUrgent && !order.isRescheduled && !order.isHistory) ? 1.5 : 1.0,
       headerBadge: Wrap(
         spacing: 6,
         runSpacing: 4,
@@ -774,6 +883,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
         tooltip: _isExpanded ? 'Collapse details' : 'Expand details',
         onPressed: _toggleExpanded,
       ),
+      /*
       trailing: Tooltip(
         message: isTimingLocked
             ? (order.isTimingFinished
@@ -831,6 +941,71 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
               ],
             )
           : null,
+      */
+      // Gene - Nov, 29, 2026: Lock trailing report shortcut on Rescheduled, unstarted, and finished Service Orders (and add Copy contact in expanded body) matching Job Order _JobRow.
+      trailing: () {
+        final isTrailingLocked =
+            widget.readOnly || order.isRescheduled || isTimingLocked;
+        final trailingTooltip = widget.readOnly
+            ? 'View only'
+            : order.isRescheduled
+                ? 'Rescheduled (report locked)'
+                : isTimingLocked
+                    ? (order.isTimingFinished
+                        ? 'Work finished (tap Start Again to open)'
+                        : 'Tap Start to open ticket')
+                    : 'Open repair ticket';
+        return Tooltip(
+          message: trailingTooltip,
+          child: InkWell(
+            key: ValueKey('service_order_card_tap_${order.id}'),
+            onTap: isTrailingLocked ? null : () => _openDetails(order),
+            child: SizedBox(
+              width: 48,
+              child: Center(
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 26,
+                  color: isTrailingLocked
+                      ? (isDark ? Colors.white24 : Colors.black26)
+                      : AppTheme.serviceOrderAccent,
+                ),
+              ),
+            ),
+          ),
+        );
+      }(),
+      extra: _isExpanded
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (place.isNotEmpty)
+                  _ServiceDetailLine(
+                    icon: Icons.location_on_outlined,
+                    text: place,
+                  ),
+                if (plant.isNotEmpty)
+                  _ServiceDetailLine(
+                    icon: Icons.hub_outlined,
+                    text: plant,
+                    mono: true,
+                  ),
+                if (planOrProvider.isNotEmpty)
+                  _ServiceDetailLine(
+                    icon: Icons.wifi_rounded,
+                    text: planOrProvider,
+                  ),
+                if (order.contactNumber.trim().isNotEmpty ||
+                    order.emailAddress.trim().isNotEmpty)
+                  _ServiceContactLines(
+                    phone: order.contactNumber.trim(),
+                    email: order.emailAddress.trim(),
+                    enabled: !isTimingLocked,
+                  ),
+              ],
+            )
+          : null,
       /*
       timingBar: (order.isOpen || order.isTimingStarted)
           ? Watch((context) {
@@ -851,6 +1026,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                 restartLabel: 'Start Again',
                 accentColor: AppTheme.serviceOrderAccent,
       */
+      /*
       // Gene - Nov, 28, 2026: Also check concurrent in-flight busyTiming IDs and display which active order is locking Start.
       timingBar: ((!order.isRescheduled || order.isTimingInProgress) &&
               (order.isOpen || order.isTimingStarted))
@@ -873,6 +1049,36 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                   ? 'Finish JO #${activeJob.id} first'
                   : (activeOrder != null && activeOrder.id != order.id)
                       ? 'Finish ${activeOrder.accountNumber} first'
+                      : 'Finish active order first';
+      */
+      // Gene - Nov, 29, 2026: Only show timingBar for open Service Orders (never finished/history cards) and use safe SO code fallback in lockedHint.
+      timingBar: (!widget.readOnly &&
+              order.isOpen &&
+              (!order.isRescheduled || order.isTimingInProgress))
+          ? Watch((context) {
+              final isBusy =
+                  signals.busyTimingOrderIds.value.contains(order.id);
+              final activeOrder = signals.activeStartedOrder.value;
+              final activeJob = widget.jobsSignals?.activeStartedJob.value;
+              final hasOtherBusyJob =
+                  widget.jobsSignals?.busyTimingJobIds.value.isNotEmpty ??
+                      false;
+              final hasOtherBusyOrder =
+                  signals.busyTimingOrderIds.value.any((id) => id != order.id);
+              final hasOtherActiveOrder =
+                  (activeOrder != null && activeOrder.id != order.id) ||
+                      activeJob != null ||
+                      hasOtherBusyJob ||
+                      hasOtherBusyOrder;
+              final activeOrderCode = activeOrder != null
+                  ? (activeOrder.accountNumber.trim().isNotEmpty
+                      ? activeOrder.accountNumber.trim()
+                      : 'SO-${activeOrder.id.toString().padLeft(4, '0')}')
+                  : '';
+              final lockedHint = activeJob != null
+                  ? 'Finish JO #${activeJob.id} first'
+                  : (activeOrder != null && activeOrder.id != order.id)
+                      ? 'Finish $activeOrderCode first'
                       : 'Finish active order first';
               return WorkTimingBar(
                 status: order.workTimingStatus,
@@ -1030,6 +1236,213 @@ class _ServiceDetailLine extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// Gene - Nov, 29, 2026: Contact lines with Copy contact button matching Job Orders _ContactLines.
+class _ServiceContactLines extends StatelessWidget {
+  final String phone;
+  final String email;
+  final bool enabled;
+
+  const _ServiceContactLines({
+    required this.phone,
+    required this.email,
+    this.enabled = true,
+  });
+
+  /*
+  @override
+  Widget build(BuildContext context) {
+    final copyText = [
+      if (phone.isNotEmpty) phone,
+      if (email.isNotEmpty) email,
+    ].join(' · ');
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (phone.isNotEmpty)
+                _ServiceDetailLine(icon: Icons.call_outlined, text: phone),
+              if (email.isNotEmpty)
+                _ServiceDetailLine(
+                    icon: Icons.alternate_email_rounded, text: email),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Copy contact',
+          icon: const Icon(Icons.copy_rounded, size: 20),
+          onPressed: (!enabled || copyText.isEmpty)
+              ? null
+              : () {
+                  Clipboard.setData(ClipboardData(text: copyText));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Copied $copyText'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+        ),
+      ],
+    );
+  }
+  */
+  /*
+  // Gene - Nov, 29, 2026: Keep email full-width above 1.3x text scale so expanded ServiceOrderCard stays compact on 402dp viewports.
+  @override
+  Widget build(BuildContext context) {
+    final copyText = [
+      if (phone.isNotEmpty) phone,
+      if (email.isNotEmpty) email,
+    ].join(' · ');
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+
+    Widget copyButton({bool compact = false}) => IconButton(
+          tooltip: 'Copy contact',
+          icon: const Icon(Icons.copy_rounded, size: 20),
+          padding: compact ? EdgeInsets.zero : null,
+          visualDensity: compact ? VisualDensity.compact : null,
+          constraints: compact
+              ? const BoxConstraints(minWidth: 28, minHeight: 28)
+              : null,
+          onPressed: (!enabled || copyText.isEmpty)
+              ? null
+              : () {
+                  Clipboard.setData(ClipboardData(text: copyText));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Copied $copyText'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+        );
+
+    if (scale > 1.3) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (phone.isNotEmpty)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: _ServiceDetailLine(
+                    icon: Icons.call_outlined,
+                    text: phone,
+                  ),
+                ),
+                copyButton(compact: true),
+              ],
+            ),
+          if (email.isNotEmpty)
+            phone.isEmpty
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: _ServiceDetailLine(
+                          icon: Icons.alternate_email_rounded,
+                          text: email,
+                        ),
+                      ),
+                      copyButton(compact: true),
+                    ],
+                  )
+                : _ServiceDetailLine(
+                    icon: Icons.alternate_email_rounded,
+                    text: email,
+                  ),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (phone.isNotEmpty)
+                _ServiceDetailLine(icon: Icons.call_outlined, text: phone),
+              if (email.isNotEmpty)
+                _ServiceDetailLine(
+                    icon: Icons.alternate_email_rounded, text: email),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+        copyButton(),
+      ],
+    );
+  }
+  */
+  // Gene - Nov, 29, 2026: Above 1.3x text scale use full-width tap-to-copy contact lines so 200% text never wraps onto extra lines and steals viewport space.
+  @override
+  Widget build(BuildContext context) {
+    final copyText = [
+      if (phone.isNotEmpty) phone,
+      if (email.isNotEmpty) email,
+    ].join(' · ');
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+
+    final VoidCallback? onCopy = (!enabled || copyText.isEmpty)
+        ? null
+        : () {
+            Clipboard.setData(ClipboardData(text: copyText));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Copied $copyText'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          };
+
+    final lines = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (phone.isNotEmpty)
+          _ServiceDetailLine(icon: Icons.call_outlined, text: phone),
+        if (email.isNotEmpty)
+          _ServiceDetailLine(icon: Icons.alternate_email_rounded, text: email),
+      ],
+    );
+
+    if (scale > 1.3) {
+      return Tooltip(
+        message: 'Copy contact',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onCopy,
+          child: lines,
+        ),
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(child: lines),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Copy contact',
+          icon: const Icon(Icons.copy_rounded, size: 20),
+          onPressed: onCopy,
+        ),
+      ],
     );
   }
 }

@@ -28,6 +28,8 @@ import '../../../core/sync/powersync_service.dart';
 // Gene - Nov, 25, 2026: Added shared work timing helpers and AuthSignals for Start/Finish timing tracking.
 import '../../../core/widgets/work_timing_bar.dart';
 import '../../auth/signals/auth_signals.dart';
+// Gene - Nov, 29, 2026: Reuse HistoryRange from jobs_signals for Service Order finished-history date filtering parity.
+import '../../jobs/signals/jobs_signals.dart' show HistoryRange;
 import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import '../services/service_orders_api.dart';
@@ -35,6 +37,17 @@ import '../services/service_orders_sync_worker.dart';
 
 // Gene - Nov, 23, 2026: Added sort mode for Repairs queue (Priority vs Nearest GPS).
 enum ServiceOrderSort { priority, nearest }
+
+// Gene - Nov, 29, 2026: History status filter for finished Service Orders matching JobsSignals parity.
+enum ServiceOrderHistoryStatusFilter {
+  all('All'),
+  done('Done / Resolved'),
+  failed('Failed / Cancelled');
+
+  const ServiceOrderHistoryStatusFilter(this.label);
+
+  final String label;
+}
 
 /// Signals state container for Service Orders (repairs, maintenance, swaps).
 /// Connects reactive local persistence and the background sync worker.
@@ -117,7 +130,10 @@ class ServiceOrdersSignals {
       runInTransaction;
   // Gene - Nov, 27, 2026: Flag callback indicating live PowerSync replication is active.
   final bool Function() _isReplicatedMode;
+  // Gene - Nov, 29, 2026: Injectable clock for Service Order history date windows matching JobsSignals.
+  final DateTime Function() clock;
 
+  /*
   // Gene - Nov, 28, 2026: Accept optional PendingAttachmentsDao and transaction runner for atomic photo queuing.
   ServiceOrdersSignals({
     ServiceOrdersApi? api,
@@ -133,6 +149,24 @@ class ServiceOrdersSignals {
         _storage = storage ?? SecureStorageService.instance,
         _isReplicatedMode = isReplicatedMode ??
             (() => PowerSyncService.instance.isReplicatedMode) {
+  */
+  // Gene - Nov, 29, 2026: Accept optional clock parameter alongside existing DAOs and callbacks.
+  ServiceOrdersSignals({
+    ServiceOrdersApi? api,
+    this.dao,
+    this.onNewOrderAlert,
+    SecureStorageService? storage,
+    SyncErrorLogsDao? errorLog,
+    this.timingHistory,
+    this.pendingAttachments,
+    this.runInTransaction,
+    bool Function()? isReplicatedMode,
+    DateTime Function()? clock,
+  })  : api = api ?? ServiceOrdersApi(),
+        _storage = storage ?? SecureStorageService.instance,
+        _isReplicatedMode = isReplicatedMode ??
+            (() => PowerSyncService.instance.isReplicatedMode),
+        clock = clock ?? DateTime.now {
     if (dao != null) {
       /*
       syncWorker = ServiceOrdersSyncWorker(
@@ -182,6 +216,7 @@ class ServiceOrdersSignals {
     }
   }
 
+  /*
   Future<List<ServiceOrderDto>> getHistoryOrdersPage({
     int limit = 50,
     int offset = 0,
@@ -193,6 +228,30 @@ class ServiceOrdersSignals {
       limit: limit,
       offset: offset,
       technicianEmail: technicianEmail ?? this.technicianEmail.value,
+    );
+  }
+  */
+  // Gene - Nov, 29, 2026: Forward optional statusFilter, city, and search filters to ServiceOrdersDao.getHistoryOrdersPage.
+  Future<List<ServiceOrderDto>> getHistoryOrdersPage({
+    int limit = 50,
+    int offset = 0,
+    String? technicianEmail,
+    String? statusFilter,
+    String? city,
+    String? search,
+  }) async {
+    final activeDao = dao;
+    if (activeDao == null) return const [];
+    final effectiveEmail = onlyAssignedToMe.value
+        ? (technicianEmail ?? this.technicianEmail.value)
+        : null;
+    return activeDao.getHistoryOrdersPage(
+      limit: limit,
+      offset: offset,
+      technicianEmail: effectiveEmail,
+      statusFilter: statusFilter,
+      city: city,
+      search: search,
     );
   }
 
@@ -554,6 +613,7 @@ class ServiceOrdersSignals {
   late final ReadonlySignal<int> totalCount =
       computed(() => filteredOrders.value.length);
 
+  /*
   // Gene - Nov, 20, 2026: Count only unread open service orders scoped to the technician for the Repairs navigation bubble and launcher badge.
   late final ReadonlySignal<int> unreadCount = computed(() {
     final read = readOrderIds.value;
@@ -569,6 +629,50 @@ class ServiceOrdersSignals {
       return !read.contains(order.id);
     }).length;
   });
+  */
+  // Gene - Nov, 29, 2026: Exclude Rescheduled and closed service orders from unreadCount and unread NEW tags, matching Job Orders' unreadScheduledCount rule.
+  late final ReadonlySignal<int> unreadCount = computed(() {
+    final read = readOrderIds.value;
+    final onlyMe = onlyAssignedToMe.value;
+    final email = technicianEmail.value?.trim();
+    return allOrders.value.where((order) {
+      if (!order.isScheduled) return false;
+      if (onlyMe &&
+          (email != null && email.isNotEmpty) &&
+          !order.isAssignedTo(email)) {
+        return false;
+      }
+      return !read.contains(order.id);
+    }).length;
+  });
+
+  // Gene - Nov, 29, 2026: Scheduled, Rescheduled, and Unsynced counts for Service Orders parity with JobsSignals.
+  bool _matchesScope(ServiceOrderDto order) {
+    final onlyMe = onlyAssignedToMe.value;
+    final email = technicianEmail.value?.trim();
+    if (onlyMe &&
+        email != null &&
+        email.isNotEmpty &&
+        !order.isAssignedTo(email)) {
+      return false;
+    }
+    return true;
+  }
+
+  late final ReadonlySignal<int> scheduledCount = computed(
+    () =>
+        allOrders.value.where((o) => o.isScheduled && _matchesScope(o)).length,
+  );
+
+  late final ReadonlySignal<int> rescheduledCount = computed(
+    () => allOrders.value
+        .where((o) => o.isOpen && o.isRescheduled && _matchesScope(o))
+        .length,
+  );
+
+  late final ReadonlySignal<int> unsyncedCount = computed(
+    () => allOrders.value.where((o) => !o.isSynced).length,
+  );
 
   // Gene - Nov, 20, 2026: Helpers to inspect, mutate, and persist read/unread status for service orders.
   String _readStorageKey([String? email]) {
@@ -583,8 +687,12 @@ class ServiceOrdersSignals {
 
   bool isOrderReadPeek(int orderId) => readOrderIds.peek().contains(orderId);
 
+  /*
   bool isOrderUnread(ServiceOrderDto order) =>
       order.isOpen && !readOrderIds.value.contains(order.id);
+  */
+  bool isOrderUnread(ServiceOrderDto order) =>
+      order.isScheduled && !readOrderIds.value.contains(order.id);
 
   void markOrderAsRead(int orderId) {
     final current = readOrderIds.peek();
@@ -616,6 +724,162 @@ class ServiceOrdersSignals {
     if (current.any((id) => !stored.contains(id))) {
       unawaited(_storage.writeIntSet(key, merged));
     }
+  }
+
+  // Gene - Nov, 29, 2026: Dedicated finished-history filter signals and summary counts matching JobsSignals.
+  final historyStatus = signal<ServiceOrderHistoryStatusFilter>(
+    ServiceOrderHistoryStatusFilter.all,
+  );
+  final historyRange = signal<HistoryRange>(HistoryRange.all);
+  final historyRangeStart = signal<DateTime?>(null);
+  final historyRangeEnd = signal<DateTime?>(null);
+  final historyCity = signal<String?>(null);
+  final historySearch = signal<String>('');
+
+  late final ReadonlySignal<List<ServiceOrderDto>> allCompletedOrders =
+      computed(() {
+    final list = allOrders.value
+        .where((order) => order.isHistory && _matchesScope(order))
+        .toList();
+    list.sort((a, b) {
+      final ad = a.historyDate;
+      final bd = b.historyDate;
+      if (ad == null && bd == null) return b.id.compareTo(a.id);
+      if (ad == null) return 1;
+      if (bd == null) return -1;
+      final byDate = bd.compareTo(ad);
+      return byDate != 0 ? byDate : b.id.compareTo(a.id);
+    });
+    return list;
+  });
+
+  bool _isToday(DateTime? d) {
+    if (d == null) return false;
+    final now = clock();
+    final local = d.toLocal();
+    return local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
+  }
+
+  late final ReadonlySignal<int> doneTodayCount = computed(
+    () => allCompletedOrders.value.where((o) => _isToday(o.historyDate)).length,
+  );
+
+  late final ReadonlySignal<List<String>> historyCities = computed(() {
+    final cities = <String>{
+      for (final o in allCompletedOrders.value)
+        if (o.city?.trim().isNotEmpty == true) o.city!.trim(),
+    }.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return cities;
+  });
+
+  (DateTime?, DateTime?) _windowFor(HistoryRange range) {
+    final now = clock();
+    final today = DateTime(now.year, now.month, now.day);
+    return switch (range) {
+      HistoryRange.all => (null, null),
+      HistoryRange.today => (today, today.add(const Duration(days: 1))),
+      HistoryRange.week => (
+          today.subtract(Duration(days: today.weekday - DateTime.monday)),
+          today.add(const Duration(days: 1)),
+        ),
+      HistoryRange.custom => (
+          historyRangeStart.value,
+          historyRangeEnd.value?.add(const Duration(days: 1)),
+        ),
+    };
+  }
+
+  bool _inWindow(ServiceOrderDto order, (DateTime?, DateTime?) window) {
+    final (start, end) = window;
+    if (start == null && end == null) return true;
+    final d = order.historyDate?.toLocal();
+    if (d == null) return false;
+    if (start != null && d.isBefore(start)) return false;
+    if (end != null && !d.isBefore(end)) return false;
+    return true;
+  }
+
+  late final ReadonlySignal<List<ServiceOrderDto>> historyOrders = computed(() {
+    final status = historyStatus.value;
+    final window = _windowFor(historyRange.value);
+    final city = historyCity.value?.trim().toLowerCase();
+    final query = historySearch.value.trim().toLowerCase();
+
+    return allCompletedOrders.value.where((order) {
+      if (status == ServiceOrderHistoryStatusFilter.done &&
+          order.isFailedOrCancelled) {
+        return false;
+      }
+      if (status == ServiceOrderHistoryStatusFilter.failed &&
+          !order.isFailedOrCancelled) {
+        return false;
+      }
+      if (!_inWindow(order, window)) return false;
+      if (city != null &&
+          city.isNotEmpty &&
+          (order.city ?? '').trim().toLowerCase() != city) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      final soCode = 'so-${order.id.toString().padLeft(4, '0')}';
+      return soCode.contains(query) ||
+          order.accountNumber.toLowerCase().contains(query) ||
+          order.fullName.toLowerCase().contains(query) ||
+          order.address.toLowerCase().contains(query) ||
+          (order.barangay ?? '').toLowerCase().contains(query) ||
+          (order.city ?? '').toLowerCase().contains(query) ||
+          order.concern.toLowerCase().contains(query);
+    }).toList();
+  });
+
+  late final ReadonlySignal<int> historyTotalCount =
+      computed(() => allCompletedOrders.value.length);
+
+  late final ReadonlySignal<int> historyDoneCount = computed(
+    () => allCompletedOrders.value.where((o) => !o.isFailedOrCancelled).length,
+  );
+
+  late final ReadonlySignal<int> historyFailedCount = computed(
+    () => allCompletedOrders.value.where((o) => o.isFailedOrCancelled).length,
+  );
+
+  late final ReadonlySignal<int> historyThisWeekCount = computed(() {
+    final window = _windowFor(HistoryRange.week);
+    return allCompletedOrders.value.where((o) => _inWindow(o, window)).length;
+  });
+
+  void setHistoryRange(HistoryRange range, {DateTime? start, DateTime? end}) {
+    if (range == HistoryRange.custom) {
+      historyRangeStart.value =
+          start == null ? null : DateTime(start.year, start.month, start.day);
+      historyRangeEnd.value =
+          end == null ? null : DateTime(end.year, end.month, end.day);
+    }
+    historyRange.value = range;
+  }
+
+  void setHistoryCity(String? city) {
+    historyCity.value = (city == null || city.trim().isEmpty) ? null : city;
+  }
+
+  void setHistoryStatus(ServiceOrderHistoryStatusFilter status) {
+    historyStatus.value = status;
+  }
+
+  void setHistorySearch(String query) {
+    historySearch.value = query;
+  }
+
+  void clearHistoryFilters() {
+    historyStatus.value = ServiceOrderHistoryStatusFilter.all;
+    historyRange.value = HistoryRange.all;
+    historyRangeStart.value = null;
+    historyRangeEnd.value = null;
+    historyCity.value = null;
+    historySearch.value = '';
   }
 
   // Gene - Nov, 28, 2026: Expose completed/closed Service Orders for the on-demand assigned_service_orders_history view.
@@ -1101,6 +1365,8 @@ class ServiceOrdersSignals {
 
     if (dao != null) {
       // Optimistic local persist; PowerSync or the sync worker pushes it to the server.
+      // Gene - Nov, 29, 2026: Optimistically update in-memory allOrders before local SQLite write so detail/list UI reflects status changes immediately.
+      _upsertInMemoryOrder(prepared);
       await dao!.insertOrUpdateOrder(prepared, synced: false);
       if (_isReplicatedMode()) {
         isSyncing.value = false;
@@ -1292,6 +1558,12 @@ class ServiceOrdersSignals {
     String? techId,
     bool hasOtherActiveOrder = false,
   }) async {
+    // Gene - Nov, 29, 2026: Reject starting Rescheduled or finished Service Orders matching Job Orders rules.
+    if (!order.canWork) {
+      return order.isRescheduled
+          ? 'Rescheduled service orders are view-only.'
+          : 'Finished service orders cannot be started.';
+    }
     if (busyTimingOrderIds.value.contains(order.id)) return null;
     final currentActive = activeStartedOrder.value;
     /*
@@ -1439,5 +1711,66 @@ class ServiceOrdersSignals {
       busyTimingOrderIds.value = {...busyTimingOrderIds.value}
         ..remove(order.id);
     }
+  }
+
+  // Gene - Nov, 29, 2026: Move an open Service Order between Scheduled, In Progress, and Rescheduled (with reason in visitRemarks), auto-finishing any active timing session when Rescheduled.
+  Future<bool> changeOrderStatus(
+    ServiceOrderDto order, {
+    required String visitStatus,
+    String? visitRemarks,
+  }) async {
+    final normalized = visitStatus.trim();
+    final isReschedule = normalized.toLowerCase().startsWith('reschedule');
+    final now = DateTime.now().toUtc();
+    final resolvedTechId = _resolveTechId();
+    final resolvedUserName = _resolveModifiedBy(order);
+    final resolvedEmail = _resolveUserEmail(order);
+
+    DateTime? nextStart = order.startTimestamp;
+    DateTime? nextStop = order.stopTimestamp;
+    if (isReschedule && order.isTimingInProgress) {
+      final start = normalizeTimingTimestamp(order.startTimestamp) ??
+          now.subtract(const Duration(seconds: 1));
+      var end = now;
+      if (!end.isAfter(start)) {
+        end = start.add(const Duration(seconds: 1));
+      }
+      nextStart = start;
+      nextStop = end;
+      await timingHistory?.recordFinish(
+        orderType: WorkTimingEntry.orderTypeServiceOrder,
+        orderId: order.id,
+        orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
+        customerName: order.fullName,
+        userId: resolvedTechId,
+        userName: resolvedUserName,
+        startTime: start,
+        endTime: end,
+        isSynced: false,
+      );
+    }
+
+    final cleanRemarks = visitRemarks?.trim();
+    final updated = order.copyWith(
+      visitStatus: isReschedule ? 'Rescheduled' : normalized,
+      visitRemarks: isReschedule
+          ? (cleanRemarks != null && cleanRemarks.isNotEmpty
+              ? cleanRemarks
+              : order.visitRemarks)
+          : order.visitRemarks,
+      supportStatus: normalized.toLowerCase() == 'in progress'
+          ? 'In Progress'
+          : (order.supportStatus.toLowerCase() == 'in progress' && !isReschedule
+              ? 'Open'
+              : order.supportStatus),
+      startTimestamp: nextStart,
+      stopTimestamp: nextStop,
+      modifiedBy: resolvedUserName,
+      modifiedDate: now,
+      techModifiedDate: now,
+      userEmail: resolvedEmail,
+      updatedAt: now,
+    );
+    return submitCompletion(updated);
   }
 }

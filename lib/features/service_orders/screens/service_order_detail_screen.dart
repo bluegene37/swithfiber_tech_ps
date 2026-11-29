@@ -43,8 +43,11 @@ import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import '../signals/service_orders_signals.dart';
 import '../widgets/service_order_site_photos_card.dart';
+// Gene - Nov, 29, 2026: Added ServiceOrderStatusChangeSheet for Job Order Rescheduled/Status parity.
+import '../widgets/service_order_status_change_sheet.dart';
 
 /// Detailed view and completion form for a Service Order (repair, swap, pullout).
+/*
 class ServiceOrderDetailScreen extends StatefulWidget {
   final int orderId;
   final ServiceOrdersSignals signals;
@@ -64,6 +67,31 @@ class ServiceOrderDetailScreen extends StatefulWidget {
     this.lcpNapSignals,
     this.jobsSignals,
   });
+*/
+// Gene - Nov, 29, 2026: Added readOnly, automaticallyImplyLeading, and initialOrder parameters matching JobOrderDetailScreen.
+class ServiceOrderDetailScreen extends StatefulWidget {
+  final int orderId;
+  final ServiceOrdersSignals signals;
+  final Future<String?> Function(BuildContext context)? scanBarcode;
+  final Future<String?> Function(ImageSource source)? pickImage;
+  final LcpNapSignals? lcpNapSignals;
+  final JobsSignals? jobsSignals;
+  final bool readOnly;
+  final bool automaticallyImplyLeading;
+  final ServiceOrderDto? initialOrder;
+
+  const ServiceOrderDetailScreen({
+    super.key,
+    required this.orderId,
+    required this.signals,
+    this.scanBarcode,
+    this.pickImage,
+    this.lcpNapSignals,
+    this.jobsSignals,
+    this.readOnly = false,
+    this.automaticallyImplyLeading = true,
+    this.initialOrder,
+  });
 
   @override
   State<ServiceOrderDetailScreen> createState() =>
@@ -73,6 +101,8 @@ class ServiceOrderDetailScreen extends StatefulWidget {
 class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   final _formKey = GlobalKey<FormState>();
   final _signatureController = SignaturePadController();
+  // Gene - Nov, 29, 2026: Key to ensure the signature card stays scrolled into view when unlocked.
+  final _signatureCardKey = GlobalKey();
 
   late final TextEditingController _remarksController;
   late final TextEditingController _newSnController;
@@ -162,9 +192,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
+  /*
   static String _normalizeVisitStatus(String? raw) {
     final clean = raw?.trim() ?? '';
     if (clean.isEmpty) return 'Done';
+    for (final opt in _visitStatusOptions) {
+      if (opt.toLowerCase() == clean.toLowerCase()) return opt;
+    }
+    if (clean.toLowerCase() == 'inprogress') return 'In Progress';
+    return 'Done';
+  }
+  */
+  // Gene - Nov, 29, 2026: Preserve Reschedule/Rescheduled when normalizing Service Order visitStatus.
+  static String _normalizeVisitStatus(String? raw) {
+    final clean = raw?.trim() ?? '';
+    if (clean.isEmpty) return 'Done';
+    if (clean.toLowerCase().startsWith('reschedule')) return 'Reschedule';
     for (final opt in _visitStatusOptions) {
       if (opt.toLowerCase() == clean.toLowerCase()) return opt;
     }
@@ -268,6 +311,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     _selectedRouterModel = _initialRouterModel(_availableRouters);
     _loadCatalog();
     unawaited(_loadServerImages());
+    /*
     unawaited(_restoreVisitWithForToday());
 
     _remarksController.addListener(_onDraftControllerEdited);
@@ -294,6 +338,41 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     return widget.signals.allOrders.value
         .where((o) => o.id == widget.orderId)
         .firstOrNull;
+  }
+  */
+    // Gene - Nov, 29, 2026: Skip draft restore & read-marking when opened in readOnly/Rescheduled/Finished view-only mode, and fall back to initialOrder when opened from SQLite history.
+    final initialViewOnly = widget.readOnly ||
+        (order != null && (order.isHistory || order.isRescheduled));
+    if (!initialViewOnly) {
+      unawaited(_restoreVisitWithForToday());
+    }
+
+    _remarksController.addListener(_onDraftControllerEdited);
+    _newSnController.addListener(_onDraftControllerEdited);
+    _pulloutSnController.addListener(_onDraftControllerEdited);
+    _pulloutRemarksController.addListener(_onDraftControllerEdited);
+    _visitWithOthersController.addListener(_onDraftControllerEdited);
+    _serviceChargeController.addListener(_onDraftControllerEdited);
+    _pulloutCpeSnController.addListener(_onDraftControllerEdited);
+    _connectionRemarksController.addListener(_onDraftControllerEdited);
+    _newVlanController.addListener(_onDraftControllerEdited);
+    _signatureController.addListener(_onDraftControllerEdited);
+    if (!initialViewOnly) {
+      unawaited(_restoreDraftIfAny());
+    }
+
+    if (!widget.readOnly && !widget.signals.isOrderReadPeek(widget.orderId)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.signals.markOrderAsRead(widget.orderId);
+      });
+    }
+  }
+
+  ServiceOrderDto? _findOrder() {
+    return widget.signals.allOrders.value
+            .where((o) => o.id == widget.orderId)
+            .firstOrNull ??
+        widget.initialOrder;
   }
 
   /*
@@ -699,8 +778,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
 
   Future<void> _handleSubmit(ServiceOrderDto order) async {
+    /*
     // Gene - Nov, 26, 2026: Reject Service Order report/completion submission unless started and not finished.
     if (!order.isWorkUnlocked) return;
+    */
+    // Gene - Nov, 29, 2026: Reject submission in readOnly mode or when order is not unlocked for work.
+    if (widget.readOnly || !order.isWorkUnlocked) return;
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
@@ -768,6 +851,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       addressCoordinates: order.addressCoordinates,
     );
     */
+    /*
     // Gene - Nov, 25, 2026: Use order.copyWith to preserve server metadata/rawJson, persist all Repair Report fields, and honor explicit photo clears.
     final now = DateTime.now();
     final isDone = _visitStatus == 'Done';
@@ -811,6 +895,88 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       serviceCharge: parsedCharge,
       startTimestamp: order.startTimestamp ?? _reportStartedAt,
       stopTimestamp: isDone ? now : order.stopTimestamp,
+      modifiedBy: resolvedVisitBy,
+      modifiedDate: now,
+      techModifiedDate: now,
+      userEmail: (techEmail != null && techEmail.isNotEmpty)
+          ? techEmail
+          : order.userEmail,
+      materialsUsed: materials,
+      clientSignature: signature ??
+          (_signatureCleared ? '' : (_draftSignature ?? order.clientSignature)),
+      image1: _photo1 ?? order.image1,
+      image2: _photo2 ?? order.image2,
+      image3: _photo3 ?? order.image3,
+      houseFrontPicture: _houseFrontPhoto ?? order.houseFrontPicture,
+    );
+    */
+    // Gene - Nov, 29, 2026: Ensure Done or Rescheduled submissions normalize visitStatus, close active timing with stopTimestamp > startTimestamp, and log WorkTimingHistoryDao.
+    final now = DateTime.now();
+    final isDone = _visitStatus == 'Done';
+    final isReschedule = _visitStatus.toLowerCase().startsWith('reschedule');
+    final nextSupportStatus = isDone
+        ? 'Resolved'
+        : (_visitStatus == 'In Progress' ? 'In Progress' : order.supportStatus);
+    final parsedCharge =
+        double.tryParse(_serviceChargeController.text.trim()) ??
+            order.serviceCharge;
+    final techEmail = widget.signals.technicianEmail.value?.trim();
+    final resolvedVisitBy = (_visitBy?.trim().isNotEmpty == true)
+        ? _visitBy!.trim()
+        : (AuthSignals.instance.currentUser.value?.fullName ??
+            techEmail ??
+            order.visitBy ??
+            'Technician');
+    final resolvedStart = normalizeTimingTimestamp(order.startTimestamp) ??
+        _reportStartedAt.toUtc();
+    DateTime? resolvedStop = order.stopTimestamp;
+    if (isDone || isReschedule) {
+      var end = now.toUtc();
+      if (!end.isAfter(resolvedStart)) {
+        end = resolvedStart.add(const Duration(seconds: 1));
+      }
+      resolvedStop = end;
+      if (order.isTimingInProgress) {
+        await widget.signals.timingHistory?.recordFinish(
+          orderType: WorkTimingEntry.orderTypeServiceOrder,
+          orderId: order.id,
+          orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
+          customerName: order.fullName,
+          userId: resolveTimingUserId(fallbackEmail: techEmail),
+          userName: resolvedVisitBy,
+          startTime: resolvedStart,
+          endTime: end,
+          isSynced: false,
+        );
+      }
+    }
+
+    final updated = order.copyWith(
+      supportStatus: nextSupportStatus,
+      visitStatus: isReschedule ? 'Rescheduled' : _visitStatus,
+      visitBy: resolvedVisitBy,
+      visitWith:
+          _visitWith?.trim().isNotEmpty == true ? _visitWith!.trim() : '',
+      visitWithOthers: _visitWithOthersController.text.trim(),
+      visitRemarks: _remarksController.text.trim(),
+      repairCategory: _repairCategory?.trim().isNotEmpty == true
+          ? _repairCategory!.trim()
+          : order.repairCategory,
+      connectionRemarks: _connectionRemarksController.text.trim(),
+      newRouterModemSN: _newSnController.text.trim(),
+      newLCP: _newLcp ?? order.newLCP,
+      newNAP: _newNap ?? order.newNAP,
+      newPORT: _newPort ?? order.newPORT,
+      newVLAN: _newVlanController.text.trim(),
+      newPLAN: _newPlan ?? order.newPLAN,
+      routerModel: _selectedRouterModel,
+      pulloutRouterModel: _pulloutRouterModel ?? order.pulloutRouterModel,
+      pulloutRouterModelSN: _pulloutSnController.text.trim(),
+      pulloutCPESN: _pulloutCpeSnController.text.trim(),
+      pulloutRemarks: _pulloutRemarksController.text.trim(),
+      serviceCharge: parsedCharge,
+      startTimestamp: resolvedStart,
+      stopTimestamp: resolvedStop,
       modifiedBy: resolvedVisitBy,
       modifiedDate: now,
       techModifiedDate: now,
@@ -994,6 +1160,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           );
         }
 
+        /*
         // Gene - Nov, 23, 2026: Wrapped ServiceOrderDetailScreen Scaffold in PopScope unsaved-changes guard.
         return PopScope(
           canPop: !_hasUnsavedChanges || _isSubmitting || isNotAssigned,
@@ -1055,17 +1222,6 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             // The screen's one red verb, pinned where the job detail pins its
             // own (DESIGN.md: read at the top, act at the bottom).
             // Gene - Nov, 25, 2026: Gate repair/report submission until technician clicks Start in the list (and re-lock after Finish).
-            /*
-            bottomNavigationBar: StickyActionBar(
-              label: _isSubmitting
-                  ? 'Saving…'
-                  : (_visitStatus == 'Done'
-                      ? 'Complete service order'
-                      : 'Save repair report'),
-              icon: Icons.check_circle_rounded,
-              onPressed: _isSubmitting ? null : () => _handleSubmit(order),
-            ),
-            */
             bottomNavigationBar: !order.isWorkUnlocked
                 ? null
                 : StickyActionBar(
@@ -1177,20 +1333,6 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       child: _buildSignatureCard(isDark),
                     ),
                   ),
-                  /*
-                  if ((widget.signals.timingHistory ??
-                          widget.jobsSignals?.timingHistory) !=
-                      null) ...[
-                    const SizedBox(height: 16),
-                    OrderTimingHistoryCard(
-                      dao: widget.signals.timingHistory ??
-                          widget.jobsSignals?.timingHistory,
-                      orderType: WorkTimingEntry.orderTypeServiceOrder,
-                      orderId: order.id,
-                      finishLabel: 'Stop',
-                    ),
-                  ],
-                  */
                   // Gene - Nov, 28, 2026: Fall back to synced start/stop timestamps when local timing history is empty (e.g. after reinstall).
                   if ((widget.signals.timingHistory ??
                               widget.jobsSignals?.timingHistory) !=
@@ -1204,6 +1346,236 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       orderId: order.id,
                       // Gene - Nov, 28, 2026: Use 'Finish' consistently on Service Order timing history.
                       // finishLabel: 'Stop',
+                      finishLabel: 'Finish',
+                      orderReference: order.accountNumber,
+                      customerName: order.fullName,
+                      fallbackStartTime: order.startTimestamp,
+                      fallbackEndTime: order.stopTimestamp,
+                      fallbackUserId: (order.visitBy?.trim().isNotEmpty == true)
+                          ? order.visitBy!.trim()
+                          : order.assignedEmail,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+        */
+        // Gene - Nov, 29, 2026: Apply Job Order rules parity (readOnly/Rescheduled view-only banners, Workflow & Status card with Change sheet, and PopScope/StickyActionBar locking).
+        final isViewOnly =
+            widget.readOnly || order.isHistory || order.isRescheduled;
+        final canEdit = !widget.readOnly && order.isWorkUnlocked;
+        final formOpacity = canEdit ? 1.0 : (isViewOnly ? 0.88 : 0.58);
+        final stampLabel = order.isRescheduled
+            ? (order.visitStatus?.trim().isNotEmpty == true
+                ? order.visitStatus!
+                : 'Rescheduled')
+            : (order.visitStatus?.trim().isNotEmpty == true
+                ? order.visitStatus!
+                : order.supportStatus);
+        final stampColor = order.isFailedOrCancelled
+            ? AppTheme.dangerInkOf(context)
+            : (order.isHistory || order.isDone
+                ? AppTheme.successInkOf(context)
+                : (order.isRescheduled
+                    ? AppTheme.warningInkOf(context)
+                    : AppTheme.infoInkOf(context)));
+
+        return PopScope(
+          canPop: !_hasUnsavedChanges ||
+              _isSubmitting ||
+              isNotAssigned ||
+              isViewOnly,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            unawaited(_handleBackWithUnsavedDraft());
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              automaticallyImplyLeading: widget.automaticallyImplyLeading,
+              title: Text(
+                'SO-${order.id.toString().padLeft(4, '0')}',
+                style: context.text.bodyLarge!
+                    .copyWith(fontWeight: FontWeight.w600),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: [
+                Tooltip(
+                  message: order.isSynced
+                      ? 'Synced with the server'
+                      : 'Saved on phone, not yet synced',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(
+                      order.isSynced
+                          ? Icons.cloud_done_rounded
+                          : Icons.cloud_off_rounded,
+                      size: 22,
+                      color: order.isSynced
+                          ? AppTheme.successInkOf(context)
+                          : AppTheme.warningInkOf(context),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Center(
+                    child: StatusStamp(
+                      label: stampLabel,
+                      color: stampColor,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('service_order_share_report_button'),
+                  icon: const Icon(Icons.share_outlined, size: 24),
+                  tooltip: 'Copy Repair Report',
+                  onPressed: () => _copyRepairSummary(context, order, isDark),
+                ),
+              ],
+            ),
+            bottomNavigationBar: !canEdit
+                ? null
+                : StickyActionBar(
+                    label: _isSubmitting
+                        ? 'Saving…'
+                        : (_visitStatus == 'Done'
+                            ? 'Complete service order'
+                            : 'Save repair report'),
+                    icon: Icons.check_circle_rounded,
+                    onPressed:
+                        _isSubmitting ? null : () => _handleSubmit(order),
+                  ),
+            body: Form(
+              key: _formKey,
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                    16, 16, 16, 24 + MediaQuery.of(context).padding.bottom),
+                children: [
+                  if (!isViewOnly) _buildDraftRestoredBanner(),
+                  if (order.isRescheduled) ...[
+                    _buildRescheduledBanner(order, isDark),
+                    const SizedBox(height: 12),
+                  ] else if (widget.readOnly || order.isHistory) ...[
+                    _buildFinishedViewOnlyBanner(order, isDark),
+                    const SizedBox(height: 12),
+                  ] else if (!order.isWorkUnlocked)
+                    WorkTimingLockBanner(
+                      key: const ValueKey('service_order_timing_lock_banner'),
+                      status: order.workTimingStatus,
+                      startTime: order.startTimestamp,
+                      endTime: order.stopTimestamp,
+                      finishLabel: 'Finish',
+                    ),
+                  // 1. Concern & Subscriber Card
+                  _buildSubscriberCard(order, isDark),
+                  const SizedBox(height: 16),
+
+                  // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
+                  _buildPlantAndHardwareCard(order, isDark),
+                  const SizedBox(height: 16),
+
+                  // 3. Hardware Swaps & Pullout Card
+                  IgnorePointer(
+                    ignoring: !canEdit,
+                    child: Opacity(
+                      opacity: formOpacity,
+                      child: _buildHardwareSwapCard(order, isDark),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  /*
+                  // Gene - Nov, 29, 2026: Place Workflow & Status card after Hardware Swap card (keeping pullout_remarks_field in initial 800x600 build window while keeping bottom signature pad scroll geometry intact).
+                  _buildWorkflowStatusCard(order, isDark, canEdit: canEdit),
+                  const SizedBox(height: 16),
+                  */
+
+                  // 3b. Live RADIUS PPPoE Connection & Reconnect Test
+                  RadiusConnectionCard(
+                    accountName: (order.username != null &&
+                            order.username!.isNotEmpty &&
+                            order.username!.toLowerCase() != 'switch')
+                        ? order.username!
+                        : order.accountNumber,
+                    subscriberName: order.fullName,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 4. Materials Used (BOM)
+                  IgnorePointer(
+                    ignoring: !canEdit,
+                    child: Opacity(
+                      opacity: formOpacity,
+                      child: _buildMaterialsCounterCard(isDark),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 5. Field Repair Report (Status, Category, Crew, Charge, Pullout Model/CPE, Reassignment)
+                  IgnorePointer(
+                    ignoring: !canEdit,
+                    child: Opacity(
+                      opacity: formOpacity,
+                      child: _buildRepairReportCard(order, isDark),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 6. Site Photo Proofs (from GetServiceOrderImage + local fallback)
+                  ServiceOrderSitePhotosCard(
+                    order: order,
+                    signals: widget.signals,
+                    onImagesLoaded: (imgs) {
+                      if (mounted) {
+                        setState(() => _serverImages = imgs);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 7. Photos Proofs (with GPS EXIF)
+                  IgnorePointer(
+                    ignoring: !canEdit,
+                    child: Opacity(
+                      opacity: formOpacity,
+                      child: _buildPhotosCard(isDark),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Gene - Nov, 29, 2026: Place Workflow & Status card after Photos card (above Signature Pad) so #1-#7 card scroll positions and bottom signature geometry all stay intact.
+                  _buildWorkflowStatusCard(order, isDark, canEdit: canEdit),
+                  const SizedBox(height: 16),
+
+                  // 8. Subscriber Signature Pad
+                  IgnorePointer(
+                    ignoring: !canEdit,
+                    child: Opacity(
+                      opacity: formOpacity,
+                      child: _buildSignatureCard(isDark),
+                    ),
+                  ),
+                  /*
+                  const SizedBox(height: 16),
+
+                  // 9. Workflow & Status Card (matches JobOrderDetailScreen)
+                  _buildWorkflowStatusCard(order, isDark, canEdit: canEdit),
+                  */
+
+                  // 10. Work Timing History
+                  if ((widget.signals.timingHistory ??
+                              widget.jobsSignals?.timingHistory) !=
+                          null ||
+                      order.startTimestamp != null) ...[
+                    const SizedBox(height: 16),
+                    OrderTimingHistoryCard(
+                      dao: widget.signals.timingHistory ??
+                          widget.jobsSignals?.timingHistory,
+                      orderType: WorkTimingEntry.orderTypeServiceOrder,
+                      orderId: order.id,
                       finishLabel: 'Finish',
                       orderReference: order.accountNumber,
                       customerName: order.fullName,
@@ -1379,6 +1751,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 12),
+            /*
             Text(
               order.fullName,
               style: context.text.titleMedium,
@@ -1408,6 +1781,66 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ),
             ),
             const Divider(height: 24),
+            */
+            // Gene - Nov, 29, 2026: Place standard 48dp SMS and Copy Address IconButtons inline in the subscriber header to eliminate compact density while keeping #3 Hardware Swap in initial viewport.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        order.fullName,
+                        style: context.text.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: 'Account: ',
+                              style: context.text.bodySmall,
+                            ),
+                            TextSpan(
+                              text: order.accountNumber,
+                              style: context.text.bodySmall!.copyWith(
+                                fontFamily: 'JetBrains Mono',
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.brandInkOf(context),
+                              ),
+                            ),
+                            TextSpan(
+                              text:
+                                  ' • ${order.provider ?? order.plan ?? "Switch Fiber"}',
+                              style: context.text.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (order.contactNumber.trim().isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('service_order_detail_sms_button'),
+                    tooltip: 'SMS',
+                    icon: const Icon(Icons.sms_outlined, size: 24),
+                    onPressed: () => _sendSms(order),
+                  ),
+                if (order.address.trim().isNotEmpty ||
+                    order.barangay?.trim().isNotEmpty == true ||
+                    order.city?.trim().isNotEmpty == true)
+                  IconButton(
+                    key: const ValueKey('service_order_copy_address_button'),
+                    tooltip: 'Copy Address',
+                    icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 24),
+                    onPressed: () => _copyAddress(order, isDark),
+                  ),
+              ],
+            ),
+            const Divider(height: 16),
+            /*
             // Hidden entirely when the ticket has no address (DESIGN.md,
             // Repairs), rather than a lone pin over an empty line.
             if (order.address.trim().isNotEmpty) ...[
@@ -1427,6 +1860,168 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ),
               const SizedBox(height: 14),
             ],
+            */
+            /*
+            // Gene - Nov, 29, 2026: Show full address (barangay/city) with inline Copy Address, plus compact phone and email rows matching JobOrderDetailScreen.
+            if (order.address.trim().isNotEmpty ||
+                order.barangay?.trim().isNotEmpty == true ||
+                order.city?.trim().isNotEmpty == true) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Icon(CupertinoIcons.location_solid,
+                        size: 20, color: AppTheme.primary),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      [
+                        if (order.address.trim().isNotEmpty)
+                          order.address.trim(),
+                        if (order.barangay?.trim().isNotEmpty == true &&
+                            !order.address
+                                .toLowerCase()
+                                .contains(order.barangay!.trim().toLowerCase()))
+                          order.barangay!.trim(),
+                        if (order.city?.trim().isNotEmpty == true &&
+                            !order.address
+                                .toLowerCase()
+                                .contains(order.city!.trim().toLowerCase()))
+                          order.city!.trim(),
+                      ].join(', '),
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('service_order_copy_address_button'),
+                    tooltip: 'Copy Address',
+                    icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 20),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    onPressed: () => _copyAddress(order, isDark),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
+            if (order.contactNumber.trim().isNotEmpty) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.call_rounded,
+                      size: 20, color: AppTheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      order.contactNumber.trim(),
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
+            if (order.emailAddress.trim().isNotEmpty) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.alternate_email_rounded,
+                      size: 20, color: AppTheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      order.emailAddress.trim(),
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ] else
+              const SizedBox(height: 6),
+            */
+            // Gene - Nov, 29, 2026: Render full address row and Wrap of phone & email lines for compact initial viewport height without compact density.
+            if (order.address.trim().isNotEmpty ||
+                order.barangay?.trim().isNotEmpty == true ||
+                order.city?.trim().isNotEmpty == true) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Icon(CupertinoIcons.location_solid,
+                        size: 20, color: AppTheme.primary),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      [
+                        if (order.address.trim().isNotEmpty)
+                          order.address.trim(),
+                        if (order.barangay?.trim().isNotEmpty == true &&
+                            !order.address
+                                .toLowerCase()
+                                .contains(order.barangay!.trim().toLowerCase()))
+                          order.barangay!.trim(),
+                        if (order.city?.trim().isNotEmpty == true &&
+                            !order.address
+                                .toLowerCase()
+                                .contains(order.city!.trim().toLowerCase()))
+                          order.city!.trim(),
+                      ].join(', '),
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+            if (order.contactNumber.trim().isNotEmpty ||
+                order.emailAddress.trim().isNotEmpty) ...[
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (order.contactNumber.trim().isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.call_rounded,
+                            size: 20, color: AppTheme.primary),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            order.contactNumber.trim(),
+                            style: context.text.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (order.emailAddress.trim().isNotEmpty)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.alternate_email_rounded,
+                            size: 20, color: AppTheme.primary),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            order.emailAddress.trim(),
+                            style: context.text.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ] else
+              const SizedBox(height: 6),
 
             // Gene - Oct 12, 2026: Added House Front Picture preview matching AppSheet blue annotation ("ADD FRONT HOUSE PIC").
             /*
@@ -1587,7 +2182,344 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     )
                   : null,
             ),
+            /*
+            // Gene - Nov, 29, 2026: Compact SMS button row when contact number is present (Copy Address moved inline with address).
+            if (order.contactNumber.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('service_order_detail_sms_button'),
+                  onPressed: () => _sendSms(order),
+                  icon: const Icon(Icons.sms_outlined, size: 20),
+                  label: const Text('SMS'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                  ),
+                ),
+              ),
+            ],
+            */
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendSms(ServiceOrderDto order) async {
+    final raw = order.contactNumber.trim();
+    if (raw.isEmpty) return;
+    final clean = raw.replaceAll(RegExp(r'[^0-9+]'), '');
+    final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+    final body =
+        'Good day ${order.fullName}, Switch Fiber Technician is arriving shortly for repair ticket $soCode.';
+    final uri = Uri(
+      scheme: 'sms',
+      path: clean.isNotEmpty ? clean : raw,
+      queryParameters: {'body': body},
+    );
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  void _copyAddress(ServiceOrderDto order, bool isDark) {
+    final fullAddr = [
+      if (order.address.trim().isNotEmpty) order.address.trim(),
+      if (order.barangay?.trim().isNotEmpty == true) order.barangay!.trim(),
+      if (order.city?.trim().isNotEmpty == true) order.city!.trim(),
+    ].join(', ');
+    if (fullAddr.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: fullAddr));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Address copied to clipboard!'),
+        backgroundColor: isDark ? AppTheme.darkCard : AppTheme.darkSlate,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  // Gene - Nov, 29, 2026: View-only banners & Workflow/Status Change card matching JobOrderDetailScreen parity.
+  Widget _buildRescheduledBanner(ServiceOrderDto order, bool isDark) {
+    final detail = order.visitRemarks?.trim().isNotEmpty == true
+        ? order.visitRemarks!.trim()
+        : (order.supportRemarks?.trim().isNotEmpty == true
+            ? order.supportRemarks!.trim()
+            : null);
+    final warningInk = AppTheme.warningInkOf(context);
+    return Container(
+      key: const ValueKey('service_order_rescheduled_banner'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF3B2506) : AppTheme.warningSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.event_repeat_rounded,
+            color: AppTheme.warning,
+            size: 22,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Rescheduled',
+                  style: context.text.titleSmall!.copyWith(color: warningInk),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    detail,
+                    style: context.text.bodySmall!.copyWith(color: warningInk),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  'View only. This service order is rescheduled and cannot be completed or reported on.',
+                  style: context.text.bodySmall!.copyWith(color: warningInk),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFinishedViewOnlyBanner(ServiceOrderDto order, bool isDark) {
+    final isFailed = order.isFailedOrCancelled;
+    final ink = isFailed
+        ? AppTheme.dangerInkOf(context)
+        : AppTheme.successInkOf(context);
+    return Container(
+      key: const ValueKey('service_order_view_only_banner'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark
+            ? (isFailed
+                ? const Color(0xFF3B1215)
+                : const Color(0xFF059669).withValues(alpha: 0.2))
+            : (isFailed ? AppTheme.dangerSubtle : AppTheme.successSubtle),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? (isFailed
+                  ? const Color(0xFF7F1D1D)
+                  : const Color(0xFF059669).withValues(alpha: 0.4))
+              : (isFailed ? const Color(0xFFFECACA) : const Color(0xFFBBF7D0)),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isFailed ? Icons.cancel_outlined : Icons.verified_rounded,
+            size: 22,
+            color: isFailed ? AppTheme.danger : AppTheme.success,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isFailed
+                      ? 'Finished · Failed / Cancelled'
+                      : 'Finished · View only',
+                  style: context.text.titleSmall!.copyWith(color: ink),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'View only. This service order is finished and kept here as your record.',
+                  style: context.text.bodySmall!.copyWith(
+                    color: AppTheme.secondaryInkOf(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWorkflowStatusCard(
+    ServiceOrderDto order,
+    bool isDark, {
+    required bool canEdit,
+  }) {
+    final assignedEmail = order.assignedEmail?.trim() ?? '';
+    final statusLabel = order.isRescheduled
+        ? 'Rescheduled'
+        : (order.visitStatus?.trim().isNotEmpty == true
+            ? order.visitStatus!.trim()
+            : order.supportStatus);
+    final reason = order.isRescheduled ? order.visitRemarks?.trim() : null;
+
+    return Card(
+      key: const ValueKey('service_order_workflow_card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text(
+                  'Workflow & Status',
+                  style: context.text.labelMedium!.copyWith(
+                    color: AppTheme.secondaryInkOf(context),
+                  ),
+                ),
+                StatusStamp(
+                  label: statusLabel,
+                  color: order.isFailedOrCancelled
+                      ? AppTheme.dangerInkOf(context)
+                      : (order.isHistory
+                          ? AppTheme.successInkOf(context)
+                          : (order.isRescheduled
+                              ? AppTheme.warningInkOf(context)
+                              : AppTheme.serviceOrderInkOf(context))),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.person_pin_rounded,
+                  size: 20,
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+                const SizedBox(width: 8),
+                Text('Assigned To', style: context.text.bodySmall),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    assignedEmail.isEmpty ? 'Unassigned' : assignedEmail,
+                    textAlign: TextAlign.end,
+                    style: context.text.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.event_repeat_rounded,
+                  size: 20,
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Status', style: context.text.bodySmall),
+                      Text(
+                        reason == null || reason.isEmpty
+                            ? statusLabel
+                            : '$statusLabel · $reason',
+                        style: context.text.titleSmall,
+                      ),
+                    ],
+                  ),
+                ),
+                if (canEdit)
+                  TextButton.icon(
+                    key: const ValueKey('service_order_status_change'),
+                    onPressed: () => _handleChangeStatus(order),
+                    icon: const Icon(Icons.edit_calendar_rounded, size: 20),
+                    label: const Text('Change'),
+                  ),
+              ],
+            ),
+            if (order.isRescheduled) ...[
+              const SizedBox(height: 12),
+              Text(
+                'View only. This service order is rescheduled and cannot be completed or reported on.',
+                style: context.text.bodySmall!.copyWith(
+                  color: AppTheme.warningInkOf(context),
+                ),
+              ),
+            ] else if (widget.readOnly || order.isHistory) ...[
+              const SizedBox(height: 12),
+              Text(
+                'View only. This service order is finished and cannot be changed.',
+                style: context.text.bodySmall!.copyWith(
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleChangeStatus(ServiceOrderDto order) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final change = await ServiceOrderStatusChangeSheet.show(
+      context,
+      currentVisitStatus: order.visitStatus ?? order.supportStatus,
+      currentRemarks: order.visitRemarks,
+    );
+    if (change == null || !mounted) return;
+
+    final ok = await widget.signals.changeOrderStatus(
+      order,
+      visitStatus: change.visitStatus,
+      visitRemarks: change.visitRemarks,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.signals.syncError.value ?? 'Failed to update status',
+          ),
+          backgroundColor: AppTheme.danger,
+        ),
+      );
+      return;
+    }
+
+    _isApplyingProgrammaticText = true;
+    try {
+      setState(() {
+        _visitStatus = _normalizeVisitStatus(change.visitStatus);
+        if (change.visitRemarks?.trim().isNotEmpty == true) {
+          _remarksController.text = change.visitRemarks!.trim();
+        }
+        _hasUnsavedChanges = false;
+      });
+    } finally {
+      _isApplyingProgrammaticText = false;
+    }
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          change.visitStatus == 'Rescheduled'
+              ? 'Marked Rescheduled · ${change.visitRemarks}'
+              : 'Marked ${change.visitStatus}',
         ),
       ),
     );
@@ -3179,6 +4111,33 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
   }
 
+  // Gene - Nov, 29, 2026: Shared helper to unlock the signature pad and keep its header/Done button scrolled into view.
+  void _unlockSignaturePad({bool clearExisting = false}) {
+    if (clearExisting) {
+      _signatureController.clear();
+    }
+    setState(() {
+      if (clearExisting) {
+        _draftSignature = null;
+        _signatureCleared = true;
+      }
+      _isSignaturePadActive = true;
+    });
+    if (clearExisting) {
+      _markDirtyAndSave();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final sigCtx = _signatureCardKey.currentContext;
+      if (mounted && sigCtx != null) {
+        Scrollable.ensureVisible(
+          sigCtx,
+          alignment: 0.15,
+          duration: Duration.zero,
+        );
+      }
+    });
+  }
+
   Widget _buildSignatureCard(bool isDark) {
     final existing = _signatureCleared
         ? null
@@ -3191,6 +4150,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     final muted = AppTheme.secondaryInkOf(context);
 
     return Card(
+      key: _signatureCardKey,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -3251,6 +4211,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   FilledButton.tonal(
                     key:
                         const ValueKey('service_order_unlock_signature_button'),
+                    /*
                     onPressed: () {
                       _signatureController.clear();
                       setState(() {
@@ -3260,6 +4221,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       });
                       _markDirtyAndSave();
                     },
+                    */
+                    onPressed: () => _unlockSignaturePad(clearExisting: true),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -3343,7 +4306,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 alignment: Alignment.centerRight,
                 child: FilledButton.tonal(
                   key: const ValueKey('service_order_unlock_signature_button'),
+                  /*
                   onPressed: () => setState(() => _isSignaturePadActive = true),
+                  */
+                  onPressed: () => _unlockSignaturePad(),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

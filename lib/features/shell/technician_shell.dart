@@ -526,8 +526,12 @@ class _TechnicianShellState extends State<TechnicianShell>
     if (_currentIndex != _tabRepairs) {
       setState(() => _currentIndex = _tabRepairs);
     }
+    /*
     // Gene - Nov, 26, 2026: Land on Repairs list instead of pushing unstarted ServiceOrderDetailScreen.
     if (order.isOpen && !order.isTimingInProgress) return;
+    */
+    // Gene - Nov, 29, 2026: Use canWork matching JobOrderDto.canActivate so view-only Rescheduled/Finished tickets can open details cleanly.
+    if (order.canWork && !order.isTimingInProgress) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ServiceOrderDetailScreen(
@@ -535,6 +539,8 @@ class _TechnicianShellState extends State<TechnicianShell>
           signals: _serviceOrdersSignals,
           lcpNapSignals: widget.lcpNapSignals,
           jobsSignals: widget.jobsSignals,
+          readOnly: order.isHistory,
+          initialOrder: order,
         ),
       ),
     );

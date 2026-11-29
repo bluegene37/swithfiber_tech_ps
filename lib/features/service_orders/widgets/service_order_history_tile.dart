@@ -1,0 +1,110 @@
+// Gene - Nov, 29, 2026: Dedicated read-only history tile for finished Service Orders matching JobHistoryTile (no WorkTimingBar or Start Again).
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/status_rail_row.dart';
+import '../models/service_order_model.dart';
+
+class ServiceOrderHistoryTile extends StatelessWidget {
+  final ServiceOrderDto order;
+  final VoidCallback? onTap;
+
+  const ServiceOrderHistoryTile({
+    super.key,
+    required this.order,
+    this.onTap,
+  });
+
+  static final _dateFormat = DateFormat('MMM d, yyyy');
+  static final _dayFormat = DateFormat('MMM d');
+  static final _yearFormat = DateFormat('yyyy');
+
+  static String? dateLabel(ServiceOrderDto order) {
+    final d = order.historyDate?.toLocal();
+    return d == null ? null : _dateFormat.format(d);
+  }
+
+  static String leadingLabel(ServiceOrderDto order) {
+    final d = order.historyDate?.toLocal();
+    if (d == null) return 'No\ndate';
+    return '${_dayFormat.format(d)}\n${_yearFormat.format(d)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, rail, ink) = serviceOrderHistoryStatusWord(context, order);
+    final place = [
+      order.address.trim(),
+      if (order.barangay?.trim().isNotEmpty == true) order.barangay!.trim(),
+      if (order.city?.trim().isNotEmpty == true) order.city!.trim(),
+    ].where((s) => s.isNotEmpty).join(', ');
+    final large = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.2;
+    final d = order.historyDate?.toLocal();
+    final repairCat = order.repairCategory?.trim();
+    final footnote = [
+      if (large) dateLabel(order) ?? 'No date recorded',
+      if (order.concern.trim().isNotEmpty) order.concern.trim(),
+      if (repairCat != null &&
+          repairCat.isNotEmpty &&
+          repairCat.toLowerCase() != order.concern.trim().toLowerCase())
+        repairCat,
+    ].join(' · ');
+    final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+    final dataLine = order.accountNumber.trim().isNotEmpty
+        ? '$soCode (${order.accountNumber.trim()})'
+        : soCode;
+
+    return StatusRailRow(
+      key: ValueKey('service_order_history_tile_${order.id}'),
+      leading: large
+          ? (d == null ? 'No\ndate' : _dayFormat.format(d))
+          : leadingLabel(order),
+      railColor: rail,
+      statusInk: ink,
+      borderColor: AppTheme.serviceOrderSubtleBorderOf(context),
+      title: order.fullName,
+      subtitle: place.isEmpty ? null : place,
+      data: dataLine,
+      footnote: footnote.isEmpty ? null : footnote,
+      statusLabel: label,
+      onTap: onTap,
+    );
+  }
+}
+
+/// The status word, rail, and ink colours for a finished Service Order.
+(String, Color, Color) serviceOrderHistoryStatusWord(
+  BuildContext context,
+  ServiceOrderDto o,
+) {
+  if (!o.isSynced) {
+    return ('Pending sync', AppTheme.warning, AppTheme.warningInkOf(context));
+  }
+  final visit = (o.visitStatus ?? '').trim();
+  final visitLower = visit.toLowerCase();
+  final support = o.supportStatus.trim();
+  final supportLower = support.toLowerCase();
+
+  if (o.isFailedOrCancelled) {
+    final label = (visitLower == 'failed' ||
+            visitLower == 'cancelled' ||
+            visitLower == 'canceled')
+        ? visit
+        : (support.isNotEmpty ? support : 'Failed');
+    return (label, AppTheme.danger, AppTheme.dangerInkOf(context));
+  }
+
+  final label = (visit.isNotEmpty &&
+          (visitLower == 'done' ||
+              visitLower == 'resolved' ||
+              visitLower == 'completed'))
+      ? visit
+      : (support.isNotEmpty &&
+              (supportLower == 'resolved' ||
+                  supportLower == 'closed' ||
+                  supportLower == 'completed' ||
+                  supportLower == 'done')
+          ? support
+          : 'Done');
+  return (label, AppTheme.success, AppTheme.successInkOf(context));
+}

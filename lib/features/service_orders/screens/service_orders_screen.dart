@@ -49,6 +49,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
   bool _showMap = false;
   // Gene - Nov, 26, 2026: Collapsible search toggle matching Today JobOrdersScreen.
   bool _showSearch = false;
+  /*
   // Gene - Nov, 28, 2026: Completed history toggle backed by on-demand PowerSync assigned_service_orders_history stream.
   bool _showHistory = false;
 
@@ -73,6 +74,36 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
           signals: widget.signals,
           lcpNapSignals: widget.lcpNapSignals,
           jobsSignals: widget.jobsSignals,
+        ),
+      ),
+    );
+  }
+  */
+  // Gene - Nov, 29, 2026: Renamed _showHistory to _showFinished to mirror JobOrdersScreen's "Show done jobs" flag and unlocked view-only detail opening for Rescheduled/Finished tickets.
+  bool _showFinished = false;
+
+  void _toggleSearch() {
+    setState(() {
+      _showSearch = !_showSearch;
+      if (!_showSearch) {
+        _searchController.clear();
+        widget.signals.searchQuery.value = '';
+      }
+    });
+  }
+
+  void _openOrderDetail(ServiceOrderDto order) {
+    if (!_showFinished && order.canWork && !order.isTimingInProgress) return;
+    widget.signals.markOrderAsRead(order.id);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ServiceOrderDetailScreen(
+          orderId: order.id,
+          signals: widget.signals,
+          lcpNapSignals: widget.lcpNapSignals,
+          jobsSignals: widget.jobsSignals,
+          readOnly: _showFinished || order.isHistory,
+          initialOrder: order,
         ),
       ),
     );
@@ -213,13 +244,24 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                 final baseTotal = signals.baseOrdersCount.value;
                 final urgent = signals.urgentCount.value;
                 final syncing = signals.isSyncing.value;
+                // Gene - Nov, 29, 2026: Include done-today summary and pending-sync count badge matching JobOrdersScreen.
+                final doneToday = signals.doneTodayCount.value;
+                final pending = signals.unsyncedCount.value;
                 final hasActiveFilter =
                     signals.searchQuery.value.trim().isNotEmpty ||
                         signals.priorityFilter.value != 'All' ||
                         signals.concernFilter.value != 'All';
+                /*
                 final bannerLabel = hasActiveFilter
                     ? '$total of $baseTotal repair ticket${baseTotal == 1 ? '' : 's'}'
                     : '$total active repair ticket${total == 1 ? '' : 's'}';
+                */
+                final baseBanner = hasActiveFilter
+                    ? '$total of $baseTotal repair ticket${baseTotal == 1 ? '' : 's'}'
+                    : '$total active repair ticket${total == 1 ? '' : 's'}';
+                final bannerLabel = doneToday > 0
+                    ? '$baseBanner · $doneToday done today'
+                    : baseBanner;
 
                 return TodayGlancePanel(
                   jobCount: total,
@@ -300,12 +342,13 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                       isSelected: _showMap,
                       onPressed: () => setState(() {
                         _showMap = !_showMap;
-                        if (_showMap) _showHistory = false;
+                        if (_showMap) _showFinished = false;
                       }),
                       icon: Icon(_showMap
                           ? CupertinoIcons.list_bullet
                           : CupertinoIcons.map),
                     ),
+                    /*
                     // Gene - Nov, 28, 2026: Toggle between active Repairs queue and on-demand Completed History stream.
                     IconButton(
                       key: const ValueKey('repairs_completed_history_toggle'),
@@ -321,6 +364,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                           ? CupertinoIcons.checkmark_seal_fill
                           : CupertinoIcons.checkmark_seal),
                     ),
+                    */
                     IconButton(
                       key: const ValueKey('repairs_timing_history_button'),
                       tooltip: 'Timing history',
@@ -362,22 +406,27 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                 ),
                               );
                             },
-                      icon: syncing
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppTheme.serviceOrderAccent,
-                              ),
-                            )
-                          : const Icon(CupertinoIcons.arrow_2_circlepath),
+                      icon: Badge(
+                        isLabelVisible: pending > 0,
+                        label: Text('$pending'),
+                        backgroundColor: AppTheme.serviceOrderAccent,
+                        child: syncing
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppTheme.serviceOrderAccent,
+                                ),
+                              )
+                            : const Icon(CupertinoIcons.arrow_2_circlepath),
+                      ),
                     ),
                   ],
                 );
               },
             ),
-            if (_showSearch)
+            if (_showSearch && !_showFinished)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: AppSearchField(
@@ -389,8 +438,22 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                   },
                 ),
               ),
+            // Gene - Nov, 29, 2026: Muted pending-sync line matching JobOrdersScreen when local Service Order edits are waiting to sync.
+            if (!_showFinished)
+              SignalBuilder(
+                builder: (context) {
+                  final pending = signals.unsyncedCount.value;
+                  if (pending == 0) return const SizedBox.shrink();
+                  return _ServicePendingSyncLine(
+                    pending: pending,
+                    onSync: () => signals.fetchRemote(
+                      technicianEmail: signals.technicianEmail.value,
+                    ),
+                  );
+                },
+              ),
             // Gene - Nov, 28, 2026: Surface an active-order banner with a direct Finish CTA whenever a Service Order or Job Order is currently started.
-            if (!_showHistory)
+            if (!_showFinished)
               Watch((context) {
                 final activeOrder = signals.activeStartedOrder.value;
                 final activeJob = widget.jobsSignals?.activeStartedJob.value;
@@ -398,8 +461,8 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                   return const SizedBox.shrink();
                 }
                 if (activeOrder != null) {
-                  final busy = signals.busyTimingOrderIds.value
-                      .contains(activeOrder.id);
+                  final busy =
+                      signals.busyTimingOrderIds.value.contains(activeOrder.id);
                   final soCode =
                       'SO-${activeOrder.id.toString().padLeft(4, '0')}';
                   final acct = activeOrder.accountNumber.trim();
@@ -448,7 +511,36 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                   },
                 );
               }),
-            if (!_showHistory)
+            /*
+            // Gene - Nov, 29, 2026: Prominent "Show finished service orders" switch matching JobOrdersScreen's "Show done jobs" toggle.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Show finished service orders',
+                      style: context.text.bodyMedium!.copyWith(
+                        color: AppTheme.secondaryInkOf(context),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: 'Show finished service orders',
+                    toggled: _showFinished,
+                    child: Switch.adaptive(
+                      key: const ValueKey('repairs_show_finished_switch'),
+                      value: _showFinished,
+                      onChanged: (v) => setState(() {
+                        _showFinished = v;
+                        if (v) _showMap = false;
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!_showFinished)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Column(
@@ -595,6 +687,9 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                         );
                       },
                     ),
+                  ],
+                ),
+              ),
                     /*
                 const SizedBox(height: 10),
 
@@ -670,10 +765,76 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                   ],
                 ),
               ),
+            */
+            /*
+            // Gene - Nov, 29, 2026: Compact "Show finished service orders" switch matching JobOrdersScreen while preserving 402dp viewport headroom (filters move into scrollable ListView in list mode).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Show finished service orders',
+                        style: context.text.bodyMedium!.copyWith(
+                          color: AppTheme.secondaryInkOf(context),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      label: 'Show finished service orders',
+                      toggled: _showFinished,
+                      child: Switch.adaptive(
+                        key: const ValueKey('repairs_show_finished_switch'),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        value: _showFinished,
+                        onChanged: (v) => setState(() {
+                          _showFinished = v;
+                          if (v) _showMap = false;
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            */
+            // Gene - Nov, 29, 2026: "Show finished service orders" toggle preserving full 48dp touch target without shrinkWrap.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Show finished service orders',
+                        style: context.text.bodyMedium!.copyWith(
+                          color: AppTheme.secondaryInkOf(context),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      label: 'Show finished service orders',
+                      toggled: _showFinished,
+                      child: Switch.adaptive(
+                        key: const ValueKey('repairs_show_finished_switch'),
+                        value: _showFinished,
+                        onChanged: (v) => setState(() {
+                          _showFinished = v;
+                          if (v) _showMap = false;
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
             // 2. Orders List, Map, or Completed History Body
             Expanded(
-              child: _showHistory
+              child: _showFinished
                   ? ServiceOrderHistoryView(
                       signals: signals,
                       lcpNapSignals: widget.lcpNapSignals,
@@ -692,6 +853,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                           );
                         }
 
+                        /*
                         // Gene - Nov, 23, 2026: Show Repairs interactive Map View when toggled in AppBar.
                         if (_showMap) {
                           return ServiceOrdersMapView(
@@ -700,50 +862,88 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                             onOpenTicket: _openOrderDetail,
                           );
                         }
+                        */
+                        // Gene - Nov, 29, 2026: Show compact filter chips pinned above Map/empty states while scrolling with ListView in normal list mode.
+                        if (_showMap) {
+                          return Column(
+                            children: [
+                              _buildFiltersBar(context, signals),
+                              Expanded(
+                                child: ServiceOrdersMapView(
+                                  signals: signals,
+                                  tileProvider: widget.mapTileProvider,
+                                  onOpenTicket: _openOrderDetail,
+                                ),
+                              ),
+                            ],
+                          );
+                        }
 
                         if (orders.isEmpty) {
                           final hasQuery =
                               signals.searchQuery.value.trim().isNotEmpty;
+                          /*
                           if (hasQuery) {
                             return Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(32),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.search_off_rounded,
-                                      size: 48,
-                                      color: AppTheme.secondaryInkOf(context),
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      'No repair tickets found',
-                                      style: context.text.titleSmall,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'No tickets matching "${signals.searchQuery.value.trim()}". Check account number or subscriber name.',
-                                      style: context.text.bodyMedium!.copyWith(
-                                        color: AppTheme.secondaryInkOf(context),
+                          */
+                          if (hasQuery) {
+                            return Column(
+                              children: [
+                                _buildFiltersBar(context, signals),
+                                Expanded(
+                                  child: Center(
+                                    child: SingleChildScrollView(
+                                      padding: const EdgeInsets.all(32),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.search_off_rounded,
+                                            size: 48,
+                                            color: AppTheme.secondaryInkOf(
+                                                context),
+                                          ),
+                                          const SizedBox(height: 16),
+                                          Text(
+                                            'No repair tickets found',
+                                            style: context.text.titleSmall,
+                                            textAlign: TextAlign.center,
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'No tickets matching "${signals.searchQuery.value.trim()}". Check account number or subscriber name.',
+                                            style: context.text.bodyMedium!
+                                                .copyWith(
+                                              color: AppTheme.secondaryInkOf(
+                                                  context),
+                                            ),
+                                            textAlign: TextAlign.center,
+                                          ),
+                                          const SizedBox(height: 16),
+                                          OutlinedButton(
+                                            onPressed: () {
+                                              _searchController.clear();
+                                              signals.searchQuery.value = '';
+                                              signals.priorityFilter.value =
+                                                  'All';
+                                              signals.concernFilter.value =
+                                                  'All';
+                                              setState(() {});
+                                            },
+                                            child: const Text(
+                                                'Clear search & filters'),
+                                          ),
+                                        ],
                                       ),
-                                      textAlign: TextAlign.center,
                                     ),
-                                    const SizedBox(height: 16),
-                                    OutlinedButton(
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        signals.searchQuery.value = '';
-                                        signals.priorityFilter.value = 'All';
-                                        signals.concernFilter.value = 'All';
-                                        setState(() {});
-                                      },
-                                      child:
-                                          const Text('Clear search & filters'),
-                                    ),
-                                  ],
+                                    /*
+                            );
+                          }
+                            */
+                                  ),
                                 ),
-                              ),
+                              ],
                             );
                           }
 
@@ -751,55 +951,74 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                               signals.priorityFilter.value != 'All' ||
                                   signals.concernFilter.value != 'All';
 
+                          /*
                           return Center(
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(32),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(18),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? const Color(0xFF3F2327)
-                                          : AppTheme.primarySubtleBg,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      CupertinoIcons.wrench,
-                                      size: 36,
-                                      color: AppTheme.primary,
+                          */
+                          return Column(
+                            children: [
+                              _buildFiltersBar(context, signals),
+                              Expanded(
+                                child: Center(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.all(32),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(18),
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? const Color(0xFF3F2327)
+                                                : AppTheme.primarySubtleBg,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            CupertinoIcons.wrench,
+                                            size: 36,
+                                            color: AppTheme.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Text(
+                                          'No Active Service Orders',
+                                          style: context.text.titleSmall,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          hasFilters
+                                              ? 'No repair or swap tickets match the current priority or concern filter.'
+                                              : 'No repair or swap tickets are currently assigned.',
+                                          style: context.text.bodyMedium!
+                                              .copyWith(
+                                                  color:
+                                                      AppTheme.secondaryInkOf(
+                                                          context)),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        if (hasFilters) ...[
+                                          const SizedBox(height: 16),
+                                          OutlinedButton(
+                                            onPressed: () {
+                                              signals.priorityFilter.value =
+                                                  'All';
+                                              signals.concernFilter.value =
+                                                  'All';
+                                              setState(() {});
+                                            },
+                                            child: const Text('Reset filters'),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    'No Active Service Orders',
-                                    style: context.text.titleSmall,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    hasFilters
-                                        ? 'No repair or swap tickets match the current priority or concern filter.'
-                                        : 'No repair or swap tickets are currently assigned.',
-                                    style: context.text.bodyMedium!.copyWith(
-                                        color:
-                                            AppTheme.secondaryInkOf(context)),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  if (hasFilters) ...[
-                                    const SizedBox(height: 16),
-                                    OutlinedButton(
-                                      onPressed: () {
-                                        signals.priorityFilter.value = 'All';
-                                        signals.concernFilter.value = 'All';
-                                        setState(() {});
-                                      },
-                                      child: const Text('Reset filters'),
-                                    ),
-                                  ],
-                                ],
+                                  /*
+                            );
+                        }
+                            */
+                                ),
                               ),
-                            ),
+                            ],
                           );
                         }
 
@@ -840,6 +1059,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                       },
                     ),
                     */
+                          /*
                           // Gene - Nov, 28, 2026: Group Rescheduled repair tickets under a dedicated bottom section while keeping active orders first.
                           child: () {
                             final activeOrders =
@@ -881,10 +1101,570 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                               ],
                             );
                           }(),
+                          */
+                          /*
+                          // Gene - Nov, 29, 2026: Render Scheduled section header above active repair tickets and Rescheduled section at the bottom.
+                          child: () {
+                            final scheduledOrders =
+                                orders.where((o) => !o.isRescheduled).toList();
+                            final rescheduledOrders =
+                                orders.where((o) => o.isRescheduled).toList();
+                            return ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                              children: [
+                                if (scheduledOrders.isNotEmpty) ...[
+                                  _ServiceScheduledSectionHeader(
+                                    count: scheduledOrders.length,
+                                  ),
+                                  for (var i = 0;
+                                      i < scheduledOrders.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(height: 8),
+                                    ServiceOrderCard(
+                                      key: ValueKey(
+                                        'service_order_row_${scheduledOrders[i].id}',
+                                      ),
+                                      order: scheduledOrders[i],
+                                      signals: signals,
+                                      lcpNapSignals: widget.lcpNapSignals,
+                                      jobsSignals: widget.jobsSignals,
+                                    ),
+                                  ],
+                                ],
+                                if (rescheduledOrders.isNotEmpty) ...[
+                                  if (scheduledOrders.isNotEmpty)
+                                    const SizedBox(height: 12),
+                                  _ServiceRescheduledSectionHeader(
+                                    count: rescheduledOrders.length,
+                                  ),
+                                  for (var i = 0;
+                                      i < rescheduledOrders.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(height: 8),
+                                    ServiceOrderCard(
+                                      key: ValueKey(
+                                        'service_order_row_${rescheduledOrders[i].id}',
+                                      ),
+                                      order: rescheduledOrders[i],
+                                      signals: signals,
+                                      lcpNapSignals: widget.lcpNapSignals,
+                                      jobsSignals: widget.jobsSignals,
+                                    ),
+                                  ],
+                                ],
+                              ],
+                            );
+                          }(),
+                          */
+                          /*
+                          // Gene - Nov, 29, 2026: Include compact scrollable filters inside ListView above Scheduled/Rescheduled sections so active tickets maximize viewport space.
+                          child: () {
+                            final scheduledOrders =
+                                orders.where((o) => !o.isRescheduled).toList();
+                            final rescheduledOrders =
+                                orders.where((o) => o.isRescheduled).toList();
+                            return ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                              children: [
+                                _buildFiltersBar(
+                                  context,
+                                  signals,
+                                  padding:
+                                      const EdgeInsets.fromLTRB(0, 0, 0, 4),
+                                ),
+                                if (scheduledOrders.isNotEmpty) ...[
+                                  _ServiceScheduledSectionHeader(
+                                    count: scheduledOrders.length,
+                                  ),
+                          */
+                          // Gene - Nov, 29, 2026: Place Priority/Concern filters above Scheduled section and embed Sort chips on the Scheduled header row to keep 48dp touch targets and list headroom.
+                          child: () {
+                            final scheduledOrders =
+                                orders.where((o) => !o.isRescheduled).toList();
+                            final rescheduledOrders =
+                                orders.where((o) => o.isRescheduled).toList();
+                            return ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                              children: [
+                                _buildFiltersBar(
+                                  context,
+                                  signals,
+                                  padding: EdgeInsets.zero,
+                                  includeSort: scheduledOrders.isEmpty,
+                                ),
+                                if (scheduledOrders.isNotEmpty) ...[
+                                  _ServiceScheduledSectionHeader(
+                                    count: scheduledOrders.length,
+                                    trailing: _buildSortChips(context, signals),
+                                  ),
+                                  for (var i = 0;
+                                      i < scheduledOrders.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(height: 8),
+                                    ServiceOrderCard(
+                                      key: ValueKey(
+                                        'service_order_row_${scheduledOrders[i].id}',
+                                      ),
+                                      order: scheduledOrders[i],
+                                      signals: signals,
+                                      lcpNapSignals: widget.lcpNapSignals,
+                                      jobsSignals: widget.jobsSignals,
+                                    ),
+                                  ],
+                                ],
+                                if (rescheduledOrders.isNotEmpty) ...[
+                                  if (scheduledOrders.isNotEmpty)
+                                    const SizedBox(height: 12),
+                                  _ServiceRescheduledSectionHeader(
+                                    count: rescheduledOrders.length,
+                                  ),
+                                  for (var i = 0;
+                                      i < rescheduledOrders.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(height: 8),
+                                    ServiceOrderCard(
+                                      key: ValueKey(
+                                        'service_order_row_${rescheduledOrders[i].id}',
+                                      ),
+                                      order: rescheduledOrders[i],
+                                      signals: signals,
+                                      lcpNapSignals: widget.lcpNapSignals,
+                                      jobsSignals: widget.jobsSignals,
+                                    ),
+                                  ],
+                                ],
+                              ],
+                            );
+                          }(),
                         );
                       },
                     ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /*
+  // Gene - Nov, 29, 2026: Compact Priority / Concern / Sort filter strip extracted so ListView can scroll filters while Map/empty views keep them visible above body.
+  Widget _buildFiltersBar(
+    BuildContext context,
+    ServiceOrdersSignals signals, {
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 0, 16, 4),
+  }) {
+    return Padding(
+      padding: padding,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SignalBuilder(
+              builder: (context) {
+                final currentPriority = signals.priorityFilter.value;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var index = 0;
+                          index < _priorities.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 8),
+                        Builder(builder: (chipContext) {
+                          final p = _priorities[index];
+                          final isSelected =
+                              currentPriority.toLowerCase() == p.toLowerCase();
+                          return ChoiceChip(
+                            label: Text(p),
+                            selected: isSelected,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onSelected: (_) {
+                              signals.priorityFilter.value = p;
+                              setState(() {});
+                            },
+                            labelStyle: chipContext.text.labelLarge!.copyWith(
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppTheme.secondaryInkOf(chipContext),
+                            ),
+                            selectedColor: switch (p) {
+                              'Urgent' => AppTheme.danger,
+                              'High' => AppTheme.warning,
+                              'Normal' => AppTheme.info,
+                              _ => AppTheme.primary,
+                            },
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 4),
+            SignalBuilder(
+              builder: (context) {
+                final currentConcern = signals.concernFilter.value;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var index = 0;
+                          index < _concerns.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 8),
+                        Builder(builder: (chipContext) {
+                          final c = _concerns[index];
+                          final isSelected =
+                              currentConcern.toLowerCase() == c.toLowerCase();
+                          return ChoiceChip(
+                            label: Text(c == 'All' ? 'All Concerns' : c),
+                            selected: isSelected,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onSelected: (_) {
+                              signals.concernFilter.value = c;
+                              setState(() {});
+                            },
+                            labelStyle: chipContext.text.labelLarge!.copyWith(
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppTheme.secondaryInkOf(chipContext),
+                            ),
+                            selectedColor: AppTheme.serviceOrderAccent,
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 4),
+            SignalBuilder(
+              builder: (context) {
+                final mode = signals.sortMode.value;
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    key: const ValueKey('repairs_sort_toggle'),
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Sort:',
+                        style: context.text.labelMedium!.copyWith(
+                          color: AppTheme.secondaryInkOf(context),
+                        ),
+                      ),
+                      for (final option in const [
+                        (mode: ServiceOrderSort.priority, label: 'Priority'),
+                        (mode: ServiceOrderSort.nearest, label: 'Nearest'),
+                      ])
+                        ChoiceChip(
+                          key: ValueKey('repairs_sort_${option.mode.name}'),
+                          label: Text(option.label),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          selected: mode == option.mode,
+                          onSelected: (_) => signals.setSortMode(option.mode),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+  */
+  // Gene - Nov, 29, 2026: Standard 48dp filter strip & sort chips helper (Sort embeds into Scheduled section header in non-empty list view).
+  Widget _buildSortChips(BuildContext context, ServiceOrdersSignals signals) {
+    return SignalBuilder(
+      builder: (context) {
+        final mode = signals.sortMode.value;
+        return Wrap(
+          key: const ValueKey('repairs_sort_toggle'),
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Sort:',
+              style: context.text.labelMedium!.copyWith(
+                color: AppTheme.secondaryInkOf(context),
+              ),
+            ),
+            for (final option in const [
+              (mode: ServiceOrderSort.priority, label: 'Priority'),
+              (mode: ServiceOrderSort.nearest, label: 'Nearest'),
+            ])
+              ChoiceChip(
+                key: ValueKey('repairs_sort_${option.mode.name}'),
+                label: Text(option.label),
+                selected: mode == option.mode,
+                onSelected: (_) => signals.setSortMode(option.mode),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFiltersBar(
+    BuildContext context,
+    ServiceOrdersSignals signals, {
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 0, 16, 0),
+    bool includeSort = true,
+  }) {
+    return Padding(
+      padding: padding,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SignalBuilder(
+              builder: (context) {
+                final currentPriority = signals.priorityFilter.value;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var index = 0;
+                          index < _priorities.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 8),
+                        Builder(builder: (chipContext) {
+                          final p = _priorities[index];
+                          final isSelected =
+                              currentPriority.toLowerCase() == p.toLowerCase();
+                          return ChoiceChip(
+                            label: Text(p),
+                            selected: isSelected,
+                            onSelected: (_) {
+                              signals.priorityFilter.value = p;
+                              setState(() {});
+                            },
+                            labelStyle: chipContext.text.labelLarge!.copyWith(
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppTheme.secondaryInkOf(chipContext),
+                            ),
+                            selectedColor: switch (p) {
+                              'Urgent' => AppTheme.danger,
+                              'High' => AppTheme.warning,
+                              'Normal' => AppTheme.info,
+                              _ => AppTheme.primary,
+                            },
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+            SignalBuilder(
+              builder: (context) {
+                final currentConcern = signals.concernFilter.value;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var index = 0;
+                          index < _concerns.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 8),
+                        Builder(builder: (chipContext) {
+                          final c = _concerns[index];
+                          final isSelected =
+                              currentConcern.toLowerCase() == c.toLowerCase();
+                          return ChoiceChip(
+                            label: Text(c == 'All' ? 'All Concerns' : c),
+                            selected: isSelected,
+                            onSelected: (_) {
+                              signals.concernFilter.value = c;
+                              setState(() {});
+                            },
+                            labelStyle: chipContext.text.labelLarge!.copyWith(
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppTheme.secondaryInkOf(chipContext),
+                            ),
+                            selectedColor: AppTheme.serviceOrderAccent,
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+            if (includeSort)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _buildSortChips(context, signals),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Gene - Nov, 29, 2026: Section header for the Scheduled Service Orders list above Rescheduled tickets.
+class _ServiceScheduledSectionHeader extends StatelessWidget {
+  final int count;
+  final Widget? trailing;
+
+  /*
+  const _ServiceScheduledSectionHeader({required this.count});
+  */
+  const _ServiceScheduledSectionHeader({
+    required this.count,
+    this.trailing,
+  });
+
+  /*
+  @override
+  Widget build(BuildContext context) {
+    final accentInk = AppTheme.serviceOrderInkOf(context);
+    return Container(
+      key: const ValueKey('service_orders_scheduled_group_header'),
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+      child: Row(
+        children: [
+          Icon(Icons.event_available_rounded, size: 20, color: accentInk),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Scheduled',
+              style: context.text.labelLarge!.copyWith(
+                fontWeight: FontWeight.w700,
+                color: accentInk,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: AppTheme.fillOf(context),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$count ${count == 1 ? 'ticket' : 'tickets'}',
+              style: context.text.labelSmall!.copyWith(
+                color: AppTheme.secondaryInkOf(context),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  */
+  /*
+  // Gene - Nov, 29, 2026: Compact Scheduled section header with clamped scaling at 200% text scale.
+  @override
+  Widget build(BuildContext context) {
+    final accentInk = AppTheme.serviceOrderInkOf(context);
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: Container(
+        key: const ValueKey('service_orders_scheduled_group_header'),
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+        child: Row(
+          children: [
+            Icon(Icons.event_available_rounded, size: 20, color: accentInk),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Scheduled',
+                style: context.text.labelLarge!.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: accentInk,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: AppTheme.fillOf(context),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count ${count == 1 ? 'ticket' : 'tickets'}',
+                style: context.text.labelSmall!.copyWith(
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+  */
+  // Gene - Nov, 29, 2026: Render Scheduled section header with optional Sort chips inline on one wrap-safe row.
+  @override
+  Widget build(BuildContext context) {
+    final accentInk = AppTheme.serviceOrderInkOf(context);
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: Container(
+        key: const ValueKey('service_orders_scheduled_group_header'),
+        padding: const EdgeInsets.fromLTRB(4, 0, 0, 2),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 2,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.event_available_rounded, size: 20, color: accentInk),
+                const SizedBox(width: 6),
+                Text(
+                  'Scheduled',
+                  style: context.text.labelLarge!.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: accentInk,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppTheme.fillOf(context),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: context.text.labelSmall!.copyWith(
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (trailing != null) trailing!,
           ],
         ),
       ),
@@ -934,6 +1714,51 @@ class _ServiceRescheduledSectionHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// Gene - Nov, 29, 2026: Muted offline pending-sync status strip matching JobOrdersScreen._PendingSyncLine.
+class _ServicePendingSyncLine extends StatelessWidget {
+  final int pending;
+  final VoidCallback onSync;
+
+  const _ServicePendingSyncLine({required this.pending, required this.onSync});
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final line = Row(
+      children: [
+        Icon(
+          Icons.cloud_off_rounded,
+          size: 20,
+          color: AppTheme.warningInkOf(context),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            '$pending saved on phone · '
+            '${pending == 1 ? 'sends' : 'send'} when online',
+            style: context.text.bodySmall,
+          ),
+        ),
+      ],
+    );
+    final button = TextButton(onPressed: onSync, child: const Text('Sync now'));
+
+    if (scale > 1.2) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [line, button],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+      child: Row(children: [Expanded(child: line), button]),
     );
   }
 }

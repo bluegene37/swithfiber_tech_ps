@@ -838,6 +838,30 @@ class ServiceOrderDto {
         !_closedSupportStatuses.contains(support);
   }
 
+  // Gene - Nov, 29, 2026: Add Job Order parity getters (isHistory, isScheduled, canWork, isFailedOrCancelled, historyDate, scheduledDate) and exclude Rescheduled orders from isWorkUnlocked.
+  bool get isHistory => !isOpen;
+  bool get isScheduled => isOpen && !isRescheduled;
+  bool get canWork => isOpen && !isRescheduled;
+
+  bool get isFailedOrCancelled {
+    final visit = (visitStatus ?? '').trim().toLowerCase();
+    final support = supportStatus.trim().toLowerCase();
+    return visit == 'failed' ||
+        visit == 'cancelled' ||
+        visit == 'canceled' ||
+        support == 'cancelled' ||
+        support == 'canceled';
+  }
+
+  DateTime? get historyDate =>
+      modifiedDate ??
+      techModifiedDate ??
+      stopTimestamp ??
+      createdDate ??
+      dateInstalled;
+
+  DateTime? get scheduledDate => createdDate ?? modifiedDate ?? updatedAt;
+
   // Gene - Nov, 25, 2026: Added Start/Finish work timing status getters to gate editing until Start and re-lock on Finish.
   WorkTimingStatus get workTimingStatus =>
       resolveWorkTimingStatus(startTimestamp, stopTimestamp);
@@ -846,7 +870,10 @@ class ServiceOrderDto {
   bool get isTimingInProgress =>
       workTimingStatus == WorkTimingStatus.inProgress;
   bool get isTimingFinished => workTimingStatus == WorkTimingStatus.finished;
+  /*
   bool get isWorkUnlocked => isOpen && isTimingInProgress;
+  */
+  bool get isWorkUnlocked => canWork && isTimingInProgress;
 
   bool isAssignedTo(String? email) {
     if (email == null || email.trim().isEmpty) return false;

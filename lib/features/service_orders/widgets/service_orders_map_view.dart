@@ -453,8 +453,13 @@ class _ServiceOrdersMapViewState extends State<ServiceOrdersMapView> {
                         */
                         // Gene - Nov, 26, 2026: Gate Open Ticket and Navigate on Repairs map popup until technician taps Start.
                         Builder(builder: (context) {
+                          /*
                           final isTimingLocked = selected.isOpen &&
                               !selected.isTimingInProgress;
+                          */
+                          // Gene - Nov, 29, 2026: Unlock Navigate and Open Ticket on view-only Rescheduled/Finished map pins matching JobsMapView.
+                          final isTimingLocked =
+                              selected.canWork && !selected.isTimingInProgress;
                           return Row(
                             children: [
                               Expanded(
@@ -479,8 +484,8 @@ class _ServiceOrdersMapViewState extends State<ServiceOrdersMapView> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  key: const ValueKey(
-                                      'repairs_map_open_button'),
+                                  key:
+                                      const ValueKey('repairs_map_open_button'),
                                   onPressed: isTimingLocked
                                       ? null
                                       : () =>
