@@ -127,6 +127,37 @@ class JobsSignals {
   // First-load presentation: downloading -> skeleton -> ready. Stays ready for
   // pull-to-refresh and manual syncs so existing data is never hidden.
   final loadPhase = signal<DataLoadPhase>(DataLoadPhase.ready);
+  // Gene - Nov, 29, 2026: Track disposal and cancellable skeleton-phase timer so disposing JobsSignals cancels any pending 900ms first-load timer.
+  bool _isDisposed = false;
+  Timer? _skeletonPhaseTimer;
+  Completer<void>? _skeletonPhaseCompleter;
+
+  Future<void> _waitForSkeletonPhase() {
+    _cancelSkeletonPhaseTimer();
+    if (_isDisposed) return Future<void>.value();
+    final completer = Completer<void>();
+    _skeletonPhaseCompleter = completer;
+    _skeletonPhaseTimer = Timer(const Duration(milliseconds: 900), () {
+      if (_skeletonPhaseCompleter == completer) {
+        _skeletonPhaseTimer = null;
+        _skeletonPhaseCompleter = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    return completer.future;
+  }
+
+  void _cancelSkeletonPhaseTimer() {
+    _skeletonPhaseTimer?.cancel();
+    _skeletonPhaseTimer = null;
+    final completer = _skeletonPhaseCompleter;
+    _skeletonPhaseCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
 
   /// Surfaced when a new open Job Order is synced or assigned to the technician.
   final newJobAlert = signal<JobOrderDto?>(null);
@@ -550,6 +581,7 @@ class JobsSignals {
   /// With [initial] set, and only when the local database holds nothing yet, the screen is
   /// walked through the download indicator and a brief skeleton pass before
   /// the hydrated local rows are revealed.
+  /*
   Future<void> fetchRemote({bool initial = false}) async {
     final showPhases = initial && allJobs.value.isEmpty;
     if (showPhases) loadPhase.value = DataLoadPhase.downloading;
@@ -579,6 +611,47 @@ class JobsSignals {
         loadPhase.value = DataLoadPhase.skeleton;
         await Future<void>.delayed(const Duration(milliseconds: 900));
         loadPhase.value = DataLoadPhase.ready;
+      }
+    }
+  }
+  */
+  // Gene - Nov, 29, 2026: Guard initial skeleton delay with a cancellable Timer and disposal check so pending 900ms timers cannot leak after dispose().
+  Future<void> fetchRemote({bool initial = false}) async {
+    if (_isDisposed) return;
+    final showPhases = initial && allJobs.value.isEmpty;
+    if (showPhases) loadPhase.value = DataLoadPhase.downloading;
+    isRefreshing.value = true;
+    try {
+      // Gene - Nov, 28, 2026: In replicated mode, manual refresh reconnects PowerSync to force an immediate credential & stream pull; in REST mode, retry profile lookup if email is missing.
+      if (PowerSyncService.instance.isInitialized &&
+          PowerSyncService.instance.isReplicatedMode) {
+        await PowerSyncService.instance.reconnect();
+      } else {
+        if ((technicianEmail.value?.trim().isEmpty ?? true)) {
+          await AuthSignals.instance.refreshProfile();
+          final refreshedEmail =
+              AuthSignals.instance.currentUser.value?.email.trim() ?? '';
+          if (refreshedEmail.isNotEmpty) {
+            setTechnicianEmail(refreshedEmail);
+          }
+        }
+        if (repository.syncWorker.pendingCount.value > 0) {
+          await repository.syncWorker.syncPendingJobs();
+        }
+      }
+      await repository.fetchRemoteJobs(technicianEmail: technicianEmail.value);
+    } catch (_) {
+      if (!_isDisposed) rethrow;
+    } finally {
+      isRefreshing.value = false;
+      if (showPhases) {
+        if (_isDisposed) {
+          loadPhase.value = DataLoadPhase.ready;
+        } else {
+          loadPhase.value = DataLoadPhase.skeleton;
+          await _waitForSkeletonPhase();
+          loadPhase.value = DataLoadPhase.ready;
+        }
       }
     }
   }
@@ -782,7 +855,16 @@ class JobsSignals {
 
   /// Must be awaited: the database stream subscription has to be fully torn down
   /// before the database can be closed, otherwise close() blocks forever.
+  /*
   Future<void> dispose() async {
+    await _driftSubscription?.cancel();
+    _driftSubscription = null;
+  }
+  */
+  // Gene - Nov, 29, 2026: Mark disposed and cancel any pending skeleton-phase timer during teardown.
+  Future<void> dispose() async {
+    _isDisposed = true;
+    _cancelSkeletonPhaseTimer();
     await _driftSubscription?.cancel();
     _driftSubscription = null;
   }

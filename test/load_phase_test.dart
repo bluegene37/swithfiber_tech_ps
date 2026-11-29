@@ -119,4 +119,63 @@ void main() {
       await db.close();
     });
   });
+
+  // Gene - Nov, 29, 2026: Deterministic regression tests ensuring initial-load 900ms skeleton timers are cancelled on dispose or skipped if disposed mid-fetch.
+  group('Skeleton timer disposal safety', () {
+    testWidgets('JobsSignals.dispose cancels an active 900ms skeleton timer',
+        (tester) async {
+      final repository = _FakeJobRepository(db.jobOrdersDao);
+      final signals = JobsSignals(repository);
+      addTearDown(() async {
+        await signals.dispose();
+        await db.close();
+      });
+
+      unawaited(signals.fetchRemote(initial: true));
+      repository.fetchGate.complete();
+      await tester.pump();
+      expect(signals.loadPhase.value, DataLoadPhase.skeleton);
+    });
+
+    testWidgets('LcpNapSignals.dispose cancels an active 900ms skeleton timer',
+        (tester) async {
+      final repository = _FakeLcpNapRepository(db.lcpNapLocationsDao);
+      final signals = LcpNapSignals(repository);
+      addTearDown(() async {
+        await signals.dispose();
+        await db.close();
+      });
+
+      unawaited(signals.fetchRemote(initial: true));
+      repository.fetchGate.complete();
+      await tester.pump();
+      expect(signals.loadPhase.value, DataLoadPhase.skeleton);
+    });
+
+    testWidgets(
+        'Disposing before initial fetch completes skips scheduling skeleton timers',
+        (tester) async {
+      final jobRepo = _FakeJobRepository(db.jobOrdersDao);
+      final lcpRepo = _FakeLcpNapRepository(db.lcpNapLocationsDao);
+      final jobsSignals = JobsSignals(jobRepo);
+      final lcpNapSignals = LcpNapSignals(lcpRepo);
+      addTearDown(() async => db.close());
+
+      final jobFetch = jobsSignals.fetchRemote(initial: true);
+      final lcpFetch = lcpNapSignals.fetchRemote(initial: true);
+
+      await tester.runAsync(() async {
+        await jobsSignals.dispose();
+        await lcpNapSignals.dispose();
+      });
+
+      jobRepo.fetchGate.complete();
+      lcpRepo.fetchGate.complete();
+      await tester.pump();
+      await Future.wait([jobFetch, lcpFetch]);
+
+      expect(jobsSignals.loadPhase.value, DataLoadPhase.ready);
+      expect(lcpNapSignals.loadPhase.value, DataLoadPhase.ready);
+    });
+  });
 }

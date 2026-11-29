@@ -40,6 +40,37 @@ class LcpNapSignals {
   // pull-to-refresh and manual syncs so existing data is never hidden.
   final Signal<DataLoadPhase> loadPhase =
       signal<DataLoadPhase>(DataLoadPhase.ready);
+  // Gene - Nov, 29, 2026: Track disposal and cancellable skeleton-phase timer so disposing LcpNapSignals cancels any pending 900ms first-load timer.
+  bool _isDisposed = false;
+  Timer? _skeletonPhaseTimer;
+  Completer<void>? _skeletonPhaseCompleter;
+
+  Future<void> _waitForSkeletonPhase() {
+    _cancelSkeletonPhaseTimer();
+    if (_isDisposed) return Future<void>.value();
+    final completer = Completer<void>();
+    _skeletonPhaseCompleter = completer;
+    _skeletonPhaseTimer = Timer(const Duration(milliseconds: 900), () {
+      if (_skeletonPhaseCompleter == completer) {
+        _skeletonPhaseTimer = null;
+        _skeletonPhaseCompleter = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    return completer.future;
+  }
+
+  void _cancelSkeletonPhaseTimer() {
+    _skeletonPhaseTimer?.cancel();
+    _skeletonPhaseTimer = null;
+    final completer = _skeletonPhaseCompleter;
+    _skeletonPhaseCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
   // Gene - Nov, 11, 2026: Monotonic revision counter incremented whenever remote/pending sync or photo mutations complete so mounted detail screens auto-refresh photos without app restart.
   final Signal<int> photoSyncRevision = signal<int>(0);
 
@@ -208,6 +239,7 @@ class LcpNapSignals {
   }
   */
   // Gene - Nov, 11, 2026: Bump photoSyncRevision after remote sync and expose syncPending() so reconnect/background cycles flush queued NAP photo & GPS edits and notify open screens.
+  /*
   Future<void> fetchRemote({bool initial = false}) async {
     final showPhases = initial && allLocations.value.isEmpty;
     if (showPhases) loadPhase.value = DataLoadPhase.downloading;
@@ -229,6 +261,41 @@ class LcpNapSignals {
         loadPhase.value = DataLoadPhase.skeleton;
         await Future<void>.delayed(const Duration(milliseconds: 900));
         loadPhase.value = DataLoadPhase.ready;
+      }
+    }
+  }
+  */
+  // Gene - Nov, 29, 2026: Guard initial skeleton delay with a cancellable Timer and disposal check so pending 900ms timers cannot leak after dispose().
+  Future<void> fetchRemote({bool initial = false}) async {
+    if (_isDisposed) return;
+    final showPhases = initial && allLocations.value.isEmpty;
+    if (showPhases) loadPhase.value = DataLoadPhase.downloading;
+    try {
+      isLoading.value = true;
+      errorMessage.value = null;
+      // Gene - Nov, 28, 2026: Reconnect PowerSync stream on manual plant refresh in replicated mode.
+      if (PowerSyncService.instance.isInitialized &&
+          PowerSyncService.instance.isReplicatedMode) {
+        await PowerSyncService.instance.reconnect();
+      }
+      await repository.fetchRemoteLocations();
+      if (!_isDisposed) {
+        photoSyncRevision.value++;
+      }
+    } catch (e) {
+      if (!_isDisposed) {
+        errorMessage.value = e.toString();
+      }
+    } finally {
+      isLoading.value = false;
+      if (showPhases) {
+        if (_isDisposed) {
+          loadPhase.value = DataLoadPhase.ready;
+        } else {
+          loadPhase.value = DataLoadPhase.skeleton;
+          await _waitForSkeletonPhase();
+          loadPhase.value = DataLoadPhase.ready;
+        }
       }
     }
   }
@@ -436,7 +503,16 @@ class LcpNapSignals {
     }
   }
 
+  /*
   Future<void> dispose() async {
+    await _driftSubscription?.cancel();
+    _driftSubscription = null;
+  }
+  */
+  // Gene - Nov, 29, 2026: Mark disposed and cancel any pending skeleton-phase timer during teardown.
+  Future<void> dispose() async {
+    _isDisposed = true;
+    _cancelSkeletonPhaseTimer();
     await _driftSubscription?.cancel();
     _driftSubscription = null;
   }
