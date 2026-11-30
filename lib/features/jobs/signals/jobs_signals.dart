@@ -658,10 +658,22 @@ class JobsSignals {
 
   /// Mark a job Completed, stamping it with the signed-in technician so it
   /// appears in history. Already-completed jobs are left alone.
+  /*
   Future<SyncResult?> completeJob(JobOrderDto job) async {
     if (job.isCompleted) return null;
     return repository.completeJob(job.id,
         technicianEmail: technicianEmail.value);
+  }
+  */
+  // Gene - Nov, 30, 2026: Forward technician ID and name to repository.completeJob so active Start/Finish work timing is finalized and logged cleanly.
+  Future<SyncResult?> completeJob(JobOrderDto job) async {
+    if (job.isCompleted) return null;
+    return repository.completeJob(
+      job.id,
+      technicianEmail: technicianEmail.value,
+      techId: _resolveTechId(),
+      userName: _resolveTechName(),
+    );
   }
 
   /// Mark a job Activated, stamping it with the signed-in technician so it

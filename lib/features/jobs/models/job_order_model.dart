@@ -2380,9 +2380,20 @@ class JobOrderDto {
         if (storage.isCapturedImage(valStr)) {
           final bytes = storage.resolveBytes(valStr) ?? DataUrl.decode(valStr);
           if (bytes != null && bytes.isNotEmpty) {
+            /*
             formDataMap[paramName] = MultipartFile.fromBytes(
               bytes,
               filename: '${paramName.toLowerCase()}.jpg',
+            );
+            */
+            // Gene - Nov, 30, 2026: Preserve .png extension for PNG data URLs, local .png files, and ClientSignature multipart uploads.
+            final isPng = DataUrl.mimeTypeOf(valStr) == 'image/png' ||
+                valStr.toLowerCase().endsWith('.png') ||
+                key == 'clientSignature';
+            final ext = isPng ? 'png' : 'jpg';
+            formDataMap[paramName] = MultipartFile.fromBytes(
+              bytes,
+              filename: '${paramName.toLowerCase()}.$ext',
             );
             continue;
           }

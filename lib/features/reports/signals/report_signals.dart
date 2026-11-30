@@ -1,5 +1,9 @@
 import 'package:signals_flutter/signals_flutter.dart';
+/*
 import '../../../core/utils/data_url.dart';
+*/
+// Gene - Nov, 30, 2026: Use PhotoStorageService.isCapturedImage so offloaded local photo/signature paths and data URLs count accurately while server-only relative paths are ignored.
+import '../../../core/services/photo_storage_service.dart';
 import '../../jobs/models/job_order_model.dart';
 import '../../jobs/repositories/job_repository.dart';
 
@@ -42,8 +46,14 @@ class ReportSignals {
   final submissionMessage = signal<String?>(null);
 
   // Computeds
+  /*
   late final ReadonlySignal<bool> hasSignature =
       computed(() => DataUrl.isDataUrl(signature.value));
+  */
+  // Gene - Nov, 30, 2026: Treat both drawn data URLs and persisted local signature files as valid signatures (excluding relative server paths).
+  late final ReadonlySignal<bool> hasSignature = computed(
+    () => PhotoStorageService.instance.isCapturedImage(signature.value),
+  );
 
 /*
   late final ReadonlySignal<int> attachedPhotoCount = computed(
@@ -51,11 +61,31 @@ class ReportSignals {
   );
 */
   // Gene - Oct 13, 2026: Count only the 4 required report photo proofs (Signed Contract, Set Up, Box Reading, Router Reading).
+  /*
   late final ReadonlySignal<int> attachedPhotoCount = computed(
     () => JobPhoto.reportPhotos
         .where((p) => (photos.value[p]?.trim().isNotEmpty ?? false))
         .length,
   );
+  */
+  /*
+  // Gene - Nov, 30, 2026: Count both newly captured session photos and existing photos on selectedJobOrder via photoFor(p) so Edit Completion Report reflects accurate progress.
+  late final ReadonlySignal<int> attachedPhotoCount = computed(() {
+    photos.value;
+    selectedJobOrder.value;
+    return JobPhoto.reportPhotos
+        .where((p) => (photoFor(p)?.trim().isNotEmpty ?? false))
+        .length;
+  });
+  */
+  // Gene - Nov, 30, 2026: Count captured data URLs and local photo files across both session captures and existing selectedJobOrder slots (excluding relative server paths).
+  late final ReadonlySignal<int> attachedPhotoCount = computed(() {
+    photos.value;
+    selectedJobOrder.value;
+    return JobPhoto.reportPhotos
+        .where((p) => PhotoStorageService.instance.isCapturedImage(photoFor(p)))
+        .length;
+  });
 
   late final ReadonlySignal<bool> isFormValid = computed(() {
     return selectedJobOrder.value != null &&

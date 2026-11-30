@@ -3494,11 +3494,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                 return GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
+                    /*
                     childAspectRatio: 0.98,
+                    */
+                    // Gene - Nov, 30, 2026: Adjust PhotoCaptureTile aspect ratio at >=1.2x text scale to prevent 2.8px bottom RenderFlex overflow matching ServiceOrderDetailScreen.
+                    childAspectRatio:
+                        (MediaQuery.textScalerOf(context).scale(16) / 16) > 1.2
+                            ? 0.72
+                            : 0.98,
                   ),
                   itemCount: JobPhoto.reportPhotos.length,
                   itemBuilder: (context, index) {
@@ -4037,6 +4044,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
+                      /*
                       Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
@@ -4046,6 +4054,27 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                 setState(() => _isSignaturePadActive = true),
                             icon: const Icon(Icons.lock_open_rounded, size: 20),
                             label: const Text('Unlock to sign'),
+                          ),
+                        ],
+                      ),
+                      */
+                      // Gene - Nov, 30, 2026: Wrap activate signature button in Flexible with ellipsis to avoid 70px right overflow at 1.5x text scale on compact phones.
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Flexible(
+                            child: FilledButton.tonalIcon(
+                              key: const ValueKey('activate_signature_button'),
+                              onPressed: () =>
+                                  setState(() => _isSignaturePadActive = true),
+                              icon:
+                                  const Icon(Icons.lock_open_rounded, size: 20),
+                              label: const Text(
+                                'Unlock to sign',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ),
                         ],
                       ),

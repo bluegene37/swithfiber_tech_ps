@@ -16,16 +16,31 @@ class SyncWorker {
   /// Where refused pushes are recorded. Optional so tests that only care
   /// about sync behaviour can leave it out.
   final SyncErrorLogsDao? _errorLog;
+  // Gene - Nov, 30, 2026: Added optional onJobSynced callback to invalidate memory/disk photo caches after upload, matching ServiceOrdersSyncWorker.
+  final void Function(int jobId)? _onJobSynced;
 
+  /*
   SyncWorker(this._dao, {JobOrdersApi? api, SyncErrorLogsDao? errorLog})
       : _api = api ?? DioJobOrdersApi(),
         _errorLog = errorLog;
+  */
+  SyncWorker(
+    this._dao, {
+    JobOrdersApi? api,
+    SyncErrorLogsDao? errorLog,
+    void Function(int jobId)? onJobSynced,
+  })  : _api = api ?? DioJobOrdersApi(),
+        _errorLog = errorLog,
+        _onJobSynced = onJobSynced;
 
   // Reactive state
   final isSyncing = signal<bool>(false);
   final pendingCount = signal<int>(0);
   final lastSyncTime = signal<DateTime?>(null);
   final syncError = signal<String?>(null);
+  // Gene - Nov, 30, 2026: Coalesce overlapping syncPendingJobs calls into a re-run loop so back-to-back report save + job completion never drop edits.
+  Future<SyncResult>? _activeSync;
+  bool _rerunRequested = false;
 
   /// Refresh pending count from the local database
   Future<int> refreshPendingCount() async {
@@ -35,6 +50,7 @@ class SyncWorker {
   }
 
   /// Run sync process for all pending unsynced records
+  /*
   Future<SyncResult> syncPendingJobs() async {
     if (isSyncing.value) {
       return SyncResult(success: false, message: 'Sync already in progress');
@@ -60,63 +76,6 @@ class SyncWorker {
             success: true, syncedCount: 0, message: 'All jobs are up to date.');
       }
 
-      /*
-      for (final dto in unsynced) {
-        // Measured before the request so a refusal can be read against the
-        // size that caused it: a completion inlines every photo as Base64
-        // and is orders of magnitude larger than an activation.
-        var payloadBytes = 0;
-        // Kept outside the try so a refusal can be logged with the exact
-        // body that was refused.
-        Map<String, dynamic>? body;
-        try {
-          /*
-          // Replay the full record with the technician's edits applied.
-          body = await dto.toApiJsonAsync();
-          payloadBytes = utf8.encode(json.encode(body)).length;
-          await _api.update(dto.id, body);
-          */
-          // Gene - Nov 5, 2026: Use multipart/form-data upload when captured photo proofs exist, otherwise standard JSON update.
-          if (dto.hasCapturedPhotos) {
-            final formData = await dto.toMultipartFormData();
-            payloadBytes = formData.length;
-            await _api.updateMultipart(dto.id, formData);
-          } else {
-            body = await dto.toApiJsonAsync();
-            payloadBytes = utf8.encode(json.encode(body)).length;
-            await _api.update(dto.id, body);
-          }
-          await _replaceWithServerCopy(dto.id);
-          await _errorLog?.markResolved('JOB_ORDER', dto.id);
-          syncedSuccess++;
-        } on ApiException catch (err) {
-          if (err.statusCode == 404) {
-            // The office deleted this job while the edit was pending. There
-            // is nothing on the server to update and nothing to replace it
-            // with, so the local copy goes too rather than retrying forever.
-            await _dao.deleteJob(dto.id);
-            removed++;
-          } else {
-            syncedFailed++;
-            // Keep what the server actually said. Swallowing it left jobs
-            // stuck on "needs to sync" with no way, in the app or in a bug
-            // report, to find out why.
-            failures.add('${dto.ticketNumber}: '
-                'HTTP ${err.statusCode ?? "?"} ${err.message}');
-            await _record(dto, err.statusCode, err.message, payloadBytes,
-                body: body,
-                method: err.requestMethod,
-                url: err.requestUrl,
-                response: err.details);
-          }
-        } catch (e) {
-          syncedFailed++;
-          failures.add('${dto.ticketNumber}: $e');
-          await _record(dto, null, e.toString(), payloadBytes, body: body);
-          // Keep isSynced = false so it will retry on next sync cycle
-        }
-      }
-      */
       // Gene - Nov, 23, 2026: Extracted _pushJob helper so syncPendingJobs and syncSingleJob share the exact push/error-logging path.
       for (final dto in unsynced) {
         final outcome = await _pushJob(dto, failures: failures);
@@ -156,6 +115,101 @@ class SyncWorker {
       return SyncResult(success: false, message: 'Sync failed: $e');
     } finally {
       isSyncing.value = false;
+    }
+  }
+  */
+  Future<SyncResult> syncPendingJobs() {
+    final active = _activeSync;
+    if (active != null) {
+      _rerunRequested = true;
+      return active;
+    }
+    final future = _runSyncPendingJobs();
+    _activeSync = future;
+    return future;
+  }
+
+  Future<SyncResult> _runSyncPendingJobs() async {
+    isSyncing.value = true;
+    syncError.value = null;
+
+    int totalSynced = 0;
+    int totalRemoved = 0;
+    int lastFailed = 0;
+    List<String> lastFailures = const [];
+
+    try {
+      do {
+        _rerunRequested = false;
+        int passSynced = 0;
+        int passFailed = 0;
+        int passRemoved = 0;
+        final passFailures = <String>[];
+
+        final unsynced = await _dao.getUnsyncedJobs();
+        pendingCount.value = unsynced.length;
+
+        if (unsynced.isEmpty) {
+          lastFailed = 0;
+          lastFailures = const [];
+          continue;
+        }
+
+        for (final dto in unsynced) {
+          final outcome = await _pushJob(dto, failures: passFailures);
+          switch (outcome) {
+            case _JobPushOutcome.synced:
+              passSynced++;
+            case _JobPushOutcome.removed:
+              passRemoved++;
+            case _JobPushOutcome.failed:
+              passFailed++;
+          }
+        }
+
+        totalSynced += passSynced;
+        totalRemoved += passRemoved;
+        lastFailed = passFailed;
+        lastFailures = passFailures;
+      } while (_rerunRequested);
+
+      final remaining = await _dao.countUnsynced();
+      pendingCount.value = remaining;
+      lastSyncTime.value = DateTime.now();
+
+      if (totalSynced == 0 && totalRemoved == 0 && lastFailed == 0) {
+        syncError.value = null;
+        return SyncResult(
+          success: true,
+          syncedCount: 0,
+          message: 'All jobs are up to date.',
+        );
+      }
+
+      final parts = <String>[
+        if (totalSynced > 0) 'Synced $totalSynced job order(s).',
+        if (totalRemoved > 0)
+          '$totalRemoved job order(s) no longer exist on the server and were removed.',
+        if (lastFailed > 0) '$lastFailed remaining offline.',
+      ];
+
+      syncError.value = lastFailures.isEmpty ? null : lastFailures.join('\n');
+
+      return SyncResult(
+        success: lastFailed == 0,
+        syncedCount: totalSynced,
+        failedCount: lastFailed,
+        removedCount: totalRemoved,
+        message: parts.join(' '),
+        failures: List.unmodifiable(lastFailures),
+      );
+    } catch (e) {
+      syncError.value = e.toString();
+      return SyncResult(success: false, message: 'Sync failed: $e');
+    } finally {
+      isSyncing.value = false;
+      _activeSync = null;
+      _rerunRequested = false;
     }
   }
 
@@ -203,7 +257,11 @@ class SyncWorker {
         payloadBytes = utf8.encode(json.encode(body)).length;
         await _api.update(dto.id, body);
       }
+      /*
       await _replaceWithServerCopy(dto.id);
+      */
+      // Gene - Nov, 30, 2026: Pass pushedDto so _replaceWithServerCopy skips overwriting newer in-flight local edits and notifies onJobSynced.
+      await _replaceWithServerCopy(dto);
       await _errorLog?.markResolved('JOB_ORDER', dto.id);
       return _JobPushOutcome.synced;
     } on ApiException catch (err) {
@@ -261,6 +319,7 @@ class SyncWorker {
   /// own copy (its modified date, anything the office changed meanwhile) so
   /// the cache holds what actually exists. If that read fails the row is
   /// simply marked synced and the next full pull replaces it.
+  /*
   Future<void> _replaceWithServerCopy(int id) async {
     try {
       final fresh = await _api.fetchById(id);
@@ -277,6 +336,90 @@ class SyncWorker {
       // Fall through: the update itself succeeded.
     }
     await _dao.markAsSynced(id);
+  }
+  */
+  // Gene - Nov, 30, 2026: Extract _hasNewerLocalEdit helper and guard before GET, after GET, and before fallback markAsSynced so in-flight local edits are never clobbered.
+  bool _hasNewerLocalEdit(JobOrderDto? latest, JobOrderDto pushedDto) {
+    return latest != null &&
+        !latest.isSynced &&
+        (latest.status != pushedDto.status ||
+            latest.onsiteStatus != pushedDto.onsiteStatus ||
+            latest.onsiteRemarks != pushedDto.onsiteRemarks ||
+            latest.statusRemarks != pushedDto.statusRemarks ||
+            latest.clientSignature != pushedDto.clientSignature ||
+            latest.setupImage != pushedDto.setupImage ||
+            latest.boxReadingImage != pushedDto.boxReadingImage ||
+            latest.routerReadingImage != pushedDto.routerReadingImage ||
+            latest.signedContractImage != pushedDto.signedContractImage ||
+            latest.houseFront != pushedDto.houseFront ||
+            latest.portLabelImage != pushedDto.portLabelImage ||
+            latest.startTimeStamp != pushedDto.startTimeStamp ||
+            latest.endTimeStamp != pushedDto.endTimeStamp ||
+            (latest.updatedAt != null &&
+                pushedDto.updatedAt != null &&
+                latest.updatedAt!.isAfter(pushedDto.updatedAt!)));
+  }
+
+  // Gene - Nov, 30, 2026: Guard post-push server replacement against overwriting newer local edits made while the HTTP request was in flight, and trigger photo cache invalidation.
+  Future<void> _replaceWithServerCopy(JobOrderDto pushedDto) async {
+    final latest = await _dao.getJobById(pushedDto.id);
+    /*
+    final hasNewerLocalEdit = latest != null &&
+        !latest.isSynced &&
+        (latest.status != pushedDto.status ||
+            latest.onsiteStatus != pushedDto.onsiteStatus ||
+            latest.onsiteRemarks != pushedDto.onsiteRemarks ||
+            latest.statusRemarks != pushedDto.statusRemarks ||
+            latest.clientSignature != pushedDto.clientSignature ||
+            latest.setupImage != pushedDto.setupImage ||
+            latest.boxReadingImage != pushedDto.boxReadingImage ||
+            latest.routerReadingImage != pushedDto.routerReadingImage ||
+            latest.signedContractImage != pushedDto.signedContractImage ||
+            latest.houseFront != pushedDto.houseFront ||
+            latest.portLabelImage != pushedDto.portLabelImage ||
+            latest.startTimeStamp != pushedDto.startTimeStamp ||
+            latest.endTimeStamp != pushedDto.endTimeStamp ||
+            (latest.updatedAt != null &&
+                pushedDto.updatedAt != null &&
+                latest.updatedAt!.isAfter(pushedDto.updatedAt!)));
+    if (hasNewerLocalEdit) {
+    */
+    if (_hasNewerLocalEdit(latest, pushedDto)) {
+      _rerunRequested = true;
+      return;
+    }
+
+    try {
+      final fresh = await _api.fetchById(pushedDto.id);
+      if (fresh != null) {
+        final existing = await _dao.getJobById(pushedDto.id);
+        /*
+        if (existing != null &&
+            !existing.isSynced &&
+            existing.status != pushedDto.status) {
+        */
+        if (_hasNewerLocalEdit(existing, pushedDto)) {
+          _rerunRequested = true;
+          return;
+        }
+        final freshDto = JobOrderDto.fromJson(fresh);
+        final toSave = existing != null
+            ? existing.mergeWithServer(freshDto, freshJson: fresh)
+            : freshDto;
+        await _dao.insertOrUpdateJob(toSave, synced: true);
+        _onJobSynced?.call(pushedDto.id);
+        return;
+      }
+    } catch (_) {
+      // Fall through: the update itself succeeded.
+    }
+    final fallbackCurrent = await _dao.getJobById(pushedDto.id);
+    if (_hasNewerLocalEdit(fallbackCurrent, pushedDto)) {
+      _rerunRequested = true;
+      return;
+    }
+    await _dao.markAsSynced(pushedDto.id);
+    _onJobSynced?.call(pushedDto.id);
   }
 }
 

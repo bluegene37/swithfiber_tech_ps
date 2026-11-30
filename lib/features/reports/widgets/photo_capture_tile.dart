@@ -75,6 +75,7 @@ class PhotoCaptureTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              /*
               const SizedBox(height: 8),
               // iOS Grabber Pill
               Center(
@@ -90,6 +91,9 @@ class PhotoCaptureTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
+              */
+              // Gene - Nov, 30, 2026: Removed manual grabber pill because AppTheme.bottomSheetTheme sets showDragHandle: true.
+              const SizedBox(height: 4),
               ListTile(
                 title: Text(label,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -442,6 +446,7 @@ class _PhotoViewerScreenState extends State<_PhotoViewerScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              /*
               // iOS Grabber Pill
               Center(
                 child: Container(
@@ -456,6 +461,9 @@ class _PhotoViewerScreenState extends State<_PhotoViewerScreen> {
                 ),
               ),
               const SizedBox(height: 14),
+              */
+              // Gene - Nov, 30, 2026: Removed manual grabber pill because AppTheme.bottomSheetTheme sets showDragHandle: true.
+              const SizedBox(height: 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

@@ -1162,7 +1162,23 @@ class ServiceOrdersSignals {
         // Gene - Nov, 13, 2026: Always prune synced service orders absent from verified remote list responses (even when keep is empty).
         await dao!.deleteSyncedOrdersNotIn(keep);
         // Gene - Nov, 25, 2026: Evict stale photo cache for refreshed/deleted service orders.
+        /*
         _imagesCache.removeWhere((id, _) => !pending.contains(id));
+        */
+        // Gene - Nov, 30, 2026: Also invalidate disk photo cache for refreshed/deleted non-pending service orders.
+        for (final id in _imagesCache.keys.toList()) {
+          if (!pending.contains(id)) {
+            clearImagesCache(id);
+          }
+        }
+        for (final dto in fresh) {
+          if (!pending.contains(dto.id)) {
+            unawaited(
+              RemotePhotoCacheService.instance
+                  .invalidate('service_orders', dto.id),
+            );
+          }
+        }
       } else {
         allOrders.value = scopedList;
       }
@@ -1315,12 +1331,17 @@ class ServiceOrdersSignals {
         }
       }
 
+      // Gene - Nov, 30, 2026: Optimistically update in-memory allOrders and clear both memory and disk photo caches in replicated mode.
+      _upsertInMemoryOrder(prepared);
       if (runInTransaction != null) {
         await runInTransaction!((tx) => writeAtomic(tx));
       } else {
         await writeAtomic(null);
       }
+      /*
       _imagesCache.remove(updated.id);
+      */
+      clearImagesCache(updated.id);
       isSyncing.value = false;
       return true;
     }
@@ -1361,7 +1382,11 @@ class ServiceOrdersSignals {
       updatedAt: DateTime.now(),
     );
     // Gene - Nov, 25, 2026: Invalidate cached remote photos for this order so UI reflects local edits/clears immediately.
+    /*
     _imagesCache.remove(updated.id);
+    */
+    // Gene - Nov, 30, 2026: Evict both memory and disk photo caches after local Service Order photo/report submission.
+    clearImagesCache(updated.id);
 
     if (dao != null) {
       // Optimistic local persist; PowerSync or the sync worker pushes it to the server.
@@ -1737,6 +1762,7 @@ class ServiceOrdersSignals {
       }
       nextStart = start;
       nextStop = end;
+      /*
       await timingHistory?.recordFinish(
         orderType: WorkTimingEntry.orderTypeServiceOrder,
         orderId: order.id,
@@ -1748,6 +1774,34 @@ class ServiceOrdersSignals {
         endTime: end,
         isSynced: false,
       );
+      */
+      // Gene - Nov, 30, 2026: Capture finish entry ID and perform best-effort api.updateTiming + markSynced on online reschedule.
+      final entryId = await timingHistory?.recordFinish(
+        orderType: WorkTimingEntry.orderTypeServiceOrder,
+        orderId: order.id,
+        orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
+        customerName: order.fullName,
+        userId: resolvedTechId,
+        userName: resolvedUserName,
+        startTime: start,
+        endTime: end,
+        isSynced: false,
+      );
+      try {
+        final ok = await api.updateTiming(
+          joId: order.id,
+          techId: resolvedTechId,
+          startTime: start,
+          endTime: end,
+          idempotencyKey:
+              'so_${order.id}_update_${end.toUtc().millisecondsSinceEpoch}',
+        );
+        if (ok && entryId != null) {
+          await timingHistory?.markSynced(entryId, isSynced: true);
+        }
+      } catch (_) {
+        // Best-effort timing sync; local finish entry stays recorded.
+      }
     }
 
     final cleanRemarks = visitRemarks?.trim();

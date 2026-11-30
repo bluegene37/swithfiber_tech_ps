@@ -193,6 +193,7 @@ class JobOrdersDao {
 
   /// Complete a job: sets status to 'Completed', onsiteStatus to 'Done',
   /// updates dateInstalled, and marks isSynced = false for sync.
+  /*
   Future<void> completeJob(
     int id, {
     String? assignedEmail,
@@ -204,6 +205,25 @@ class JobOrdersDao {
         'onsite_status': 'Done',
         if (assignedEmail != null) 'assigned_email': assignedEmail,
         'date_installed': dateText(installedAt),
+        'is_synced': boolInt(isSynced),
+      });
+  */
+  // Gene - Nov, 30, 2026: Persist optional start/end work timing timestamps when completing a Job Order so duration is accurate and active timing unlocks cleanly.
+  Future<void> completeJob(
+    int id, {
+    String? assignedEmail,
+    required DateTime installedAt,
+    DateTime? startTimeStamp,
+    DateTime? endTimeStamp,
+    bool isSynced = false,
+  }) =>
+      _patch(id, {
+        'status': 'Completed',
+        'onsite_status': 'Done',
+        if (assignedEmail != null) 'assigned_email': assignedEmail,
+        'date_installed': dateText(installedAt),
+        if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
+        if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
         'is_synced': boolInt(isSynced),
       });
 

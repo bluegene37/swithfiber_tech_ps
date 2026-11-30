@@ -92,12 +92,36 @@ class NetworkConnectivityService {
       return;
     }
 
+    /*
     if (PowerSyncService.instance.isInitialized) {
       _isConnected = initialConnected ?? PowerSyncService.instance.isConnected;
       _subscription = PowerSyncService.instance.db.statusStream
           .map((status) => status.connected)
           .listen(
         _handleConnectionChange,
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint(
+            'NetworkConnectivityService: statusStream error: $error\n$stackTrace',
+          );
+        },
+        cancelOnError: false,
+      );
+    } else {
+      _isConnected = initialConnected ?? false;
+    }
+    */
+    // Gene - Nov, 30, 2026: Only listen to PowerSync db.statusStream in replicated mode; in REST mode rely on OS connectivity so local-only statusStream(connected=false) does not suppress offline->online reconnect syncs.
+    var hasStreamEvent = false;
+    if (PowerSyncService.instance.isInitialized &&
+        PowerSyncService.instance.isReplicatedMode) {
+      _isConnected = initialConnected ?? PowerSyncService.instance.isConnected;
+      _subscription = PowerSyncService.instance.db.statusStream
+          .map((status) => status.connected)
+          .listen(
+        (connected) {
+          hasStreamEvent = true;
+          _handleConnectionChange(connected);
+        },
         onError: (Object error, StackTrace stackTrace) {
           debugPrint(
             'NetworkConnectivityService: statusStream error: $error\n$stackTrace',
@@ -117,6 +141,7 @@ class NetworkConnectivityService {
             osConnectivityStream ?? Connectivity().onConnectivityChanged;
         _osSubscription = source.listen(
           (results) {
+            hasStreamEvent = true;
             final online = results.any((r) => r != ConnectivityResult.none);
             _handleConnectionChange(online);
           },
@@ -127,6 +152,16 @@ class NetworkConnectivityService {
           },
           cancelOnError: false,
         );
+        if (osConnectivityStream == null && initialConnected == null) {
+          unawaited(
+            Connectivity().checkConnectivity().then((results) {
+              if (!hasStreamEvent) {
+                _isConnected =
+                    results.any((r) => r != ConnectivityResult.none);
+              }
+            }).catchError((_) {}),
+          );
+        }
       } catch (_) {
         // Safe fallback in headless environments without platform plugins.
       }

@@ -936,6 +936,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         end = resolvedStart.add(const Duration(seconds: 1));
       }
       resolvedStop = end;
+      /*
       if (order.isTimingInProgress) {
         await widget.signals.timingHistory?.recordFinish(
           orderType: WorkTimingEntry.orderTypeServiceOrder,
@@ -948,6 +949,40 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           endTime: end,
           isSynced: false,
         );
+      }
+      */
+      // Gene - Nov, 30, 2026: Record finish timing entry ID and perform best-effort api.updateTiming + markSynced on online completion/reschedule for parity with JobRepository.completeJob.
+      if (order.isTimingInProgress) {
+        final resolvedTechId = resolveTimingUserId(fallbackEmail: techEmail);
+        final entryId = await widget.signals.timingHistory?.recordFinish(
+          orderType: WorkTimingEntry.orderTypeServiceOrder,
+          orderId: order.id,
+          orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
+          customerName: order.fullName,
+          userId: resolvedTechId,
+          userName: resolvedVisitBy,
+          startTime: resolvedStart,
+          endTime: end,
+          isSynced: false,
+        );
+        try {
+          final ok = await widget.signals.api.updateTiming(
+            joId: order.id,
+            techId: resolvedTechId,
+            startTime: resolvedStart,
+            endTime: end,
+            idempotencyKey:
+                'so_${order.id}_update_${end.toUtc().millisecondsSinceEpoch}',
+          );
+          if (ok && entryId != null) {
+            await widget.signals.timingHistory?.markSynced(
+              entryId,
+              isSynced: true,
+            );
+          }
+        } catch (_) {
+          // Best-effort timing sync; local finish entry stays recorded.
+        }
       }
     }
 

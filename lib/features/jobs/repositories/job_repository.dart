@@ -59,7 +59,16 @@ class JobRepository {
   })  : _api = api ?? DioJobOrdersApi(),
         _isReplicatedMode = isReplicatedMode ??
             (() => PowerSyncService.instance.isReplicatedMode) {
+    /*
     syncWorker = SyncWorker(_dao, api: _api, errorLog: errorLog);
+    */
+    // Gene - Nov, 30, 2026: Invalidate memory and disk photo caches when SyncWorker completes a Job Order push.
+    syncWorker = SyncWorker(
+      _dao,
+      api: _api,
+      errorLog: errorLog,
+      onJobSynced: clearImagesCache,
+    );
   }
 
   // Gene - Nov 5, 2026: Cached Job Order site photo proofs and customer signature by job ID.
@@ -400,9 +409,24 @@ class JobRepository {
       */
       // Gene - Nov, 13, 2026: Always prune synced jobs absent from verified 200 status-assigned responses (even when keep is empty) and evict stale photo cache for refreshed/deleted jobs.
       await _dao.deleteSyncedJobsNotIn(keep);
+      /*
       _imagesCache.removeWhere(
         (id, _) => !pending.contains(id),
       );
+      */
+      // Gene - Nov, 30, 2026: Evict both memory and disk photo caches for refreshed/deleted non-pending jobs.
+      for (final id in _imagesCache.keys.toList()) {
+        if (!pending.contains(id)) {
+          clearImagesCache(id);
+        }
+      }
+      for (final dto in fresh) {
+        if (!pending.contains(dto.id)) {
+          unawaited(
+            RemotePhotoCacheService.instance.invalidate('job_orders', dto.id),
+          );
+        }
+      }
     } catch (_) {
       // Offline fallback: do not re-seed test data
     }
@@ -418,6 +442,7 @@ class JobRepository {
   /// Returns the sync attempt's outcome so the caller can tell the technician
   /// whether the office actually has the completion, rather than reporting
   /// success off the local write alone.
+  /*
   Future<SyncResult> completeJob(int id, {String? technicianEmail}) async {
     final existing = await _dao.getJobById(id);
     final email = technicianEmail?.trim();
@@ -427,6 +452,80 @@ class JobRepository {
       installedAt: existing?.dateInstalled ?? DateTime.now(),
       isSynced: false,
     );
+    if (_isReplicatedMode()) {
+      return SyncResult(
+        success: true,
+        syncedCount: 1,
+        message: 'Queued via PowerSync sync.',
+      );
+    }
+    await syncWorker.refreshPendingCount();
+    return syncWorker.syncPendingJobs();
+  }
+  */
+  // Gene - Nov, 30, 2026: Auto-finish active work timing and log WorkTimingHistoryDao on Job Order completion without blocking offline completion.
+  Future<SyncResult> completeJob(
+    int id, {
+    String? technicianEmail,
+    String? techId,
+    String? userName,
+  }) async {
+    final existing = await _dao.getJobById(id);
+    final email = technicianEmail?.trim();
+    DateTime? start;
+    DateTime? end;
+    String? timingEntryId;
+    if (existing != null && existing.isTimingInProgress) {
+      start = normalizeTimingTimestamp(existing.startTimeStamp) ??
+          DateTime.now().toUtc().subtract(const Duration(seconds: 1));
+      end = DateTime.now().toUtc();
+      if (!end.isAfter(start)) {
+        end = start.add(const Duration(seconds: 1));
+      }
+      final resolvedTechId = resolveTimingUserId(
+        override: techId,
+        fallbackEmail: email,
+      );
+      timingEntryId = await timingHistory?.recordFinish(
+        orderType: WorkTimingEntry.orderTypeJobOrder,
+        orderId: id,
+        orderReference: existing.ticketNumber,
+        customerName: existing.customerName,
+        userId: resolvedTechId,
+        userName: userName ?? resolveTimingUserName(fallbackEmail: email),
+        startTime: start,
+        endTime: end,
+        isSynced: false,
+      );
+    }
+    await _dao.completeJob(
+      id,
+      assignedEmail: (email == null || email.isEmpty) ? null : email,
+      installedAt: existing?.dateInstalled ?? DateTime.now(),
+      startTimeStamp: start,
+      endTimeStamp: end,
+      isSynced: false,
+    );
+    if (start != null && end != null) {
+      try {
+        await _api.updateTiming(
+          joId: id,
+          techId: resolveTimingUserId(
+            override: techId,
+            fallbackEmail: email,
+          ),
+          startTime: start,
+          endTime: end,
+          idempotencyKey:
+              'jo_${id}_update_${end.toUtc().millisecondsSinceEpoch}',
+        );
+        if (timingEntryId != null) {
+          await timingHistory?.markSynced(timingEntryId, isSynced: true);
+        }
+      } catch (_) {
+        // Offline or server unavailable: timing stays saved on the local row & history.
+      }
+    }
     if (_isReplicatedMode()) {
       return SyncResult(
         success: true,
@@ -1058,7 +1157,11 @@ class JobRepository {
       } else {
         await writeAtomic(null);
       }
+      /*
       _imagesCache.remove(id);
+      */
+      // Gene - Nov, 30, 2026: Evict both memory and disk photo caches when completion report photos are staged.
+      clearImagesCache(id);
       return;
     }
 
@@ -1113,7 +1216,11 @@ class JobRepository {
     );
 
     // Gene - Nov 5, 2026: Invalidate cached photos so subsequent views fetch fresh server uploads.
+    /*
     _imagesCache.remove(id);
+    */
+    // Gene - Nov, 30, 2026: Evict both memory and disk photo caches when saving completion report photos.
+    clearImagesCache(id);
 
     if (_isReplicatedMode()) return;
     await syncWorker.refreshPendingCount();

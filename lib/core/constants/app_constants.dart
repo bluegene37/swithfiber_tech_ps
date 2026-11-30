@@ -13,7 +13,14 @@ class AppConstants {
 
   // API Config
   // Gene - Oct 13, 2026: Updated defaultBaseUrl to production domain https://admin.switchfiber.ph/api over standard HTTPS port 443.
+  /*
   static const String defaultBaseUrl = 'https://admin.switchfiber.ph/api';
+  */
+  // Gene - Nov, 30, 2026: Allow optional --dart-define=API_BASE_URL override for local/staging QA while keeping production default unchanged.
+  static const String defaultBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://admin.switchfiber.ph/api',
+  );
   static const int connectTimeout = 30000; // 30s
   /*
   // GET /JobOrders/status/Activated returns every finished job (~10 MB, a few

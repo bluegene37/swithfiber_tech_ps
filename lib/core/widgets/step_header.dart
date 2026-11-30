@@ -51,6 +51,7 @@ class StepHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
+        /*
         Expanded(
           child: Text(title, style: context.text.titleMedium),
         ),
@@ -62,6 +63,24 @@ class StepHeader extends StatelessWidget {
                 .copyWith(color: AppTheme.secondaryInkOf(context)),
           ),
         ],
+        */
+        // Gene - Nov, 30, 2026: Use Wrap inside Expanded so title and hint wrap gracefully on narrow viewports at >=1.5x text scale without overflowing right.
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(title, style: context.text.titleMedium),
+              if (hint != null)
+                Text(
+                  hint!,
+                  style: context.text.bodyLarge!
+                      .copyWith(color: AppTheme.secondaryInkOf(context)),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }

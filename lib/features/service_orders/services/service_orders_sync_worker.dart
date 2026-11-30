@@ -5,6 +5,8 @@ import '../../../core/database/daos/service_orders_dao.dart';
 import '../../../core/database/daos/sync_error_logs_dao.dart';
 import '../../../core/network/network_exceptions.dart';
 import '../../../core/network/request_snapshot.dart';
+// Gene - Nov, 30, 2026: Imported work_timing_bar for preserving local Start/Stop timing across post-push server copy refresh.
+import '../../../core/widgets/work_timing_bar.dart';
 import '../models/service_order_model.dart';
 import 'service_orders_api.dart';
 
@@ -43,6 +45,9 @@ class ServiceOrdersSyncWorker {
   final pendingCount = signal<int>(0);
   final lastSyncTime = signal<DateTime?>(null);
   final syncError = signal<String?>(null);
+  // Gene - Nov, 30, 2026: Coalesce overlapping syncPendingOrders calls into a re-run loop so concurrent Start/Save/Complete edits are never dropped.
+  Future<ServiceOrdersSyncResult>? _activeSync;
+  bool _rerunRequested = false;
 
   /// Refresh pending count from the local database
   Future<int> refreshPendingCount() async {
@@ -52,6 +57,7 @@ class ServiceOrdersSyncWorker {
   }
 
   /// Run sync process for all pending unsynced records
+  /*
   Future<ServiceOrdersSyncResult> syncPendingOrders() async {
     if (isSyncing.value) {
       return ServiceOrdersSyncResult(
@@ -80,57 +86,6 @@ class ServiceOrdersSyncWorker {
         );
       }
 
-      /*
-      for (final dto in unsynced) {
-        try {
-          final payload = await dto.toApiJsonAsync();
-          final ok = await _api.updateServiceOrder(dto.id, payload);
-          if (ok) {
-            await _dao.markAsSynced(dto.id);
-            syncedSuccess++;
-          } else {
-            syncedFailed++;
-          }
-        } on ApiException catch (err) {
-          if (err.statusCode == 404) {
-            await _dao.deleteOrder(dto.id);
-            removed++;
-          } else {
-            syncedFailed++;
-          }
-        } catch (_) {
-          syncedFailed++;
-        }
-      }
-
-      final remaining = await _dao.countUnsynced();
-      pendingCount.value = remaining;
-      lastSyncTime.value = DateTime.now();
-
-      final parts = <String>[
-        if (syncedSuccess > 0) 'Synced $syncedSuccess service order(s).',
-        if (removed > 0)
-          '$removed service order(s) no longer exist on the server and were removed.',
-        if (syncedFailed > 0) '$syncedFailed remaining offline.',
-      ];
-
-      return ServiceOrdersSyncResult(
-        success: syncedFailed == 0,
-        syncedCount: syncedSuccess,
-        failedCount: syncedFailed,
-        removedCount: removed,
-        message: parts.join(' '),
-      );
-    } catch (e) {
-      syncError.value = e.toString();
-      return ServiceOrdersSyncResult(
-        success: false,
-        message: 'Sync failed: $e',
-      );
-    } finally {
-      isSyncing.value = false;
-    }
-    */
       // Gene - Nov, 23, 2026: Record refused repair pushes to SyncErrorLogsDao, resolve on success, and surface friendly error text.
       final failures = <String>[];
       for (final dto in unsynced) {
@@ -174,6 +129,104 @@ class ServiceOrdersSyncWorker {
       );
     } finally {
       isSyncing.value = false;
+    }
+  }
+  */
+  Future<ServiceOrdersSyncResult> syncPendingOrders() {
+    final active = _activeSync;
+    if (active != null) {
+      _rerunRequested = true;
+      return active;
+    }
+    final future = _runSyncPendingOrders();
+    _activeSync = future;
+    return future;
+  }
+
+  Future<ServiceOrdersSyncResult> _runSyncPendingOrders() async {
+    isSyncing.value = true;
+    syncError.value = null;
+
+    int totalSynced = 0;
+    int totalRemoved = 0;
+    int lastFailed = 0;
+    List<String> lastFailures = const [];
+
+    try {
+      do {
+        _rerunRequested = false;
+        int passSynced = 0;
+        int passFailed = 0;
+        int passRemoved = 0;
+        final passFailures = <String>[];
+
+        final unsynced = await _dao.getUnsyncedOrders();
+        pendingCount.value = unsynced.length;
+
+        if (unsynced.isEmpty) {
+          lastFailed = 0;
+          lastFailures = const [];
+          continue;
+        }
+
+        for (final dto in unsynced) {
+          final outcome = await _pushOrder(dto, failures: passFailures);
+          switch (outcome) {
+            case _OrderPushOutcome.synced:
+              passSynced++;
+            case _OrderPushOutcome.removed:
+              passRemoved++;
+            case _OrderPushOutcome.failed:
+              passFailed++;
+          }
+        }
+
+        totalSynced += passSynced;
+        totalRemoved += passRemoved;
+        lastFailed = passFailed;
+        lastFailures = passFailures;
+      } while (_rerunRequested);
+
+      final remaining = await _dao.countUnsynced();
+      pendingCount.value = remaining;
+      lastSyncTime.value = DateTime.now();
+
+      if (totalSynced == 0 && totalRemoved == 0 && lastFailed == 0) {
+        syncError.value = null;
+        return const ServiceOrdersSyncResult(
+          success: true,
+          syncedCount: 0,
+          message: 'All service orders are up to date.',
+        );
+      }
+
+      final parts = <String>[
+        if (totalSynced > 0) 'Synced $totalSynced service order(s).',
+        if (totalRemoved > 0)
+          '$totalRemoved service order(s) no longer exist on the server and were removed.',
+        if (lastFailed > 0) '$lastFailed remaining offline.',
+      ];
+
+      syncError.value = lastFailures.isEmpty ? null : lastFailures.join('\n');
+
+      return ServiceOrdersSyncResult(
+        success: lastFailed == 0,
+        syncedCount: totalSynced,
+        failedCount: lastFailed,
+        removedCount: totalRemoved,
+        message: parts.join(' '),
+      );
+    } catch (e) {
+      final friendly = _friendlyErrorMessage(e);
+      syncError.value = friendly;
+      return ServiceOrdersSyncResult(
+        success: false,
+        message: friendly,
+      );
+    } finally {
+      isSyncing.value = false;
+      _activeSync = null;
+      _rerunRequested = false;
     }
   }
 
@@ -223,8 +276,15 @@ class ServiceOrdersSyncWorker {
         return _OrderPushOutcome.synced;
         */
         // Gene - Nov, 25, 2026: Refresh local row from server copy after successful push (falling back to markAsSynced) and notify image cache.
+        /*
         await _replaceWithServerCopy(dto.id);
         _onOrderSynced?.call(dto.id);
+        */
+        // Gene - Nov, 30, 2026: Pass pushedDto so _replaceWithServerCopy skips overwriting newer in-flight local edits and preserves Start/Stop timing.
+        final finalized = await _replaceWithServerCopy(dto);
+        if (finalized) {
+          _onOrderSynced?.call(dto.id);
+        }
         await _errorLog?.markResolved('SERVICE_ORDER', dto.id);
         return _OrderPushOutcome.synced;
       }
@@ -318,6 +378,7 @@ class ServiceOrdersSyncWorker {
   }
 
   // Gene - Nov, 25, 2026: Swap local row with server copy after push, falling back to markAsSynced if offline/unavailable.
+  /*
   Future<void> _replaceWithServerCopy(int id) async {
     try {
       final fresh = await _api.fetchServiceOrderById(id);
@@ -327,6 +388,90 @@ class ServiceOrdersSyncWorker {
       }
     } catch (_) {}
     await _dao.markAsSynced(id);
+  }
+  */
+  // Gene - Nov, 30, 2026: Extract _hasNewerLocalEdit helper and guard before GET, after GET, and before fallback markAsSynced so in-flight local edits are never clobbered.
+  bool _hasNewerLocalEdit(ServiceOrderDto? latest, ServiceOrderDto pushedDto) {
+    return latest != null &&
+        !latest.isSynced &&
+        (latest.visitStatus != pushedDto.visitStatus ||
+            latest.supportStatus != pushedDto.supportStatus ||
+            latest.visitRemarks != pushedDto.visitRemarks ||
+            latest.clientSignature != pushedDto.clientSignature ||
+            latest.image1 != pushedDto.image1 ||
+            latest.image2 != pushedDto.image2 ||
+            latest.image3 != pushedDto.image3 ||
+            latest.houseFrontPicture != pushedDto.houseFrontPicture ||
+            latest.startTimestamp != pushedDto.startTimestamp ||
+            latest.stopTimestamp != pushedDto.stopTimestamp ||
+            (latest.updatedAt != null &&
+                pushedDto.updatedAt != null &&
+                latest.updatedAt!.isAfter(pushedDto.updatedAt!)));
+  }
+
+  // Gene - Nov, 30, 2026: Guard post-push replacement against overwriting newer in-flight local edits and preserve local Start/Stop timing when server GET omits it.
+  Future<bool> _replaceWithServerCopy(ServiceOrderDto pushedDto) async {
+    final latest = await _dao.getOrderById(pushedDto.id);
+    /*
+    final hasNewerLocalEdit = latest != null &&
+        !latest.isSynced &&
+        (latest.visitStatus != pushedDto.visitStatus ||
+            latest.supportStatus != pushedDto.supportStatus ||
+            latest.visitRemarks != pushedDto.visitRemarks ||
+            latest.clientSignature != pushedDto.clientSignature ||
+            latest.image1 != pushedDto.image1 ||
+            latest.image2 != pushedDto.image2 ||
+            latest.image3 != pushedDto.image3 ||
+            latest.houseFrontPicture != pushedDto.houseFrontPicture ||
+            latest.startTimestamp != pushedDto.startTimestamp ||
+            latest.stopTimestamp != pushedDto.stopTimestamp ||
+            (latest.updatedAt != null &&
+                pushedDto.updatedAt != null &&
+                latest.updatedAt!.isAfter(pushedDto.updatedAt!)));
+    if (hasNewerLocalEdit) {
+    */
+    if (_hasNewerLocalEdit(latest, pushedDto)) {
+      _rerunRequested = true;
+      return false;
+    }
+
+    try {
+      final fresh = await _api.fetchServiceOrderById(pushedDto.id);
+      if (fresh != null) {
+        final current = await _dao.getOrderById(pushedDto.id);
+        /*
+        if (current != null &&
+            !current.isSynced &&
+            (current.visitStatus != pushedDto.visitStatus ||
+                current.supportStatus != pushedDto.supportStatus)) {
+        */
+        if (_hasNewerLocalEdit(current, pushedDto)) {
+          _rerunRequested = true;
+          return false;
+        }
+        final (mergedStart, mergedStop) = mergeWorkTimingTimestamps(
+          serverStart: fresh.startTimestamp,
+          serverEnd: fresh.stopTimestamp,
+          localStart: current?.startTimestamp ?? pushedDto.startTimestamp,
+          localEnd: current?.stopTimestamp ?? pushedDto.stopTimestamp,
+        );
+        await _dao.insertOrUpdateOrder(
+          fresh.copyWith(
+            startTimestamp: mergedStart,
+            stopTimestamp: mergedStop,
+          ),
+          synced: true,
+        );
+        return true;
+      }
+    } catch (_) {}
+    final fallbackCurrent = await _dao.getOrderById(pushedDto.id);
+    if (_hasNewerLocalEdit(fallbackCurrent, pushedDto)) {
+      _rerunRequested = true;
+      return false;
+    }
+    await _dao.markAsSynced(pushedDto.id);
+    return true;
   }
 }
 
