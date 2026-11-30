@@ -1062,7 +1062,7 @@ void main() {
         );
         await db.execute(
           'INSERT INTO service_orders (id, account_number, full_name, contact_number, '
-          'email_address, address, support_status, concern) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'email_address, address, support_status, visit_status, concern) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             '20',
             'SO-20',
@@ -1071,6 +1071,7 @@ void main() {
             'bob@example.com',
             '2 St',
             'Open',
+            'Scheduled',
             'Slow'
           ],
         );

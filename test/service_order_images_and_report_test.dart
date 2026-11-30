@@ -107,7 +107,7 @@ void main() {
         concern: 'No Connection',
         priorityLevel: 'Urgent',
         supportStatus: 'Open',
-        visitStatus: 'Pending',
+        visitStatus: 'Scheduled',
         routerModel: routerModel,
         image1: image1,
         image2: image2,

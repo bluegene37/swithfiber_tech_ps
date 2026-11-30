@@ -1,10 +1,13 @@
 import 'dart:convert';
+// Gene - Nov, 30, 2026: Added dart:typed_data and job_order_images_model imports for hydrating untouched server images before PUT /api/JobOrders/{id}.
+import 'dart:typed_data';
 
 import 'package:signals_flutter/signals_flutter.dart';
 import '../../../core/database/daos/job_orders_dao.dart';
 import '../../../core/database/daos/sync_error_logs_dao.dart';
 import '../../../core/network/network_exceptions.dart';
 import '../../../core/network/request_snapshot.dart';
+import '../models/job_order_images_model.dart';
 import '../models/job_order_model.dart';
 import 'job_orders_api.dart';
 
@@ -241,6 +244,62 @@ class SyncWorker {
     }
   }
 
+  // Gene - Nov, 30, 2026: Fetch and hydrate existing remote server photos from GetJobOrderImage so subsequent PUTs re-attach their IFormFile parts and never wipe previously uploaded images.
+  Future<Map<String, ({Uint8List bytes, String filename})>>
+      _hydrateExistingServerImages(JobOrderDto dto) async {
+    final remoteSlots = <String, String>{};
+    final candidates = <String, String?>{
+      'setupImage': dto.setupImage,
+      'routerReadingImage': dto.routerReadingImage,
+      'signedContractImage': dto.signedContractImage,
+      'boxReadingImage': dto.boxReadingImage,
+      'clientSignature': dto.clientSignature,
+      'houseFront': dto.houseFront,
+      'portLabelImage': dto.portLabelImage,
+    };
+    candidates.forEach((slot, value) {
+      if (JobOrderDto.isRemoteServerImageRef(value)) {
+        remoteSlots[slot] = value!.trim();
+      }
+    });
+    if (remoteSlots.isEmpty) return const {};
+
+    Map<String, dynamic>? raw;
+    try {
+      raw = await _api.fetchImages(dto.id);
+    } catch (_) {
+      return const {};
+    }
+    if (raw == null) return const {};
+
+    final images = JobOrderImagesDto.fromJson(raw);
+    final fileMap = <String, JobOrderImageFileDto?>{
+      'setupImage': images.setupImage,
+      'routerReadingImage': images.routerReadingImage,
+      'signedContractImage': images.signedContractImage,
+      'boxReadingImage': images.boxReadingImage,
+      'clientSignature': images.clientSignature,
+      'houseFront': images.houseFront,
+      'portLabelImage': images.portLabelImage,
+    };
+
+    final hydrated = <String, ({Uint8List bytes, String filename})>{};
+    for (final slot in remoteSlots.keys) {
+      final file = fileMap[slot];
+      final bytes = file?.bytes;
+      if (bytes == null || bytes.isEmpty) continue;
+      final isPng = (file?.contentType?.toLowerCase().contains('png') ?? false) ||
+          (file?.fileDownloadName?.toLowerCase().endsWith('.png') ?? false) ||
+          slot == 'clientSignature';
+      final ext = isPng ? 'png' : 'jpg';
+      hydrated[slot] = (
+        bytes: bytes,
+        filename: '${slot.toLowerCase()}.$ext',
+      );
+    }
+    return hydrated;
+  }
+
   Future<_JobPushOutcome> _pushJob(
     JobOrderDto dto, {
     required List<String> failures,
@@ -248,8 +307,23 @@ class SyncWorker {
     var payloadBytes = 0;
     Map<String, dynamic>? body;
     try {
+      /*
       if (dto.hasCapturedPhotos) {
         final formData = await dto.toMultipartFormData();
+        payloadBytes = formData.length;
+        await _api.updateMultipart(dto.id, formData);
+      } else {
+        body = await dto.toApiJsonAsync();
+        payloadBytes = utf8.encode(json.encode(body)).length;
+        await _api.update(dto.id, body);
+      }
+      */
+      // Gene - Nov, 30, 2026: Hydrate existing server photos before PUT /api/JobOrders/{id} so follow-up status/detail PUTs re-attach existing IFormFiles and never wipe server images.
+      final existingServerImages = await _hydrateExistingServerImages(dto);
+      if (dto.hasCapturedPhotos || existingServerImages.isNotEmpty) {
+        final formData = await dto.toMultipartFormData(
+          existingServerImages: existingServerImages,
+        );
         payloadBytes = formData.length;
         await _api.updateMultipart(dto.id, formData);
       } else {
@@ -403,9 +477,17 @@ class SyncWorker {
           return;
         }
         final freshDto = JobOrderDto.fromJson(fresh);
+        /*
         final toSave = existing != null
             ? existing.mergeWithServer(freshDto, freshJson: fresh)
             : freshDto;
+        await _dao.insertOrUpdateJob(toSave, synced: true);
+        */
+        // Gene - Nov, 30, 2026: Offload any inline data URLs retained across mergeWithServer to local photo files so SQLite never stores raw base64 images.
+        final merged = existing != null
+            ? existing.mergeWithServer(freshDto, freshJson: fresh)
+            : freshDto;
+        final toSave = await merged.withOffloadedPhotos();
         await _dao.insertOrUpdateJob(toSave, synced: true);
         _onJobSynced?.call(pushedDto.id);
         return;

@@ -120,10 +120,15 @@ class PhotoStorageService {
 
     if (DataUrl.isDataUrl(trimmed)) return trimmed;
 
-    // Remote server relative path (e.g. "uploads/job_813.jpg")
+    // Remote server relative or Windows path (e.g. "uploads/job_813.jpg" or "D:\Switch\Images\...")
+    /*
     if (!trimmed.startsWith('/') &&
         !trimmed.startsWith('file://') &&
         !trimmed.contains(':\\')) {
+      return trimmed;
+    }
+    */
+    if (!_isLocalFilePath(trimmed)) {
       return trimmed;
     }
 
@@ -151,10 +156,15 @@ class PhotoStorageService {
 
     if (DataUrl.isDataUrl(trimmed)) return trimmed;
 
-    // Remote server relative path (e.g. "uploads/job_813.jpg")
+    // Remote server relative or Windows path (e.g. "uploads/job_813.jpg" or "D:\Switch\Images\...")
+    /*
     if (!trimmed.startsWith('/') &&
         !trimmed.startsWith('file://') &&
         !trimmed.contains(':\\')) {
+      return trimmed;
+    }
+    */
+    if (!_isLocalFilePath(trimmed)) {
       return trimmed;
     }
 
@@ -176,14 +186,23 @@ class PhotoStorageService {
 
   /// Whether [value] is an image this phone captured (a data URL or a file
   /// on this device) rather than a name or URL the server handed out.
+  // Gene - Nov, 30, 2026: Only treat Windows drive-letter paths (e.g. D:\Switch\Images\...) as local files when running on Windows so remote Azure server paths are never misclassified as local captures on Android/iOS/macOS.
+  bool _isLocalFilePath(String trimmed) =>
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('file://') ||
+      (Platform.isWindows && trimmed.contains(':\\'));
+
   bool isCapturedImage(String? value) {
     if (value == null) return false;
     final trimmed = value.trim();
     if (trimmed.isEmpty) return false;
+    /*
     return DataUrl.isDataUrl(trimmed) ||
         trimmed.startsWith('/') ||
         trimmed.startsWith('file://') ||
         trimmed.contains(':\\');
+    */
+    return DataUrl.isDataUrl(trimmed) || _isLocalFilePath(trimmed);
   }
 
   /// Get the directory where pending offline upload photos are stored (`pending_media`).
@@ -245,9 +264,12 @@ class PhotoStorageService {
       return savePendingMediaBytes(bytes, extension: ext);
     }
 
+    /*
     if (trimmed.startsWith('/') ||
         trimmed.startsWith('file://') ||
         trimmed.contains(':\\')) {
+    */
+    if (_isLocalFilePath(trimmed)) {
       final localPath = trimmed.startsWith('file://')
           ? Uri.parse(trimmed).toFilePath()
           : trimmed;

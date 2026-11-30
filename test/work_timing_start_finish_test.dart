@@ -220,6 +220,7 @@ void main() {
         contactNumber: '09170000022',
         emailAddress: 'sub22@example.com',
         address: 'Lot 22',
+        visitStatus: 'Scheduled',
         startTimestamp: start,
         stopTimestamp: end,
       );
@@ -480,6 +481,7 @@ void main() {
           concern: 'Pullout',
           priorityLevel: 'Urgent',
           supportStatus: 'Open',
+          visitStatus: 'Scheduled',
           assignedEmail: 'tech@example.com',
         ),
       ];
@@ -769,6 +771,7 @@ void main() {
           concern: 'Pullout',
           priorityLevel: 'Urgent',
           supportStatus: 'Open',
+          visitStatus: 'Scheduled',
           assignedEmail: 'tech@example.com',
         ),
       ];
@@ -921,6 +924,7 @@ void main() {
           concern: 'Pullout',
           priorityLevel: 'Normal',
           supportStatus: 'Open',
+          visitStatus: 'Scheduled',
           assignedEmail: 'tech@example.com',
         ),
         const ServiceOrderDto(
@@ -933,6 +937,7 @@ void main() {
           concern: 'No Connection',
           priorityLevel: 'High',
           supportStatus: 'Open',
+          visitStatus: 'Scheduled',
           assignedEmail: 'tech@example.com',
         ),
       ];
@@ -1105,6 +1110,7 @@ void main() {
         address: '401 Ave',
         concern: 'Pullout',
         supportStatus: 'Open',
+        visitStatus: 'Scheduled',
         assignedEmail: 'tech42@example.com',
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(order, synced: true);
@@ -1335,6 +1341,7 @@ void main() {
         address: '801 Repair Ln',
         concern: 'No Connection',
         supportStatus: 'Open',
+        visitStatus: 'Scheduled',
         assignedEmail: 'alex77@example.com',
       );
 
@@ -1449,6 +1456,7 @@ void main() {
         concern: 'High Loss',
         priorityLevel: 'Normal',
         supportStatus: 'Open',
+        visitStatus: 'Scheduled',
         assignedEmail: 'tech@example.com',
       );
       signals.allOrders.value = [order];
@@ -1506,6 +1514,7 @@ void main() {
       final soStartBtn =
           find.byKey(const ValueKey('service_order_start_button_305'));
       await tester.ensureVisible(soStartBtn);
+      await tester.pumpAndSettle();
       await tester.tap(soStartBtn);
       await tester.pumpAndSettle();
       expect(find.text('Finish'), findsOneWidget);
@@ -1513,6 +1522,7 @@ void main() {
       final soStopBtn =
           find.byKey(const ValueKey('service_order_finish_button_305'));
       await tester.ensureVisible(soStopBtn);
+      await tester.pumpAndSettle();
       await tester.tap(soStopBtn);
       await tester.pumpAndSettle();
       expect(find.text('Start Again'), findsOneWidget);
@@ -1624,7 +1634,7 @@ void main() {
           contactNumber: '09170000902',
           emailAddress: 'a902@example.com',
           address: '2 Active Ave',
-          visitStatus: 'Pending',
+          visitStatus: 'Scheduled',
           supportStatus: 'Open',
           priorityLevel: 'Normal',
         ),
@@ -1655,7 +1665,7 @@ void main() {
   // Gene - Nov, 28, 2026: Regression tests for terminal status ghost-lock prevention, WorkTimingBar finished lockedHint, and ActiveWorkOrderBanner cross-tab/filter Finish recovery.
   group('Ghost lock prevention & ActiveWorkOrderBanner', () {
     test(
-        'ServiceOrderDto.isOpen excludes all terminal statuses and prevents ghost Start locks',
+        'ServiceOrderDto.isOpen excludes all terminal and non-scheduled statuses and prevents ghost Start locks',
         () {
       const openOrder = ServiceOrderDto(
         id: 1,
@@ -1664,11 +1674,12 @@ void main() {
         contactNumber: '09170000001',
         emailAddress: 'open@example.com',
         address: '1 Open St',
-        visitStatus: 'Pending',
+        visitStatus: 'Scheduled',
         supportStatus: 'Open',
         assignedEmail: 'tech@example.com',
       );
       expect(openOrder.isOpen, isTrue);
+      expect(openOrder.isScheduled, isTrue);
 
       for (final visit in const [
         'Done',
@@ -1677,6 +1688,10 @@ void main() {
         'Completed',
         'Cancelled',
         'Canceled',
+        'In Progress',
+        'Dispatched',
+        'Pending',
+        '',
       ]) {
         expect(
           openOrder.copyWith(visitStatus: visit).isOpen,
@@ -1684,6 +1699,13 @@ void main() {
           reason: 'visitStatus=$visit must not be open',
         );
       }
+
+      // Gene - Nov, 30, 2026: Live Scheduled visitStatus stays open/actionable even if supportStatus='Resolved', whereas non-Scheduled rows with closed supportStatus move to History.
+      final liveScheduledResolved =
+          openOrder.copyWith(visitStatus: 'Scheduled', supportStatus: 'Resolved');
+      expect(liveScheduledResolved.isOpen, isTrue);
+      expect(liveScheduledResolved.isScheduled, isTrue);
+      expect(liveScheduledResolved.isHistory, isFalse);
 
       for (final support in const [
         'Resolved',
@@ -1693,10 +1715,17 @@ void main() {
         'Cancelled',
         'Canceled',
       ]) {
+        final nonScheduled =
+            openOrder.copyWith(visitStatus: '', supportStatus: support);
         expect(
-          openOrder.copyWith(supportStatus: support).isOpen,
+          nonScheduled.isOpen,
           isFalse,
-          reason: 'supportStatus=$support must not be open',
+          reason: 'non-scheduled supportStatus=$support must not be open',
+        );
+        expect(
+          nonScheduled.isHistory,
+          isTrue,
+          reason: 'non-scheduled supportStatus=$support must be history',
         );
       }
 
@@ -1725,6 +1754,7 @@ void main() {
         openOrder.copyWith(
           id: 4,
           accountNumber: 'ACC-004',
+          visitStatus: '',
           supportStatus: 'Completed',
           startTimestamp: startOnly,
         ),
@@ -1876,6 +1906,7 @@ void main() {
           concern: 'Pullout',
           priorityLevel: 'Normal',
           supportStatus: 'Open',
+          visitStatus: 'Scheduled',
           assignedEmail: 'tech@example.com',
         ),
         const ServiceOrderDto(
@@ -1888,6 +1919,7 @@ void main() {
           concern: 'No Connection',
           priorityLevel: 'High',
           supportStatus: 'Open',
+          visitStatus: 'Scheduled',
           assignedEmail: 'tech@example.com',
         ),
       ];

@@ -799,12 +799,19 @@ class ServiceOrderDto {
   // bool get isUrgent => (priorityLevel ?? '').trim().toLowerCase() == 'urgent';
   // Gene - Oct, 1, 2026: Added isOpen helper to determine whether a service order is active/actionable.
   bool get isDone => (visitStatus ?? '').trim().toLowerCase() == 'done';
+  /*
   // Gene - Nov, 28, 2026: Identify Rescheduled service orders consistently for bottom queue grouping and timing-lock checks.
   bool get isRescheduled {
     final visit = (visitStatus ?? '').trim().toLowerCase();
     final support = supportStatus.trim().toLowerCase();
     return visit.startsWith('reschedule') || support.startsWith('reschedule');
   }
+  */
+  // Gene - Nov, 30, 2026: Align SO Rescheduled/Scheduled/Open/History getters directly with visitStatus (mirroring JobOrderDto) so Scheduled SOs show even when supportStatus is Resolved, while In Progress/Dispatched/Pending admin triage states stay hidden.
+  bool get isScheduled =>
+      (visitStatus ?? '').trim().toLowerCase() == 'scheduled';
+  bool get isRescheduled =>
+      (visitStatus ?? '').trim().toLowerCase().startsWith('reschedule');
 
   bool get isUrgent => (priorityLevel ?? '').trim().toLowerCase() == 'urgent';
   /*
@@ -831,6 +838,7 @@ class ServiceOrderDto {
     'canceled',
   };
 
+  /*
   bool get isOpen {
     final visit = (visitStatus ?? '').trim().toLowerCase();
     final support = supportStatus.trim().toLowerCase();
@@ -842,6 +850,18 @@ class ServiceOrderDto {
   bool get isHistory => !isOpen;
   bool get isScheduled => isOpen && !isRescheduled;
   bool get canWork => isOpen && !isRescheduled;
+  */
+  // Gene - Nov, 30, 2026: Open SO queue only includes Scheduled or Rescheduled visits; closed statuses not currently Scheduled/Rescheduled move to History.
+  bool get isOpen => isScheduled || isRescheduled;
+  bool get isHistory {
+    if (isOpen) return false;
+    final visit = (visitStatus ?? '').trim().toLowerCase();
+    final support = supportStatus.trim().toLowerCase();
+    return _closedVisitStatuses.contains(visit) ||
+        _closedSupportStatuses.contains(support);
+  }
+
+  bool get canWork => isScheduled;
 
   bool get isFailedOrCancelled {
     final visit = (visitStatus ?? '').trim().toLowerCase();

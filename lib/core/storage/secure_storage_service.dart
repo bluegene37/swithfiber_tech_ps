@@ -138,6 +138,8 @@ class SecureStorageService {
   // Gene - Nov, 28, 2026: Clear bearer/session tokens only on 401 while keeping user_session and local SQLite intact for non-destructive re-auth; reserve full clearCredentials (including ETag & expiry) for explicit sign-out.
   Future<void> clearTokensOnly() async {
     await deleteToken();
+    // Gene - Nov, 30, 2026: Clear legacy session marker alongside bearer tokens on 401/sign-out.
+    await delete(AppConstants.keyLegacySessionActive);
     await delete(AppConstants.keyPowerSyncToken);
     await delete(AppConstants.keyPowerSyncGatewayToken);
     await delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);

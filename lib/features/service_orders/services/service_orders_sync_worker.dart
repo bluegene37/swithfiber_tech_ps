@@ -5,8 +5,10 @@ import '../../../core/database/daos/service_orders_dao.dart';
 import '../../../core/database/daos/sync_error_logs_dao.dart';
 import '../../../core/network/network_exceptions.dart';
 import '../../../core/network/request_snapshot.dart';
-// Gene - Nov, 30, 2026: Imported work_timing_bar for preserving local Start/Stop timing across post-push server copy refresh.
+// Gene - Nov, 30, 2026: Imported work_timing_bar, DataUrl, and ServiceOrderImagesDto for preserving timing and existing server images across subsequent PUTs.
+import '../../../core/utils/data_url.dart';
 import '../../../core/widgets/work_timing_bar.dart';
+import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import 'service_orders_api.dart';
 
@@ -258,6 +260,71 @@ class ServiceOrdersSyncWorker {
     }
   }
 
+  // Gene - Nov, 30, 2026: Re-hydrate untouched existing server image slots from GetServiceOrderImage as data URLs so ServiceOrdersApi.updateServiceOrder re-attaches their IFormFile parts and ASP.NET never blanks previously uploaded photos on subsequent PUTs.
+  static Future<void> hydrateExistingServerImages(
+    int orderId,
+    Map<String, dynamic> payload,
+    ServiceOrdersApi api,
+  ) async {
+    const slots = <String>[
+      'clientSignature',
+      'image1',
+      'image2',
+      'image3',
+      'houseFrontPicture',
+    ];
+    final slotsToHydrate = <String>[];
+    for (final slot in slots) {
+      final raw = payload[slot]?.toString().trim() ?? '';
+      if (raw.isEmpty ||
+          raw == '0' ||
+          raw == '1' ||
+          raw == '2' ||
+          raw.contains('picsum.photos') ||
+          DataUrl.isDataUrl(raw)) {
+        continue;
+      }
+      slotsToHydrate.add(slot);
+    }
+    if (slotsToHydrate.isEmpty) return;
+
+    Map<String, dynamic>? rawImages;
+    try {
+      rawImages = await api.fetchServiceOrderImages(orderId);
+    } catch (_) {
+      return;
+    }
+    if (rawImages == null) return;
+
+    final dto = ServiceOrderImagesDto.fromJson(rawImages);
+    final fileMap = <String, ServiceOrderImageFileDto?>{
+      'clientSignature': dto.clientSignature,
+      'image1': dto.image1,
+      'image2': dto.image2,
+      'image3': dto.image3,
+      'houseFrontPicture': dto.houseFrontPicture,
+    };
+
+    for (final slot in slotsToHydrate) {
+      final file = fileMap[slot];
+      if (file == null || !file.hasImage) continue;
+      var url = file.dataUrl;
+      if (url == null) continue;
+      if (slot == 'clientSignature' && DataUrl.mimeTypeOf(url) != 'image/png') {
+        final bytes = file.bytes;
+        if (bytes != null &&
+            bytes.length >= 4 &&
+            bytes[0] == 0x89 &&
+            bytes[1] == 0x50 &&
+            bytes[2] == 0x4E &&
+            bytes[3] == 0x47) {
+          url = DataUrl.encode(bytes, mimeType: 'image/png');
+        }
+      }
+      payload[slot] = url;
+    }
+  }
+
   Future<_OrderPushOutcome> _pushOrder(
     ServiceOrderDto dto, {
     required List<String> failures,
@@ -267,6 +334,8 @@ class ServiceOrdersSyncWorker {
     final reference = 'SO-${dto.id.toString().padLeft(4, '0')}';
     try {
       payload = await dto.toApiJsonAsync();
+      // Gene - Nov, 30, 2026: Hydrate existing server images before PUT /api/ServiceOrders/{id} so subsequent status/detail updates do not wipe prior uploads.
+      await hydrateExistingServerImages(dto.id, payload, _api);
       payloadBytes = utf8.encode(json.encode(payload)).length;
       final ok = await _api.updateServiceOrder(dto.id, payload);
       if (ok) {

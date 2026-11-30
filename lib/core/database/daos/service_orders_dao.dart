@@ -62,6 +62,7 @@ class ServiceOrdersDao {
     const failedExpr =
         "(LOWER(COALESCE(visit_status, '')) IN ('failed', 'cancelled', 'canceled') OR "
         "LOWER(COALESCE(support_status, '')) IN ('cancelled', 'canceled'))";
+    /*
     final whereParts = <String>[
       "(LOWER(COALESCE(visit_status, '')) IN ('done', 'failed', 'resolved', 'completed', 'cancelled', 'canceled') OR "
           "LOWER(COALESCE(support_status, '')) IN ('resolved', 'closed', 'completed', 'done', 'cancelled', 'canceled'))",
@@ -73,6 +74,20 @@ class ServiceOrdersDao {
       whereParts.add(
         "(TRIM(COALESCE(assigned_email, '')) = '' OR LOWER(assigned_email) = ?)",
       );
+      params.add(cleanEmail);
+    }
+    */
+    // Gene - Nov, 30, 2026: Exclude Scheduled/Rescheduled visits and unassigned rows from SO history queries so live Scheduled SOs (even with Resolved supportStatus) never leak into history.
+    final whereParts = <String>[
+      "LOWER(TRIM(COALESCE(visit_status, ''))) NOT IN ('scheduled', 'reschedule', 'rescheduled')",
+      "(LOWER(COALESCE(visit_status, '')) IN ('done', 'failed', 'resolved', 'completed', 'cancelled', 'canceled') OR "
+          "LOWER(COALESCE(support_status, '')) IN ('resolved', 'closed', 'completed', 'done', 'cancelled', 'canceled'))",
+    ];
+    final params = <Object?>[];
+
+    final cleanEmail = technicianEmail?.trim().toLowerCase();
+    if (cleanEmail != null && cleanEmail.isNotEmpty) {
+      whereParts.add("LOWER(TRIM(COALESCE(assigned_email, ''))) = ?");
       params.add(cleanEmail);
     }
 

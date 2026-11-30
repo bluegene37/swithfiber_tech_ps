@@ -56,7 +56,12 @@ void main() {
     expect(put.uri.toString(), endsWith('/api/JobOrders/3979'));
     // Gene - Nov, 28, 2026: Gateway / API endpoints enforce Authorization: Bearer <sessionToken> on PUT/PATCH/POST/GET.
     expect(put.headers['Authorization'], 'Bearer jwt-abc');
+    /*
     expect(put.headers['Content-Type'], 'application/json');
+    */
+    // Gene - Nov, 30, 2026: Live PUT /api/JobOrders/{id} requires multipart/form-data (returns HTTP 415 on JSON).
+    expect(put.data, isA<FormData>());
+    expect(put.contentType, startsWith('multipart/form-data'));
   });
 
   test('every other call still carries the token', () async {

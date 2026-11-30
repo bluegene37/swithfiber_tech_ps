@@ -107,7 +107,7 @@ ServiceOrderDto _makeOrder({
   required int id,
   String fullName = 'Test Subscriber',
   String supportStatus = 'Open',
-  String? visitStatus = 'Pending',
+  String? visitStatus = 'Scheduled',
   String? visitRemarks,
   String concern = 'No Connection',
   String priorityLevel = 'Normal',
@@ -428,7 +428,7 @@ void main() {
           _makeOrder(
             id: 401,
             fullName: 'Scheduled Repair',
-            visitStatus: 'Pending',
+            visitStatus: 'Scheduled',
             coords: '14.48, 121.19',
           ),
           _makeOrder(
@@ -606,7 +606,7 @@ void main() {
           _makeOrder(
             id: 501,
             fullName: 'Active Subscriber',
-            visitStatus: 'Pending',
+            visitStatus: 'Scheduled',
             startTimestamp: startedAt,
           ),
           synced: true,

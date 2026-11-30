@@ -29,6 +29,7 @@ import 'package:swithfiber_tech_ps/core/sync/powersync_gateway_client.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_schema.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/core/utils/data_url.dart';
+import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 import 'package:swithfiber_tech_ps/features/jobs/repositories/job_repository.dart';
 import 'package:swithfiber_tech_ps/features/jobs/screens/job_order_detail_screen.dart';
@@ -155,7 +156,7 @@ Map<String, dynamic> _joJson(
 ServiceOrderDto _soDto(
   int id, {
   String supportStatus = 'Open',
-  String? visitStatus = 'Pending',
+  String? visitStatus = 'Scheduled',
   String? assignedEmail = _techEmail,
   DateTime? startTimestamp,
   DateTime? stopTimestamp,
@@ -819,12 +820,14 @@ void main() {
       });
     final soApi = _DelayedSoApi()
       ..remoteOrders.addAll({
-        201: _soDto(201, supportStatus: 'Open', visitStatus: 'Pending', assignedEmail: _techEmail),
-        202: _soDto(202, supportStatus: 'Open', visitStatus: 'Scheduled', assignedEmail: 'TECH@EXAMPLE.COM'),
-        203: _soDto(203, supportStatus: 'Open', visitStatus: 'Pending', assignedEmail: _otherEmail),
+        201: _soDto(201, supportStatus: 'Resolved', visitStatus: 'Scheduled', assignedEmail: _techEmail),
+        202: _soDto(202, supportStatus: 'For Visit', visitStatus: 'Scheduled', assignedEmail: 'TECH@EXAMPLE.COM'),
+        203: _soDto(203, supportStatus: 'For Visit', visitStatus: 'Scheduled', assignedEmail: _otherEmail),
         204: _soDto(204, supportStatus: 'Resolved', visitStatus: 'Done', assignedEmail: _techEmail),
         205: _soDto(205, supportStatus: 'Closed', visitStatus: 'Failed', assignedEmail: _techEmail),
         206: _soDto(206, supportStatus: 'Open', visitStatus: 'Rescheduled', assignedEmail: _techEmail),
+        207: _soDto(207, supportStatus: 'For Visit', visitStatus: 'In Progress', assignedEmail: _techEmail),
+        208: _soDto(208, supportStatus: 'Resolved', visitStatus: 'Done', assignedEmail: ''),
       });
 
     final repo = JobRepository(db.jobOrdersDao, api: joApi);
@@ -853,10 +856,20 @@ void main() {
         reason: 'JO history includes only assigned Completed/Activated rows',
       );
 
+      // Gene - Nov, 30, 2026: Verify Scheduled + Resolved SO (#201) stays actionable while In Progress/triage (#207), foreign (#203), and Done/Failed (#204,#205) are excluded.
+      expect(soApi.remoteOrders[201]!.isScheduled, isTrue);
+      expect(soApi.remoteOrders[201]!.isOpen, isTrue);
+      expect(soApi.remoteOrders[201]!.canWork, isTrue);
+      expect(soApi.remoteOrders[201]!.isHistory, isFalse);
+
+      expect(soApi.remoteOrders[207]!.isOpen, isFalse);
+      expect(soApi.remoteOrders[207]!.isScheduled, isFalse);
+      expect(soApi.remoteOrders[207]!.isHistory, isFalse);
+
       expect(
         soSignals.filteredOrders.value.map((o) => o.id).toSet(),
         {201, 202, 206},
-        reason: 'Active SO queue excludes foreign emails and Done/Resolved/Failed rows',
+        reason: 'Active SO queue shows assigned Scheduled (even if Resolved) + Rescheduled, excluding foreign, In Progress, Done/Failed',
       );
       expect(
         soSignals.filteredOrders.value.last.id,
@@ -867,7 +880,15 @@ void main() {
       expect(
         soSignals.allCompletedOrders.value.map((o) => o.id).toSet(),
         {204, 205},
-        reason: 'Terminal Done and Failed SOs live in Finished History',
+        reason: 'Terminal Done and Failed SOs live in Finished History (excluding In Progress #207 and Scheduled+Resolved #201)',
+      );
+      final historyPage = await soSignals.getHistoryOrdersPage(
+        technicianEmail: _techEmail,
+      );
+      expect(
+        historyPage.map((o) => o.id).toSet(),
+        {204, 205},
+        reason: 'SQL history query excludes visit_status=Scheduled (#201) and unassigned emails (#208)',
       );
     } finally {
       await joSignals.dispose();
@@ -1231,7 +1252,7 @@ void main() {
       _soDto(
         2001,
         supportStatus: 'Open',
-        visitStatus: 'Pending',
+        visitStatus: 'Scheduled',
         assignedEmail: _techEmail,
         startTimestamp: start,
       ),
@@ -1353,7 +1374,11 @@ void main() {
       expect(wirePut.queryParameters['SupportStatus'], 'Resolved');
       expect(wirePut.queryParameters['StartTimestamp'], isNotEmpty);
       expect(wirePut.queryParameters['StopTimestamp'], isNotEmpty);
+      /*
       expect(wirePut.queryParameters['Duration'], isNotEmpty);
+      */
+      // Gene - Nov, 30, 2026: Live ServiceOrders ASP.NET binds Duration as DateTime?, so non-DateTime minute strings are omitted on PUT.
+      expect(wirePut.queryParameters.containsKey('Duration'), isFalse);
 
       expect(wirePut.rawMultipartBody, contains('name="Image1"'));
       expect(wirePut.rawMultipartBody, contains('name="Image2"'));
@@ -1587,7 +1612,7 @@ void main() {
       await psDb.execute(
         'INSERT INTO service_orders (id, account_number, full_name, address, support_status, visit_status, assigned_email) '
         'VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ['3002', 'SO-3002', 'Rep SO Customer', '31 Rep St', 'Open', 'Pending', _techEmail],
+        ['3002', 'SO-3002', 'Rep SO Customer', '31 Rep St', 'Open', 'Scheduled', _techEmail],
       );
       await psDb.execute('DELETE FROM ps_crud');
 
@@ -1703,7 +1728,7 @@ void main() {
       ..remoteOrders[5001] = _soDto(
         5001,
         supportStatus: 'Open',
-        visitStatus: 'Pending',
+        visitStatus: 'Scheduled',
         assignedEmail: _techEmail,
         startTimestamp: activeStart,
       );
@@ -1893,4 +1918,672 @@ void main() {
       await db.close();
     }
   });
+
+  // Gene - Nov, 30, 2026: Verify remote Windows server paths (e.g. D:\Switch\Images\...) are classified as server refs rather than local captured files on mobile/macOS.
+  test(
+      '(j) PhotoStorageService classifies Windows server image paths as remote refs on non-Windows hosts',
+      () {
+    if (!Platform.isWindows) {
+      const remoteWinPath = r'D:\Switch\Images\JobOrder\4999\4999-SetupImage..jpg';
+      expect(PhotoStorageService.instance.isCapturedImage(remoteWinPath), isFalse);
+      expect(JobOrderDto.isRemoteServerImageRef(remoteWinPath), isTrue);
+      expect(PhotoStorageService.instance.isCapturedImage('/tmp/local.jpg'), isTrue);
+      expect(JobOrderDto.isRemoteServerImageRef('/tmp/local.jpg'), isFalse);
+    }
+  });
+
+  // Gene - Nov, 30, 2026: Simulate strict ASP.NET PUT /api/JobOrders/{id} that wipes omitted IFormFile slots: Save report (PUT #1) followed by Complete job (PUT #2) must re-hydrate from GetJobOrderImage and preserve all uploaded media.
+  test(
+      '(k) JO 2-PUT ASP.NET preservation: Complete job after Save report hydrates and re-attaches server images plus offloads inline fallback photos',
+      () async {
+    final db = AppDatabase.forTesting();
+    final strictApi = _StrictAspNetJobOrdersApi(
+      initialJob: _joJson(4999, status: 'Scheduled', assignedEmail: _techEmail),
+    );
+    final repo = JobRepository(
+      db.jobOrdersDao,
+      api: strictApi,
+      timingHistory: db.workTimingHistoryDao,
+    );
+    final joSignals = JobsSignals(repo)..setTechnicianEmail(_techEmail);
+
+    try {
+      await joSignals.fetchRemote();
+      await _waitUntil(() => joSignals.allJobs.value.any((j) => j.id == 4999));
+
+      // PUT #1: Save report with 4 photos + PNG signature.
+      await repo.saveCompletionReport(
+        id: 4999,
+        onsiteStatus: 'Done',
+        onsiteRemarks: 'Report saved first',
+        opticalPower: -18.5,
+        modemRouterSN: 'ONT-STRICT-4999',
+        routerModel: 'Huawei 5v5',
+        nap: 'NAP-01',
+        signedContractImage: _validJpegDataUrl,
+        setupImage: _validJpegDataUrl,
+        boxReadingImage: _validJpegDataUrl,
+        routerReadingImage: _validJpegDataUrl,
+        clientSignature: _validPngDataUrl,
+      );
+      await _waitUntil(
+        () => strictApi.putCount == 1 && joSignals.unsyncedCount.value == 0,
+      );
+
+      // Even though strictApi ignored BoxReadingImage (matching staging server bug), SQLite must keep a local file path instead of raw base64 data: URL.
+      final rawAfterPut1 = await db.db.get(
+        'SELECT box_reading_image, setup_image, client_signature FROM job_orders WHERE id = ?',
+        ['4999'],
+      );
+      final boxColAfterPut1 =
+          rawAfterPut1['box_reading_image']?.toString() ?? '';
+      expect(boxColAfterPut1.startsWith('data:'), isFalse,
+          reason: 'SQLite must offload inline base64 to disk file');
+      expect(
+        rawAfterPut1['setup_image']?.toString(),
+        contains(r'D:\Switch\Images\JobOrder\4999'),
+      );
+
+      // PUT #2: Complete job (triggers second PUT after server returned D:\Switch\Images\... paths).
+      final current = (await db.jobOrdersDao.getJobById(4999))!;
+      final res = await joSignals.completeJob(current);
+      expect(res?.success, isTrue);
+      expect(strictApi.putCount, 2);
+      expect(strictApi.fetchImagesCalls, greaterThanOrEqualTo(1));
+
+      // Strict server must still hold all 4 supported uploaded images after PUT #2!
+      final serverImages = strictApi.images[4999]!;
+      expect(serverImages['setupImageFile'], isNotNull);
+      expect(serverImages['routerReadingImageFile'], isNotNull);
+      expect(serverImages['signedContractImageFile'], isNotNull);
+      expect(serverImages['clientSignatureFile'], isNotNull);
+      expect(
+        (serverImages['clientSignatureFile'] as Map)['contentType'],
+        'image/png',
+      );
+      expect(strictApi.job['status'], 'Completed');
+      expect(strictApi.job['onsiteStatus'], 'Done');
+    } finally {
+      await joSignals.dispose();
+      await db.close();
+    }
+  });
+
+  // Gene - Nov, 30, 2026: Simulate strict ASP.NET PUT /api/ServiceOrders/{id} that wipes omitted IFormFile slots: follow-up status/remark PUT must re-hydrate from GetServiceOrderImage and preserve all 5 images.
+  test(
+      '(l) SO 2-PUT ASP.NET preservation: second PUT after photo upload re-hydrates GetServiceOrderImage and preserves all 5 images',
+      () async {
+    final db = AppDatabase.forTesting();
+    final strictSoApi = _StrictAspNetServiceOrdersApi(
+      initialOrder: _soDto(
+        5999,
+        supportStatus: 'Pending',
+        visitStatus: 'Scheduled',
+        assignedEmail: _techEmail,
+        startTimestamp: DateTime.now().toUtc().subtract(const Duration(minutes: 5)),
+      ),
+    );
+    final soSignals = ServiceOrdersSignals(
+      api: strictSoApi,
+      dao: db.serviceOrdersDao,
+      timingHistory: db.workTimingHistoryDao,
+    )..setTechnicianEmail(_techEmail);
+
+    try {
+      await soSignals.fetchRemote();
+      await _waitUntil(() => soSignals.allOrders.value.any((o) => o.id == 5999));
+
+      // PUT #1: Upload all 4 photos + PNG signature while Done.
+      final first = soSignals.allOrders.value.firstWhere((o) => o.id == 5999);
+      final ok1 = await soSignals.submitCompletion(
+        first.copyWith(
+          visitStatus: 'Done',
+          supportStatus: 'Resolved',
+          visitRemarks: 'Initial upload',
+          image1: _validJpegDataUrl,
+          image2: _validJpegDataUrl,
+          image3: _validJpegDataUrl,
+          houseFrontPicture: _validJpegDataUrl,
+          clientSignature: _validPngDataUrl,
+        ),
+      );
+      expect(ok1, isTrue);
+      await _waitUntil(
+        () => strictSoApi.putCount == 1 && soSignals.unsyncedCount.value == 0,
+      );
+      expect(strictSoApi.serverImages.keys, containsAll([
+        'clientSignature',
+        'image1',
+        'image2',
+        'image3',
+        'houseFrontPicture',
+      ]));
+
+      // PUT #2: Follow-up remarks edit on the synced order holding D:\Switch\Images\ServiceOrder\5999\... strings.
+      final synced = (await db.serviceOrdersDao.getOrderById(5999))!;
+      expect(synced.image1, contains(r'D:\Switch\Images\ServiceOrder\5999'));
+      final ok2 = await soSignals.submitCompletion(
+        synced.copyWith(visitRemarks: 'Follow-up note'),
+      );
+      expect(ok2, isTrue);
+      await _waitUntil(
+        () => strictSoApi.putCount == 2 && soSignals.unsyncedCount.value == 0,
+      );
+
+      expect(strictSoApi.fetchImagesCalls, greaterThanOrEqualTo(1));
+      expect(strictSoApi.serverImages.keys, containsAll([
+        'clientSignature',
+        'image1',
+        'image2',
+        'image3',
+        'houseFrontPicture',
+      ]), reason: 'Second SO PUT must preserve all 5 images via GetServiceOrderImage hydration');
+      expect(strictSoApi.serverOrder.visitRemarks, 'Follow-up note');
+    } finally {
+      soSignals.dispose();
+      await db.close();
+    }
+  });
+
+  // Gene - Nov, 30, 2026: Verify ServiceOrdersApi.updateServiceOrder omits non-DateTime Duration ('3') and blank numeric/date values while preserving valid ISO DateTime and numeric parameters.
+  test(
+      '(m) ServiceOrdersApi.updateServiceOrder omits non-DateTime Duration and blank numeric/date params',
+      () async {
+    final mockHttp = _MockSoHttpAdapter();
+    final prevBlock = ApiClient.blockNetworkForTesting;
+    final prevAdapter = ApiClient.instance.dio.httpClientAdapter;
+    ApiClient.blockNetworkForTesting = false;
+    ApiClient.instance.dio.httpClientAdapter = mockHttp;
+
+    try {
+      final api = ServiceOrdersApi(ApiClient.instance);
+      await api.updateServiceOrder(869, {
+        'visitStatus': 'Done',
+        'duration': '3',
+        'createdDate': '',
+        'serviceCharge': '',
+        'itemQuantity1': '',
+      });
+
+      final put1 = mockHttp.recordedPuts.single;
+      expect(put1.queryParameters['VisitStatus'], 'Done');
+      expect(put1.queryParameters.containsKey('Duration'), isFalse);
+      expect(put1.queryParameters.containsKey('CreatedDate'), isFalse);
+      expect(put1.queryParameters.containsKey('ServiceCharge'), isFalse);
+      expect(put1.queryParameters.containsKey('ItemQuantity1'), isFalse);
+
+      await api.updateServiceOrder(869, {
+        'visitStatus': 'Done',
+        'duration': '2026-08-23T00:00:00',
+        'serviceCharge': 150.0,
+        'itemQuantity1': 2,
+      });
+
+      final put2 = mockHttp.recordedPuts.last;
+      expect(put2.queryParameters['Duration'], '2026-08-23T00:00:00');
+      expect(put2.queryParameters['ServiceCharge'], '150.0');
+      expect(put2.queryParameters['ItemQuantity1'], '2');
+    } finally {
+      ApiClient.instance.dio.httpClientAdapter = prevAdapter;
+      ApiClient.blockNetworkForTesting = prevBlock;
+    }
+  });
+
+  // Gene - Nov, 30, 2026: Regression test verifying ServiceOrderSitePhotosCard and JobSitePhotosCard keep compact empty/loading banners when 0 photos exist so scrolling back up does not expand/collapse height and snap scroll to bottom.
+  testWidgets(
+      '(n) ServiceOrderSitePhotosCard & JobSitePhotosCard do not expand 5-tile GridView while loading 0 photos',
+      (tester) async {
+    final db = AppDatabase.forTesting();
+    final soFetchGate = Completer<Map<String, dynamic>?>();
+    final joFetchGate = Completer<Map<String, dynamic>?>();
+    final emptySo = _soDto(
+      6001,
+      supportStatus: 'Pending',
+      visitStatus: 'Scheduled',
+      assignedEmail: _techEmail,
+    );
+    final emptyJo = JobOrderDto.fromJson(
+      _joJson(6002, status: 'Scheduled', assignedEmail: _techEmail),
+    );
+    final soApi = _DelayedImagesSoApi(
+      initialOrder: emptySo,
+      gate: soFetchGate,
+    );
+    final joApi = _DelayedImagesJoApi(
+      initialJob: _joJson(6002, status: 'Scheduled', assignedEmail: _techEmail),
+      gate: joFetchGate,
+    );
+    final soSignals = ServiceOrdersSignals(
+      api: soApi,
+      dao: db.serviceOrdersDao,
+      timingHistory: db.workTimingHistoryDao,
+    )..setTechnicianEmail(_techEmail);
+    final joSignals = JobsSignals(
+      JobRepository(
+        db.jobOrdersDao,
+        api: joApi,
+        timingHistory: db.workTimingHistoryDao,
+      ),
+    )..setTechnicianEmail(_techEmail);
+
+    try {
+      // 1. ServiceOrderSitePhotosCard: pending fetch with 0 photos must NOT render GridView.
+      await tester.pumpWidget(
+        _wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: ServiceOrderSitePhotosCard(
+                order: emptySo,
+                signals: soSignals,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(GridView), findsNothing,
+          reason:
+              'SO card must keep compact banner while loading with 0 photos');
+      expect(find.text('Checking server for site photos...'), findsOneWidget);
+      final loadingHeight =
+          tester.getSize(find.byType(ServiceOrderSitePhotosCard)).height;
+
+      soFetchGate.complete(null);
+      await _pumpUntil(
+        tester,
+        () => find
+            .text('No site photos attached yet. Tap refresh to check server.')
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.byType(GridView), findsNothing);
+      expect(
+        find.text('No site photos attached yet. Tap refresh to check server.'),
+        findsOneWidget,
+      );
+      final settledHeight =
+          tester.getSize(find.byType(ServiceOrderSitePhotosCard)).height;
+      expect(loadingHeight, lessThanOrEqualTo(settledHeight + 1.0),
+          reason:
+              'SO card must not collapse in height when settling from loading -> empty');
+      expect((loadingHeight - settledHeight).abs(), lessThan(60.0),
+          reason:
+              'SO card height delta must stay bounded without mounting 5-tile GridView');
+
+      // 2. JobSitePhotosCard: pending fetch with 0 photos must NOT render GridView.
+      await tester.pumpWidget(
+        _wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: JobSitePhotosCard(
+                job: emptyJo,
+                jobsSignals: joSignals,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(GridView), findsNothing,
+          reason:
+              'JO card must keep compact banner while loading with 0 photos');
+      expect(find.text('Checking server for site photos...'), findsOneWidget);
+      final joLoadingHeight =
+          tester.getSize(find.byType(JobSitePhotosCard)).height;
+
+      joFetchGate.complete(null);
+      await _pumpUntil(
+        tester,
+        () => find
+            .text('No site photos attached yet. Tap refresh to check server.')
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.byType(GridView), findsNothing);
+      expect(
+        find.text('No site photos attached yet. Tap refresh to check server.'),
+        findsOneWidget,
+      );
+      final joSettledHeight =
+          tester.getSize(find.byType(JobSitePhotosCard)).height;
+      expect(joLoadingHeight, lessThanOrEqualTo(joSettledHeight + 1.0),
+          reason:
+              'JO card must not collapse in height when settling from loading -> empty');
+      expect((joLoadingHeight - joSettledHeight).abs(), lessThan(60.0),
+          reason:
+              'JO card height delta must stay bounded without mounting 6-tile GridView');
+    } finally {
+      await tester.runAsync(() async {
+        soSignals.dispose();
+        await joSignals.dispose();
+        await db.close();
+      });
+    }
+  });
+
+  // Gene - Nov, 30, 2026: Regression test verifying tokenless legacy /Users/login sessions persist keyLegacySessionActive and restore cleanly offline until cleared.
+  test(
+      '(o) Legacy tokenless /Users/login persists offline cold-start session until cleared',
+      () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final prevBlock = ApiClient.blockNetworkForTesting;
+    final prevAdapter = ApiClient.instance.dio.httpClientAdapter;
+    ApiClient.blockNetworkForTesting = false;
+    ApiClient.instance.dio.httpClientAdapter = _MockLegacyLoginAdapter();
+
+    try {
+      final auth = AuthService(
+        gatewayClient: PowerSyncGatewayClient(baseUrl: ''),
+      );
+      final loggedIn = await auth.login(
+        username: 'tech_demo',
+        password: 'demo-password',
+      );
+      expect(loggedIn.email, _techEmail);
+      expect(
+        await SecureStorageService.instance
+            .read(AppConstants.keyLegacySessionActive),
+        '1',
+      );
+      expect(await SecureStorageService.instance.getToken(), isNull);
+
+      // Simulate cold start offline (network blocked).
+      ApiClient.blockNetworkForTesting = true;
+      final restored = await auth.restoreSession();
+      expect(restored, isNotNull);
+      expect(restored!.email, _techEmail);
+      expect(restored.username, 'tech_demo');
+
+      // Explicit sign-out / clearCredentials must revoke legacy session restore.
+      await SecureStorageService.instance.clearCredentials();
+      expect(
+        await SecureStorageService.instance
+            .read(AppConstants.keyLegacySessionActive),
+        isNull,
+      );
+      expect(await auth.restoreSession(), isNull);
+    } finally {
+      ApiClient.instance.dio.httpClientAdapter = prevAdapter;
+      ApiClient.blockNetworkForTesting = prevBlock;
+    }
+  });
+
+  // Gene - Nov, 30, 2026: Regression test verifying JobsSignals.fetchRemote refreshes pendingCount from SQLite before checking so offline-completed JOs flush immediately on cold-start/sign-in.
+  test(
+      '(p) JobsSignals.fetchRemote flushes pre-existing unsynced SQLite JO on cold-start',
+      () async {
+    final db = AppDatabase.forTesting();
+    final strictApi = _StrictAspNetJobOrdersApi(
+      initialJob: _joJson(4888, status: 'Scheduled', assignedEmail: _techEmail),
+    );
+    final pendingCompleted = JobOrderDto.fromJson(
+      _joJson(
+        4888,
+        status: 'Completed',
+        onsiteStatus: 'Done',
+        assignedEmail: _techEmail,
+        modemRouterSN: 'ONT-COLD-4888',
+        setupImage: _validJpegDataUrl,
+        routerReadingImage: _validJpegDataUrl,
+        signedContractImage: _validJpegDataUrl,
+        clientSignature: _validPngDataUrl,
+      ),
+    );
+    // Seed unsynced record BEFORE creating JobRepository/JobsSignals so pendingCount starts at 0.
+    await db.jobOrdersDao.insertOrUpdateJob(pendingCompleted, synced: false);
+
+    final joSignals = JobsSignals(
+      JobRepository(
+        db.jobOrdersDao,
+        api: strictApi,
+        timingHistory: db.workTimingHistoryDao,
+      ),
+    )..setTechnicianEmail(_techEmail);
+
+    try {
+      expect(joSignals.repository.syncWorker.pendingCount.value, 0);
+      await joSignals.fetchRemote(initial: true);
+
+      expect(strictApi.putCount, 1);
+      expect(strictApi.job['status'], 'Completed');
+      expect(strictApi.job['onsiteStatus'], 'Done');
+      expect(strictApi.job['modemRouterSN'], 'ONT-COLD-4888');
+      expect(joSignals.unsyncedCount.value, 0);
+    } finally {
+      await joSignals.dispose();
+      await db.close();
+    }
+  });
+}
+
+class _MockLegacyLoginAdapter implements HttpClientAdapter {
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.method == 'POST' && options.path.endsWith('/Users/login')) {
+      return ResponseBody.fromString(
+        jsonEncode({
+          'user': {
+            'id': 2,
+            'username': 'tech_demo',
+            'fname': 'Tech',
+            'lname': 'Demo',
+            'email': _techEmail,
+            'accessLevelId': 2,
+            'active': true,
+          },
+        }),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
+    return ResponseBody.fromString('{}', 404);
+  }
+}
+
+class _DelayedImagesSoApi extends _StrictAspNetServiceOrdersApi {
+  _DelayedImagesSoApi({required super.initialOrder, required this.gate});
+
+  final Completer<Map<String, dynamic>?> gate;
+
+  @override
+  Future<Map<String, dynamic>?> fetchServiceOrderImages(int id) => gate.future;
+}
+
+class _DelayedImagesJoApi extends _StrictAspNetJobOrdersApi {
+  _DelayedImagesJoApi({required super.initialJob, required this.gate});
+
+  final Completer<Map<String, dynamic>?> gate;
+
+  @override
+  Future<Map<String, dynamic>?> fetchImages(int id) => gate.future;
+}
+
+class _StrictAspNetJobOrdersApi extends JobOrdersApi {
+  _StrictAspNetJobOrdersApi({required Map<String, dynamic> initialJob})
+      : job = Map<String, dynamic>.from(initialJob);
+
+  Map<String, dynamic> job;
+  final Map<int, Map<String, dynamic>> images = {};
+  int putCount = 0;
+  int fetchImagesCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchByStatus(String status) async {
+    return (job['status']?.toString().toLowerCase() ?? '') ==
+            status.toLowerCase()
+        ? [Map<String, dynamic>.from(job)]
+        : const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchByStatusAssigned({
+    required String status,
+    String? assignedEmail,
+  }) async =>
+      fetchByStatus(status);
+
+  @override
+  Future<Map<String, dynamic>?> fetchById(int id) async =>
+      id == job['id'] ? Map<String, dynamic>.from(job) : null;
+
+  @override
+  Future<Map<String, dynamic>?> fetchImages(int id) async {
+    fetchImagesCalls++;
+    return images[id] == null ? null : Map<String, dynamic>.from(images[id]!);
+  }
+
+  @override
+  Future<void> update(int id, Map<String, dynamic> body) async {
+    // Live ASP.NET rejects non-multipart calls and would wipe omitted images.
+    throw ApiException(message: 'Expected multipart FormData', statusCode: 415);
+  }
+
+  @override
+  Future<void> updateMultipart(int id, FormData formData) async {
+    putCount++;
+    final fields = <String, String>{
+      for (final f in formData.fields) f.key: f.value,
+    };
+    const wireToGetKey = <String, String>{
+      'SetupImage': 'setupImageFile',
+      'RouterReadingImage': 'routerReadingImageFile',
+      'SignedContractImage': 'signedContractImageFile',
+      'ClientSignature': 'clientSignatureFile',
+      // Omit BoxReadingImage intentionally to simulate live staging backend quirk while testing disk offload!
+      'PortLabelImage': 'portLabelImageFile',
+      'HouseFront': 'houseFrontFile',
+    };
+    const wireToDtoKey = <String, String>{
+      'SetupImage': 'setupImage',
+      'RouterReadingImage': 'routerReadingImage',
+      'SignedContractImage': 'signedContractImage',
+      'ClientSignature': 'clientSignature',
+      'PortLabelImage': 'portLabelImage',
+      'HouseFront': 'houseFront',
+    };
+
+    // Strict ASP.NET simulation: RESET every image slot unless re-sent as non-empty MultipartFile.
+    final nextImages = <String, dynamic>{};
+    for (final dtoKey in [
+      'setupImage',
+      'routerReadingImage',
+      'signedContractImage',
+      'clientSignature',
+      'boxReadingImage',
+      'portLabelImage',
+      'houseFront',
+    ]) {
+      job[dtoKey] = '';
+    }
+
+    for (final entry in formData.files) {
+      final wireKey = entry.key;
+      final getKey = wireToGetKey[wireKey];
+      final dtoKey = wireToDtoKey[wireKey];
+      if (getKey == null || dtoKey == null || entry.value.length == 0) continue;
+      final isPng = (entry.value.filename ?? '').toLowerCase().endsWith('.png');
+      final ext = isPng ? 'png' : 'jpg';
+      job[dtoKey] = 'D:\\Switch\\Images\\JobOrder\\$id\\$id-$wireKey..$ext';
+      nextImages[getKey] = {
+        'fileContents': _validJpegBase64,
+        'contentType': isPng ? 'image/png' : 'image/jpeg',
+        'fileDownloadName': '$id-$wireKey..$ext',
+      };
+    }
+    images[id] = nextImages;
+
+    if (fields['status'] != null) job['status'] = fields['status'];
+    if (fields['onsiteStatus'] != null) {
+      job['onsiteStatus'] = fields['onsiteStatus'];
+    }
+    if (fields['onsiteRemarks'] != null) {
+      job['onsiteRemarks'] = fields['onsiteRemarks'];
+    }
+    if (fields['modemRouterSN'] != null) {
+      job['modemRouterSN'] = fields['modemRouterSN'];
+    }
+  }
+}
+
+class _StrictAspNetServiceOrdersApi extends ServiceOrdersApi {
+  _StrictAspNetServiceOrdersApi({required ServiceOrderDto initialOrder})
+      : serverOrder = initialOrder;
+
+  ServiceOrderDto serverOrder;
+  final Map<String, Map<String, dynamic>> serverImages = {};
+  int putCount = 0;
+  int fetchImagesCalls = 0;
+
+  @override
+  Future<List<ServiceOrderDto>> fetchServiceOrders() async => [serverOrder];
+
+  @override
+  Future<ServiceOrderDto?> fetchServiceOrderById(int id) async =>
+      id == serverOrder.id ? serverOrder : null;
+
+  @override
+  Future<Map<String, dynamic>?> fetchServiceOrderImages(int id) async {
+    fetchImagesCalls++;
+    if (id != serverOrder.id) return null;
+    return {
+      if (serverImages['clientSignature'] != null)
+        'clientSignatureFile': serverImages['clientSignature'],
+      if (serverImages['image1'] != null) 'image1File': serverImages['image1'],
+      if (serverImages['image2'] != null) 'image2File': serverImages['image2'],
+      if (serverImages['image3'] != null) 'image3File': serverImages['image3'],
+      if (serverImages['houseFrontPicture'] != null)
+        'houseFrontPictureFile': serverImages['houseFrontPicture'],
+    };
+  }
+
+  @override
+  Future<bool> updateServiceOrder(int id, Map<String, dynamic> payload) async {
+    putCount++;
+    final nextImages = <String, Map<String, dynamic>>{};
+    String serverPathFor(String slot) {
+      final raw = payload[slot]?.toString().trim() ?? '';
+      if (!DataUrl.isDataUrl(raw)) return '';
+      final isPng = DataUrl.mimeTypeOf(raw) == 'image/png';
+      final ext = isPng ? 'png' : 'jpg';
+      nextImages[slot] = {
+        'fileContents': _validJpegBase64,
+        'contentType': isPng ? 'image/png' : 'image/jpeg',
+        'fileDownloadName': '$id-$slot..$ext',
+      };
+      return 'D:\\Switch\\Images\\ServiceOrder\\$id\\$id-$slot..$ext';
+    }
+
+    final cs = serverPathFor('clientSignature');
+    final i1 = serverPathFor('image1');
+    final i2 = serverPathFor('image2');
+    final i3 = serverPathFor('image3');
+    final hf = serverPathFor('houseFrontPicture');
+
+    serverImages
+      ..clear()
+      ..addAll(nextImages);
+
+    serverOrder = serverOrder.copyWith(
+      visitStatus: payload['visitStatus']?.toString() ?? serverOrder.visitStatus,
+      supportStatus:
+          payload['supportStatus']?.toString() ?? serverOrder.supportStatus,
+      visitRemarks:
+          payload['visitRemarks']?.toString() ?? serverOrder.visitRemarks,
+      clientSignature: cs,
+      image1: i1,
+      image2: i2,
+      image3: i3,
+      houseFrontPicture: hf,
+    );
+    return true;
+  }
 }

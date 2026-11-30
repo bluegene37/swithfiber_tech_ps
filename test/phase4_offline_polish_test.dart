@@ -252,6 +252,7 @@ void main() {
           emailAddress: 'bom@example.com',
           address: 'Lot 2',
           concern: 'No Connection',
+          visitStatus: 'Scheduled',
           startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
         ),
       ];

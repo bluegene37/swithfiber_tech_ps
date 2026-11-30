@@ -49,6 +49,7 @@ void main() {
     address: '101 Apple St',
     concern: 'Pullout',
     priorityLevel: 'Normal',
+    visitStatus: 'Scheduled',
     isSynced: true,
   );
 
@@ -61,6 +62,7 @@ void main() {
     address: '102 Banana St',
     concern: 'No Connection',
     priorityLevel: 'Urgent',
+    visitStatus: 'Scheduled',
     isSynced: false,
   );
 
@@ -73,6 +75,7 @@ void main() {
     address: '103 Cherry St',
     concern: 'High Loss',
     priorityLevel: 'High',
+    visitStatus: 'Scheduled',
     isSynced: true,
   );
 

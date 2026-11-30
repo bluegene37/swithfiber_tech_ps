@@ -183,8 +183,17 @@ class AuthService {
         ? (data['token'] ?? data['accessToken'] ?? '')
         : '';
 
+    /*
     if (token.toString().isNotEmpty) {
       await _storage.saveToken(token.toString());
+    }
+    */
+    // Gene - Nov, 30, 2026: Mark legacy tokenless /Users/login sessions when PowerSync Gateway is disabled so cold-start offline/online restarts restore valid sessions without writing fake JWTs.
+    if (token.toString().isNotEmpty) {
+      await _storage.saveToken(token.toString());
+      await _storage.delete(AppConstants.keyLegacySessionActive);
+    } else if (!_gateway.hasBaseUrl) {
+      await _storage.write(AppConstants.keyLegacySessionActive, '1');
     }
 
     if (_gateway.hasBaseUrl) {
@@ -270,7 +279,18 @@ class AuthService {
               '';
       final psToken =
           (await _storage.read(AppConstants.keyPowerSyncToken))?.trim() ?? '';
+      // Gene - Nov, 30, 2026: Permit legacy tokenless /Users/login sessions marked at sign-in to restore across cold-starts and offline launches.
+      final legacySession = !_gateway.hasBaseUrl &&
+          ((await _storage.read(AppConstants.keyLegacySessionActive))
+                  ?.trim() ==
+              '1');
+      /*
       if (jwt.isEmpty && gwToken.isEmpty && psToken.isEmpty) {
+      */
+      if (jwt.isEmpty &&
+          gwToken.isEmpty &&
+          psToken.isEmpty &&
+          !legacySession) {
         await _storage.clearCredentials();
         return null;
       }

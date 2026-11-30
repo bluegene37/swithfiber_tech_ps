@@ -39,7 +39,15 @@ class JobSitePhotosCard extends StatefulWidget {
   State<JobSitePhotosCard> createState() => _JobSitePhotosCardState();
 }
 
+/*
 class _JobSitePhotosCardState extends State<JobSitePhotosCard> {
+*/
+// Gene - Nov, 30, 2026: Mix in AutomaticKeepAliveClientMixin so scrolling long Job Order details does not dispose and re-fetch this card.
+class _JobSitePhotosCardState extends State<JobSitePhotosCard>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   bool _isLoading = false;
   JobOrderImagesDto? _sitePhotos;
   // Gene - Nov, 8, 2026: Periodic auto-sync timer for Job Order site photos.
@@ -138,6 +146,7 @@ class _JobSitePhotosCardState extends State<JobSitePhotosCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // Resolve proofs in official AppSheet physical sequence:
@@ -299,8 +308,12 @@ class _JobSitePhotosCardState extends State<JobSitePhotosCard> {
                   ],
                 ),
               ),
+            /*
             ] else if (attachedCount == 0 && !_isLoading) ...[
-              // Empty state
+            */
+            // Gene - Nov, 30, 2026: Render compact loading/empty banner when 0 photos are known instead of mounting the 6-tile GridView while _isLoading, preventing sudden height collapse on settle.
+            ] else if (attachedCount == 0) ...[
+              // Empty / initial loading state
               Container(
                 width: double.infinity,
                 padding:
@@ -320,7 +333,12 @@ class _JobSitePhotosCardState extends State<JobSitePhotosCard> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
+                        /*
                         'No site photos attached yet. Tap refresh to check server.',
+                        */
+                        _isLoading
+                            ? 'Checking server for site photos...'
+                            : 'No site photos attached yet. Tap refresh to check server.',
                         style: context.text.bodySmall!.copyWith(
                           color: AppTheme.secondaryInkOf(context),
                         ),

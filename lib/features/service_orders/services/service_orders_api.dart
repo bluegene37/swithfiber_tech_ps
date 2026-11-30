@@ -145,6 +145,33 @@ class ServiceOrdersApi {
     'assignedDate': 'AssignedDate',
   };
 
+  // Gene - Nov, 30, 2026: Match Web Admin ServiceOrders payload rules — ASP.NET binds Duration and date fields as DateTime? and numeric fields as numbers, returning HTTP 400 on minute strings like '3' or blanks.
+  static const Set<String> _dateScalarParams = <String>{
+    'CreatedDate',
+    'DateInstalled',
+    'ModifiedDate',
+    'StartTimestamp',
+    'StopTimestamp',
+    'Duration',
+    'TechModifiedDate',
+    'AssignedDate',
+  };
+
+  static const Set<String> _numericScalarParams = <String>{
+    'ServiceCharge',
+    'ItemQuantity',
+    'ItemQuantity1',
+    'ItemQuantity2',
+    'ItemQuantity3',
+    'ItemQuantity4',
+    'ItemQuantity5',
+    'ItemQuantity6',
+    'ItemQuantity7',
+    'ItemQuantity8',
+    'ItemQuantity9',
+    'ItemQuantity10',
+  };
+
   /// Update a service order (e.g. submit completion, equipment swap, or materials)
   /*
   Future<bool> updateServiceOrder(int id, Map<String, dynamic> payload) async {
@@ -241,12 +268,36 @@ class ServiceOrdersApi {
 
       final mappedKey = _scalarParamMapping[key] ??
           (_scalarParamMapping.containsValue(key) ? key : null);
+      /*
       final strScalar = value.toString();
       if (mappedKey != null) {
         queryParams[mappedKey] = strScalar;
         formMap[mappedKey] = strScalar;
       } else {
         formMap[key] = strScalar;
+      }
+      */
+      // Gene - Nov, 30, 2026: Omit invalid/non-DateTime date fields (e.g. minute string '3' in Duration) and blank/non-numeric numbers so PUT /api/ServiceOrders/{id} passes ASP.NET validation.
+      final strScalar = value.toString().trim();
+      if (mappedKey != null && _dateScalarParams.contains(mappedKey)) {
+        if (strScalar.isNotEmpty && DateTime.tryParse(strScalar) != null) {
+          queryParams[mappedKey] = strScalar;
+          formMap[mappedKey] = strScalar;
+        }
+      } else if (mappedKey != null &&
+          _numericScalarParams.contains(mappedKey)) {
+        if (strScalar.isNotEmpty && num.tryParse(strScalar) != null) {
+          queryParams[mappedKey] = strScalar;
+          formMap[mappedKey] = strScalar;
+        }
+      } else {
+        final rawStr = value.toString();
+        if (mappedKey != null) {
+          queryParams[mappedKey] = rawStr;
+          formMap[mappedKey] = rawStr;
+        } else {
+          formMap[key] = rawStr;
+        }
       }
     });
 

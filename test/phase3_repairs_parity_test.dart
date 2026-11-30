@@ -72,6 +72,7 @@ ServiceOrderDto _order({
       address: 'Lot $id, Rizal St',
       concern: concern,
       priorityLevel: priority,
+      visitStatus: 'Scheduled',
       addressCoordinates: coords,
       startTimestamp: startTimestamp,
     );
@@ -242,6 +243,7 @@ void main() {
           address: 'Lot 201, Rizal St',
           concern: 'No Connection',
           priorityLevel: 'Urgent',
+          visitStatus: 'Scheduled',
           addressCoordinates: '14.47, 121.19',
           // Gene - Nov, 25, 2026: Seed active Start timestamp so detail editing controls are unlocked.
           startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),

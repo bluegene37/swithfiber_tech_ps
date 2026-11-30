@@ -28,7 +28,15 @@ class RadiusConnectionCard extends StatefulWidget {
   State<RadiusConnectionCard> createState() => _RadiusConnectionCardState();
 }
 
+/*
 class _RadiusConnectionCardState extends State<RadiusConnectionCard> {
+*/
+// Gene - Nov, 30, 2026: Mix in AutomaticKeepAliveClientMixin so scrolling off-screen does not dispose and re-fetch RADIUS status.
+class _RadiusConnectionCardState extends State<RadiusConnectionCard>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   RadiusUserDto? _user;
   bool _isLoading = true;
   bool _isPending = false;
@@ -129,6 +137,7 @@ class _RadiusConnectionCardState extends State<RadiusConnectionCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isConnected = _user?.isConnected ?? false;
 

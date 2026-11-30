@@ -61,7 +61,7 @@ void main() {
     required String accountNumber,
     required String fullName,
     String supportStatus = 'Open',
-    String? visitStatus = 'Pending',
+    String? visitStatus = 'Scheduled',
     String concern = 'No Connection',
     String? assignedEmail = 'tech@switchfiber.ph',
     // Gene - Nov, 26, 2026: Optional startTimestamp for started-order View navigation assertions.
@@ -208,11 +208,12 @@ void main() {
       expect(signals.newOrderAlert.value, isNull);
       expect(alertedOrder, isNull);
 
-      // Insert Resolved supportStatus order
+      // Insert non-scheduled Resolved supportStatus order
       final resolvedOrder = createSampleOrder(
         id: 604,
         accountNumber: 'ACC-604',
         fullName: 'Resolved Customer',
+        visitStatus: '',
         supportStatus: 'Resolved',
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(resolvedOrder);

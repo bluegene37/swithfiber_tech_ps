@@ -889,7 +889,11 @@ class ServiceOrdersSignals {
     final onlyMe = onlyAssignedToMe.value;
     final email = technicianEmail.value?.trim();
     return allOrders.value.where((order) {
+      /*
       if (order.isOpen) return false;
+      */
+      // Gene - Nov, 30, 2026: Only include true finished/closed orders in completedOrders, excluding admin-triage non-open statuses.
+      if (!order.isHistory) return false;
       if (onlyMe &&
           (email != null && email.isNotEmpty) &&
           !order.isAssignedTo(email)) {
@@ -1407,6 +1411,12 @@ class ServiceOrdersSignals {
 
     try {
       final payload = await prepared.toApiJsonAsync();
+      // Gene - Nov, 30, 2026: Re-hydrate untouched existing server images in direct-API fallback so prior uploads are preserved on subsequent PUTs.
+      await ServiceOrdersSyncWorker.hydrateExistingServerImages(
+        prepared.id,
+        payload,
+        api,
+      );
       final ok = await api.updateServiceOrder(prepared.id, payload);
       if (ok) {
         // Update in-memory list

@@ -39,6 +39,8 @@ class AppConstants {
   // Storage Keys
   static const String keyJwtToken = 'jwt_token';
   static const String keyUserSession = 'user_session';
+  // Gene - Nov, 30, 2026: Explicit local marker for authenticated tokenless legacy /Users/login sessions so cold-start offline restore succeeds without allowing orphaned backups.
+  static const String keyLegacySessionActive = 'legacy_session_active';
   static const String keyApiBaseUrl = 'api_base_url';
   static const String keyDarkMode = 'dark_mode_enabled';
   static const String keyPowerSyncToken = 'powersync_token';

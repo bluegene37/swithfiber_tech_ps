@@ -197,7 +197,11 @@ Map<int, OccupiedPortInfo> computeNapPortOccupancy({
   }
 
   for (final order in serviceOrders) {
+    /*
     if (!order.isOpen) continue;
+    */
+    // Gene - Nov, 30, 2026: Count non-history repair orders toward physical NAP port occupancy even while in triage (In Progress/Dispatched/Pending).
+    if (order.isHistory) continue;
     final effNap =
         (order.newNAP?.trim().isNotEmpty == true) ? order.newNAP : order.nap;
     final effLcp =

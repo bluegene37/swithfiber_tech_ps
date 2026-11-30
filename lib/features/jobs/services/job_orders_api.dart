@@ -210,11 +210,28 @@ class DioJobOrdersApi implements JobOrdersApi {
   }
   */
   // Gene - Nov, 28, 2026: Always attach Authorization Bearer token on JobOrders PUT/POST endpoints and include Idempotency-Key on timing calls per hardened gateway contract.
+  /*
   @override
   Future<void> update(int id, Map<String, dynamic> body) async {
     await _api.put(
       '/JobOrders/$id',
       data: body,
+    );
+  }
+  */
+  // Gene - Nov, 30, 2026: Encode scalar JobOrders PUT updates as multipart/form-data (FormData) because live ASP.NET Core returns HTTP 415 Unsupported Media Type for application/json.
+  @override
+  Future<void> update(int id, Map<String, dynamic> body) async {
+    final formMap = <String, dynamic>{};
+    body.forEach((key, value) {
+      if (value != null) {
+        formMap[key] = value.toString();
+      }
+    });
+    await _api.put(
+      '/JobOrders/$id',
+      data: FormData.fromMap(formMap),
+      options: Options(contentType: 'multipart/form-data'),
     );
   }
 

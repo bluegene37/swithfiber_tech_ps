@@ -119,7 +119,7 @@ ServiceOrderDto _makeOrder(
   int id,
   String name, {
   String supportStatus = 'Open',
-  String? visitStatus = 'Pending',
+  String? visitStatus = 'Scheduled',
   String? assignedEmail = 'tech@switchfiber.ph',
 }) =>
     ServiceOrderDto(

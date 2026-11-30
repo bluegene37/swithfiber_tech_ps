@@ -1,4 +1,6 @@
 import 'dart:convert';
+// Gene - Nov, 30, 2026: Added dart:typed_data for existingServerImages byte hydration in toMultipartFormData.
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:latlong2/latlong.dart';
@@ -2336,6 +2338,112 @@ class JobOrderDto {
     return map;
   }
 
+  // Gene - Nov, 30, 2026: Identify persisted server image paths/URLs (including D:\Switch\Images\...) that must be hydrated and re-attached as IFormFile on subsequent PUTs.
+  static bool isRemoteServerImageRef(String? value) {
+    if (value == null) return false;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return false;
+    if (trimmed == '0' || trimmed == '1' || trimmed == '2') return false;
+    if (trimmed.contains('picsum.photos')) return false;
+    return !PhotoStorageService.instance.isCapturedImage(trimmed);
+  }
+
+  // Gene - Nov, 30, 2026: True when any JobOrder photo slot holds a remote server reference requiring re-attachment before PUT /api/JobOrders/{id}.
+  bool get hasServerImageRefs =>
+      isRemoteServerImageRef(setupImage) ||
+      isRemoteServerImageRef(routerReadingImage) ||
+      isRemoteServerImageRef(signedContractImage) ||
+      isRemoteServerImageRef(boxReadingImage) ||
+      isRemoteServerImageRef(clientSignature) ||
+      isRemoteServerImageRef(houseFront) ||
+      isRemoteServerImageRef(portLabelImage);
+
+  // Gene - Nov, 30, 2026: Offload any inline data URL photo/signature slots to disk files so SQLite never stores raw base64 payloads after mergeWithServer.
+  Future<JobOrderDto> withOffloadedPhotos() async {
+    final storage = PhotoStorageService.instance;
+    Future<String?> offload(String? val, String tag) async {
+      if (val == null || !DataUrl.isDataUrl(val.trim())) return val;
+      return await storage.savePhotoLocally(val, tag: tag, entityId: id) ?? val;
+    }
+
+    final offBox = await offload(boxReadingImage, 'box_reading');
+    final offRouter = await offload(routerReadingImage, 'router_reading');
+    final offSig = await offload(clientSignature, 'signature');
+    final offSetup = await offload(setupImage, 'setup');
+    final offSpeed = await offload(speedtestImage, 'speedtest');
+    final offPort = await offload(portLabelImage, 'port_label');
+    final offContract = await offload(signedContractImage, 'signed_contract');
+    final offHouse = await offload(houseFront, 'house_front');
+
+    if (offBox == boxReadingImage &&
+        offRouter == routerReadingImage &&
+        offSig == clientSignature &&
+        offSetup == setupImage &&
+        offSpeed == speedtestImage &&
+        offPort == portLabelImage &&
+        offContract == signedContractImage &&
+        offHouse == houseFront) {
+      return this;
+    }
+
+    return JobOrderDto(
+      id: id,
+      ticketNumber: ticketNumber,
+      customerName: customerName,
+      contactNumber: contactNumber,
+      address: address,
+      barangay: barangay,
+      city: city,
+      planName: _planName,
+      planId: planId,
+      subscriberEmail: _subscriberEmail,
+      secondContactNumber: _secondContactNumber,
+      username: _username,
+      connectionType: _connectionType,
+      visitBy: _visitBy,
+      visitWith: _visitWith,
+      addressCoordinates: _addressCoordinates,
+      installationLandmark: _installationLandmark,
+      remarks: _remarks,
+      joRemarks: _joRemarks,
+      applicationId: _applicationId,
+      visitWithOther: _visitWithOther,
+      duration: _duration,
+      status: status,
+      onsiteStatus: onsiteStatus,
+      rawJson: rawJson,
+      onsiteRemarks: onsiteRemarks,
+      statusRemarks: statusRemarks,
+      opticalPower: opticalPower,
+      modemRouterSN: modemRouterSN,
+      routerModel: routerModel,
+      lcpId: lcpId,
+      napId: napId,
+      nap: nap,
+      portId: portId,
+      vlanId: vlanId,
+      lcp: lcp,
+      port: port,
+      vlan: vlan,
+      dateInstalled: dateInstalled,
+      boxReadingImage: offBox,
+      routerReadingImage: offRouter,
+      clientSignature: offSig,
+      setupImage: offSetup,
+      speedtestImage: offSpeed,
+      portLabelImage: offPort,
+      signedContractImage: offContract,
+      houseFront: offHouse,
+      materialsUsed: materialsUsed,
+      assignedEmail: assignedEmail,
+      modifiedDate: modifiedDate,
+      startTimeStamp: startTimeStamp,
+      endTimeStamp: endTimeStamp,
+      isSynced: isSynced,
+      updatedAt: updatedAt,
+    );
+  }
+
   // Gene - Nov 5, 2026: Helper to detect if this job carries any locally captured photos or signatures that should be uploaded via multipart/form-data.
   bool get hasCapturedPhotos {
     final storage = PhotoStorageService.instance;
@@ -2353,7 +2461,13 @@ class JobOrderDto {
   }
 
   // Gene - Nov 5, 2026: Builds multipart FormData payload uploading real photo files and signature to PUT /api/JobOrders/{id}.
+  /*
   Future<FormData> toMultipartFormData() async {
+  */
+  // Gene - Nov, 30, 2026: Accept optional hydrated existingServerImages map so untouched server photos are re-attached as IFormFile parts and never wiped on subsequent PUTs.
+  Future<FormData> toMultipartFormData({
+    Map<String, ({Uint8List bytes, String filename})>? existingServerImages,
+  }) async {
     final storage = PhotoStorageService.instance;
     final jsonMap = toApiJson();
     final formDataMap = <String, dynamic>{};
@@ -2397,6 +2511,16 @@ class JobOrderDto {
             );
             continue;
           }
+        }
+        // Gene - Nov, 30, 2026: Re-attach untouched existing server image bytes as IFormFile when available so ASP.NET PUT never clears previously uploaded photos.
+        final hydrated =
+            valStr.isNotEmpty ? (existingServerImages?[key]) : null;
+        if (hydrated != null && hydrated.bytes.isNotEmpty) {
+          formDataMap[paramName] = MultipartFile.fromBytes(
+            hydrated.bytes,
+            filename: hydrated.filename,
+          );
+          continue;
         }
         // If not a newly captured file, preserve the existing server path or URL string
         if (valStr.isNotEmpty) {

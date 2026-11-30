@@ -80,7 +80,7 @@ void main() {
     concern: 'No Connection',
     priorityLevel: 'Urgent',
     supportStatus: 'Open',
-    visitStatus: 'Pending',
+    visitStatus: 'Scheduled',
   );
 
   test('ServiceOrdersDao inserts, reads, and updates orders', () async {

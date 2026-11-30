@@ -635,6 +635,15 @@ class JobsSignals {
             setTechnicianEmail(refreshedEmail);
           }
         }
+        /*
+        if (repository.syncWorker.pendingCount.value > 0) {
+          await repository.syncWorker.syncPendingJobs();
+        }
+        */
+        // Gene - Nov, 30, 2026: Refresh pendingCount from SQLite when a technician session is active so offline-queued job orders auto-flush on cold-start/sign-in without delaying unauthenticated fetch phases.
+        if (technicianEmail.value?.trim().isNotEmpty == true) {
+          await repository.syncWorker.refreshPendingCount();
+        }
         if (repository.syncWorker.pendingCount.value > 0) {
           await repository.syncWorker.syncPendingJobs();
         }

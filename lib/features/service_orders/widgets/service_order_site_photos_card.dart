@@ -40,8 +40,16 @@ class ServiceOrderSitePhotosCard extends StatefulWidget {
       _ServiceOrderSitePhotosCardState();
 }
 
+/*
 class _ServiceOrderSitePhotosCardState
     extends State<ServiceOrderSitePhotosCard> {
+*/
+// Gene - Nov, 30, 2026: Mix in AutomaticKeepAliveClientMixin so scrolling long Service Order details does not dispose and re-fetch this card.
+class _ServiceOrderSitePhotosCardState extends State<ServiceOrderSitePhotosCard>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   bool _isLoading = false;
   ServiceOrderImagesDto? _sitePhotos;
   Timer? _photoAutoSyncTimer;
@@ -120,6 +128,7 @@ class _ServiceOrderSitePhotosCardState
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final items = _resolvePhotoItems();
     final attachedCount = items.where((it) => it.hasImage).length;
@@ -237,7 +246,11 @@ class _ServiceOrderSitePhotosCardState
                   ],
                 ),
               )
+            /*
             else if (attachedCount == 0 && !_isLoading)
+            */
+            // Gene - Nov, 30, 2026: Render compact loading/empty banner when 0 photos are known instead of mounting a full 5-tile grid during _isLoading, which caused ~265dp height collapse and scroll snap-back.
+            else if (attachedCount == 0)
               Container(
                 width: double.infinity,
                 padding:
@@ -257,7 +270,12 @@ class _ServiceOrderSitePhotosCardState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
+                        /*
                         'No site photos attached yet. Tap refresh to check server.',
+                        */
+                        _isLoading
+                            ? 'Checking server for site photos...'
+                            : 'No site photos attached yet. Tap refresh to check server.',
                         style: context.text.bodySmall!.copyWith(
                           color: AppTheme.secondaryInkOf(context),
                         ),
