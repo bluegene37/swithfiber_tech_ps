@@ -255,10 +255,24 @@ jobs:
           else
             echo "PowerSync endpoints not both configured; building in local-only REST fallback mode."
           fi
-          flutter build appbundle --release \
-            --build-number=${{ steps.params.outputs.build_number }} \
-            ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
-            --obfuscate --split-debug-info=build/symbols/android
+          # Gene - Dec, 1, 2026: Retry release appbundle build up to 3 times to survive transient GitHub Releases 618 jwt:expired glitches in sqlite3 native-assets downloads.
+          # flutter build appbundle --release \
+          #   --build-number=${{ steps.params.outputs.build_number }} \
+          #   ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
+          #   --obfuscate --split-debug-info=build/symbols/android
+          for attempt in 1 2 3; do
+            if flutter build appbundle --release \
+              --build-number=${{ steps.params.outputs.build_number }} \
+              ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
+              --obfuscate --split-debug-info=build/symbols/android; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "flutter build appbundle failed on attempt $attempt (e.g. transient sqlite3 618 jwt:expired); retrying in 10s..."
+            sleep 10
+          done
 
       - name: Build APK (direct install)
         env:
@@ -530,11 +544,26 @@ jobs:
           else
             echo "Building $VERSION_NAME+${{ steps.params.outputs.build_number }} (local-only REST fallback mode)."
           fi
-          flutter build ipa --release --no-codesign \
-            --build-name="$VERSION_NAME" \
-            --build-number="${{ steps.params.outputs.build_number }}" \
-            ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
-            --obfuscate --split-debug-info=build/symbols/ios
+          # Gene - Dec, 1, 2026: Retry iOS archive build up to 3 times to survive transient GitHub Releases 618 jwt:expired glitches in sqlite3 native-assets downloads.
+          # flutter build ipa --release --no-codesign \
+          #   --build-name="$VERSION_NAME" \
+          #   --build-number="${{ steps.params.outputs.build_number }}" \
+          #   ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
+          #   --obfuscate --split-debug-info=build/symbols/ios
+          for attempt in 1 2 3; do
+            if flutter build ipa --release --no-codesign \
+              --build-name="$VERSION_NAME" \
+              --build-number="${{ steps.params.outputs.build_number }}" \
+              ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
+              --obfuscate --split-debug-info=build/symbols/ios; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "flutter build ipa failed on attempt $attempt (e.g. transient sqlite3 618 jwt:expired); retrying in 10s..."
+            sleep 10
+          done
 
       - name: Export and Sign IPA
         run: |
