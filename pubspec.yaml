@@ -13,7 +13,9 @@ publish_to: 'none'
 # Gene - Nov, 29, 2026: Bumped build number to 77 for Apple TestFlight and Google Play Closed Testing release (Release run #26 -> build 103, above store build 99).
 # version: 1.0.3+77
 # Gene - Dec, 1, 2026: Bumped build number to 78 for Apple TestFlight and Google Play Closed Testing release (Release run #27 -> build 105, above store build 103).
-version: 1.0.3+78
+# version: 1.0.3+78
+# Gene - Dec, 2, 2026: bump build to 79 for TestFlight and Closed Testing (Release run #28 -> build 107, above store build 105)
+version: 1.0.3+79
 
 environment:
   sdk: ^3.5.0
