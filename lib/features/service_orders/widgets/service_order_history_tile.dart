@@ -1,6 +1,8 @@
 // Gene - Nov, 29, 2026: Dedicated read-only history tile for finished Service Orders matching JobHistoryTile (no WorkTimingBar or Start Again).
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+// Gene - Dec, 2, 2026: import LocationService for deduplicated place strings
+import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_rail_row.dart';
 import '../models/service_order_model.dart';
@@ -33,6 +35,7 @@ class ServiceOrderHistoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, rail, ink) = serviceOrderHistoryStatusWord(context, order);
+    /*
     final place = [
       order.address.trim(),
       if (order.barangay?.trim().isNotEmpty == true) order.barangay!.trim(),
@@ -46,6 +49,28 @@ class ServiceOrderHistoryTile extends StatelessWidget {
       if (order.concern.trim().isNotEmpty) order.concern.trim(),
       if (repairCat != null &&
           repairCat.isNotEmpty &&
+          repairCat.toLowerCase() != order.concern.trim().toLowerCase())
+        repairCat,
+    ].join(' · ');
+    */
+    // Gene - Dec, 2, 2026: deduplicate address segments and hide legacy numeric repairCategory IDs
+    final place = LocationService.formatDisplayPlace(
+      order.address,
+      barangay: order.barangay,
+      city: order.city,
+    );
+    final large = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.2;
+    final d = order.historyDate?.toLocal();
+    final rawRepairCat = order.repairCategory?.trim();
+    final repairCat = (rawRepairCat != null &&
+            rawRepairCat.isNotEmpty &&
+            !RegExp(r'^\d{10,}$').hasMatch(rawRepairCat))
+        ? rawRepairCat
+        : null;
+    final footnote = [
+      if (large) dateLabel(order) ?? 'No date recorded',
+      if (order.concern.trim().isNotEmpty) order.concern.trim(),
+      if (repairCat != null &&
           repairCat.toLowerCase() != order.concern.trim().toLowerCase())
         repairCat,
     ].join(' · ');

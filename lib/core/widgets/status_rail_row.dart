@@ -360,6 +360,7 @@ class StatusRailRow extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              /*
                               if (leading != null)
                                 SizedBox(
                                   width: leadingWidth,
@@ -369,6 +370,32 @@ class StatusRailRow extends StatelessWidget {
                                         .copyWith(fontWeight: FontWeight.w500),
                                     maxLines: 3,
                                   ),
+                                ),
+                              */
+                              // Gene - Dec, 2, 2026: scale down single-line distance leadings cleanly inside leadingWidth
+                              if (leading != null)
+                                SizedBox(
+                                  width: leadingWidth,
+                                  child: leading!.contains('\n')
+                                      ? Text(
+                                          leading!,
+                                          style: context.text.bodyLarge!.copyWith(
+                                              fontWeight: FontWeight.w500),
+                                          maxLines: 3,
+                                        )
+                                      : FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            leading!,
+                                            style: context.text.bodyLarge!
+                                                .copyWith(
+                                                    fontWeight:
+                                                        FontWeight.w500),
+                                            maxLines: 1,
+                                            softWrap: false,
+                                          ),
+                                        ),
                                 ),
                               Container(
                                 width: 4,

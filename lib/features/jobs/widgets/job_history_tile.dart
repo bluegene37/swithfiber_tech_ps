@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+// Gene - Dec, 2, 2026: import LocationService for deduplicated place formatting
+import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_rail_row.dart';
 import '../models/job_order_model.dart';
@@ -20,6 +22,8 @@ class JobHistoryTile extends StatelessWidget {
   static final _yearFormat = DateFormat('yyyy');
 
   /// The full date for [job], or null when nothing is known.
+  // Gene - Dec, 2, 2026: convert historyDate to local timezone and deduplicate repeated barangay segments
+  /*
   static String? dateLabel(JobOrderDto job) {
     final d = job.historyDate;
     return d == null ? null : _dateFormat.format(d);
@@ -45,6 +49,32 @@ class JobHistoryTile extends StatelessWidget {
     // column keeps only the day and the full date moves to the footnote.
     final large = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.2;
     final d = job.historyDate;
+  */
+  static String? dateLabel(JobOrderDto job) {
+    final d = job.historyDate?.toLocal();
+    return d == null ? null : _dateFormat.format(d);
+  }
+
+  /// The two-line date for the 56dp mono column: `Sep 5` over `2026`.
+  static String leadingLabel(JobOrderDto job) {
+    final d = job.historyDate?.toLocal();
+    if (d == null) return 'No\ndate';
+    return '${_dayFormat.format(d)}\n${_yearFormat.format(d)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, rail, ink) = historyStatusWord(context, job);
+    final place = LocationService.formatDisplayPlace(
+      job.address,
+      barangay: job.barangay,
+      city: job.city,
+    );
+    final power = job.opticalPower;
+    // Above a 1.2 text scale the 56dp mono column cannot hold `2026`, so the
+    // column keeps only the day and the full date moves to the footnote.
+    final large = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.2;
+    final d = job.historyDate?.toLocal();
     final footnote = [
       if (large) dateLabel(job) ?? 'No date recorded',
       if (job.planName?.isNotEmpty == true) job.planName!,

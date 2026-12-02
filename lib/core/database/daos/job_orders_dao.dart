@@ -651,7 +651,10 @@ class JobOrdersDao {
       if (planId != null) 'plan_id': planId,
       */
       // Gene - Nov, 28, 2026: Store PowerSync v13 TEXT foreign keys and editable lcp/port/vlan columns.
+      // Gene - Dec, 2, 2026: write lcp_id and nap_id alongside lcp and nap so gateway sync keeps LCP changes
+      if (nap != null) 'nap_id': nap,
       if (lcp != null) 'lcp': lcp,
+      if (lcp != null) 'lcp_id': lcp,
       if (port != null) 'port': port,
       if (port != null) 'port_id': port,
       if (vlan != null || vlanId != null) 'vlan': vlan ?? vlanId?.toString(),

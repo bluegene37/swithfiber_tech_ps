@@ -445,16 +445,27 @@ class JobOrderDto {
   }
 
   /// The broadband plan name, resolved from local row, memory cache, planId catalog, or rawJson.
+  // Gene - Dec, 2, 2026: resolve numeric _planName or planId via CatalogService before returning digits
   String? get planName {
+    /*
     if (_planName != null && _planName.trim().isNotEmpty) {
       return _planName.trim();
     }
+    */
+    final trimmedLocal = _planName?.trim() ?? '';
+    final numericLocal = int.tryParse(trimmedLocal);
+    if (trimmedLocal.isNotEmpty && numericLocal == null) {
+      return trimmedLocal;
+    }
     final cached = _planNameCache[id];
-    if (cached != null && cached.isNotEmpty) {
+    if (cached != null &&
+        cached.isNotEmpty &&
+        int.tryParse(cached.trim()) == null) {
       return cached;
     }
-    if (planId != null && planId! > 0) {
-      final catalogName = CatalogService.instance.findPlanName(planId);
+    final targetPlanId = (planId != null && planId! > 0) ? planId : numericLocal;
+    if (targetPlanId != null && targetPlanId > 0) {
+      final catalogName = CatalogService.instance.findPlanName(targetPlanId);
       if (catalogName != null && catalogName.isNotEmpty) {
         _planNameCache[id] = catalogName;
         return catalogName;
@@ -462,10 +473,11 @@ class JobOrderDto {
     }
     final raw =
         _rawText('plan') ?? _rawText('desiredPlan') ?? _rawText('choose_Plan');
-    if (raw != null && raw.isNotEmpty) {
+    if (raw != null && raw.isNotEmpty && int.tryParse(raw.trim()) == null) {
       _planNameCache[id] = raw;
+      return raw;
     }
-    return raw;
+    return trimmedLocal.isNotEmpty ? trimmedLocal : null;
   }
 
   /// This job's workflow stage, or null for a backend status the app does
@@ -634,7 +646,9 @@ class JobOrderDto {
       houseFront;
 
   /// Human notes or landmark instructions for locating the site.
+  // Gene - Dec, 2, 2026: prefer dedicated landmark fields and drop placeholder "Online Application" remarks
   String? get landmarkRemarks {
+    /*
     final rem = _cleanValue(_remarks) ??
         _cleanValue(_joRemarks) ??
         _rawText('remarks') ??
@@ -642,6 +656,26 @@ class JobOrderDto {
         onsiteRemarks;
     if (rem != null && rem.trim().isNotEmpty && rem.trim() != '0') {
       return rem.trim();
+    }
+    return null;
+    */
+    final candidates = <String?>[
+      _rawText('firstNearestLandmark'),
+      _rawText('first_nearest_landmark'),
+      _rawText('landmark'),
+      _cleanValue(_remarks),
+      _cleanValue(_joRemarks),
+      _rawText('remarks'),
+      onsiteRemarks,
+    ];
+    for (final candidate in candidates) {
+      final clean = candidate?.trim();
+      if (clean == null || clean.isEmpty || clean == '0') continue;
+      if (RegExp(r'^online\s+application\b', caseSensitive: false)
+          .hasMatch(clean)) {
+        continue;
+      }
+      return clean;
     }
     return null;
   }
@@ -971,11 +1005,24 @@ class JobOrderDto {
       address: address,
       barangay: (json['barangay'] ?? json['Barangay'])?.toString(),
       city: (json['city'] ?? json['City'])?.toString(),
+      /*
       planName: json['plan']?.toString() ??
           json['Plan']?.toString() ??
           json['desiredPlan']?.toString() ??
           json['DesiredPlan']?.toString() ??
           (json['planId'] is String ? json['planId'] as String : null) ??
+          json['choose_Plan']?.toString() ??
+          '',
+      */
+      // Gene - Dec, 2, 2026: avoid treating pure numeric planId strings like "2" as planName
+      planName: json['plan']?.toString() ??
+          json['Plan']?.toString() ??
+          json['desiredPlan']?.toString() ??
+          json['DesiredPlan']?.toString() ??
+          ((json['planId'] is String &&
+                  int.tryParse((json['planId'] as String).trim()) == null)
+              ? json['planId'] as String
+              : null) ??
           json['choose_Plan']?.toString() ??
           '',
       planId: (json['planId'] ?? json['PlanId']) is int
@@ -1031,9 +1078,25 @@ class JobOrderDto {
           ? json['vlanId']
           : int.tryParse(json['vlanId']?.toString() ?? ''),
       // Gene - Nov, 28, 2026: Hydrate lcp, port, vlan strings from API JSON.
+      // Gene - Dec, 2, 2026: fall back to text lcpId and vlanId when lcp/vlan fields are blank
+      /*
       lcp: _cleanValue((json['lcp'] ?? json['Lcp'])?.toString()),
       port: _cleanValue((json['port'] ?? json['Port'])?.toString()),
       vlan: _cleanValue((json['vlan'] ?? json['Vlan'])?.toString()),
+      */
+      lcp: _cleanValue((json['lcp'] ?? json['Lcp'])?.toString()) ??
+          ((json['lcpId'] is String &&
+                  int.tryParse((json['lcpId'] as String).trim()) == null)
+              ? _cleanValue(json['lcpId'] as String?)
+              : null) ??
+          ((json['LcpId'] is String &&
+                  int.tryParse((json['LcpId'] as String).trim()) == null)
+              ? _cleanValue(json['LcpId'] as String?)
+              : null),
+      port: _cleanValue(
+          (json['port'] ?? json['Port'] ?? json['portId'])?.toString()),
+      vlan: _cleanValue(
+          (json['vlan'] ?? json['Vlan'] ?? json['vlanId'])?.toString()),
       dateInstalled: json['dateInstalled'] != null
           ? DateTime.tryParse(json['dateInstalled'].toString())
           : null,
@@ -1979,9 +2042,25 @@ class JobOrderDto {
       'routerModel': routerModel ?? '',
       // Gene - Oct 13, 2026: Include upgraded/changed planId in technician edits for server PUT sync.
       if (planId != null) 'planId': planId.toString(),
+      /*
       if (nap != null) 'nap': nap,
       if (nap != null) 'napId': nap,
       'portId': portId ?? '',
+      */
+      // Gene - Dec, 2, 2026: include lcpId, portId, and vlanId in _technicianEdits so API keeps LCP/PORT/VLAN updates
+      if (lcp != null && lcp!.trim().isNotEmpty)
+        'lcpId': lcp!.trim()
+      else if (lcpId != null)
+        'lcpId': lcpId.toString(),
+      if (nap != null) 'nap': nap,
+      if (nap != null) 'napId': nap,
+      'portId': (port != null && port!.trim().isNotEmpty)
+          ? port!.trim()
+          : (portId ?? ''),
+      if (vlan != null && vlan!.trim().isNotEmpty)
+        'vlanId': vlan!.trim()
+      else if (vlanId != null)
+        'vlanId': vlanId.toString(),
       // Photos and the signature are sent only when the app holds a value
       // (an empty string clears one on purpose). A null means the column
       // was added after the row was cached, and the server's copy in

@@ -75,11 +75,54 @@ class LocationService {
   }
 
   /// Format distance for human-friendly display (e.g. "85 m" or "1.4 km").
+  // Gene - Dec, 2, 2026: clamp 100+ km distances to >99 km so list cards never wrap mid-decimal
+  /*
   String formatDistance(double meters) {
     if (meters < 1000) {
       return '${meters.toStringAsFixed(0)} m';
     }
     return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+  */
+  String formatDistance(double meters) {
+    if (meters < 1000) {
+      return '${meters.toStringAsFixed(0)} m';
+    }
+    final km = meters / 1000;
+    if (km >= 100) {
+      return '>99 km';
+    }
+    return '${km.toStringAsFixed(1)} km';
+  }
+
+  // Gene - Dec, 2, 2026: join address, barangay, and city while skipping duplicate segment repeats
+  static String formatDisplayPlace(
+    String? address, {
+    String? barangay,
+    String? city,
+  }) {
+    final segments = <String>[];
+    final seenTokens = <String>{};
+
+    void addPart(String? raw) {
+      final clean = raw?.trim() ?? '';
+      if (clean.isEmpty) return;
+      final token = clean.toLowerCase();
+      if (seenTokens.contains(token)) return;
+      final alreadyCovered = segments.any(
+        (existing) => existing.toLowerCase().split(',').any(
+              (sub) => sub.trim() == token,
+            ),
+      );
+      if (alreadyCovered) return;
+      seenTokens.add(token);
+      segments.add(clean);
+    }
+
+    addPart(address);
+    addPart(barangay);
+    addPart(city);
+    return segments.join(', ');
   }
 
   /// Convert decimal degrees to DMS string (e.g. 14°28'10.5" N, 121°11'44.2" E).

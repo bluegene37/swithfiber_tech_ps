@@ -768,11 +768,19 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       distanceStr = LocationService.instance.formatDistance(meters);
     }
 
+    /*
     final place = [
       if (order.address.trim().isNotEmpty) order.address.trim(),
       if (order.barangay?.trim().isNotEmpty == true) order.barangay!.trim(),
       if (order.city?.trim().isNotEmpty == true) order.city!.trim(),
     ].join(', ');
+    */
+    // Gene - Dec, 2, 2026: use shared formatDisplayPlace to drop duplicate barangay/city segments
+    final place = LocationService.formatDisplayPlace(
+      order.address,
+      barangay: order.barangay,
+      city: order.city,
+    );
     final plant = [
       if (order.lcp?.trim().isNotEmpty == true) 'LCP ${order.lcp!.trim()}',
       if (order.nap?.trim().isNotEmpty == true) 'NAP ${order.nap!.trim()}',

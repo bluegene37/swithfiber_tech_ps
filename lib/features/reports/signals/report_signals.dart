@@ -11,6 +11,8 @@ import '../../jobs/repositories/job_repository.dart';
 class ReportSignals {
   final selectedJobOrder = signal<JobOrderDto?>(null);
   final opticalPower = signal<double>(-19.5);
+  // Gene - Dec, 2, 2026: track whether an optical power reading came from the job or user input
+  final opticalPowerRecorded = signal<bool>(false);
   final routerSerial = signal<String>('');
   final routerModel = signal<String>('Huawei 5v5');
   final napPort = signal<String>('PORT 001');
@@ -122,6 +124,8 @@ class ReportSignals {
   /// Pre-fill report form with selected Job Order data
   void setJobOrder(JobOrderDto job) {
     selectedJobOrder.value = job;
+    // Gene - Dec, 2, 2026: only mark opticalPowerRecorded true when the job already has a saved reading
+    opticalPowerRecorded.value = job.opticalPower != null;
     opticalPower.value = job.opticalPower ?? -19.5;
     routerSerial.value = job.modemRouterSN ?? '';
     if (job.routerModel != null && job.routerModel!.isNotEmpty) {
@@ -197,6 +201,12 @@ class ReportSignals {
     planName.value = name;
   }
 
+  // Gene - Dec, 2, 2026: mark opticalPowerRecorded when user explicitly sets an optical reading
+  void setOpticalPower(double value) {
+    opticalPower.value = value;
+    opticalPowerRecorded.value = true;
+  }
+
   /// Submit report locally into the PowerSync database and initiate background sync.
   ///
   /// Saves on-site measurements, photos and signature without automatically
@@ -215,7 +225,12 @@ class ReportSignals {
         id: job.id,
         onsiteStatus: 'Done',
         onsiteRemarks: remarks.value.trim(),
+        /*
         opticalPower: opticalPower.value,
+        */
+        // Gene - Dec, 2, 2026: leave opticalPower null when no reading was recorded
+        opticalPower:
+            opticalPowerRecorded.value ? opticalPower.value : job.opticalPower,
         modemRouterSN: routerSerial.value.trim(),
         routerModel: routerModel.value.trim(),
         nap: nap.value?.trim(),
@@ -266,6 +281,8 @@ class ReportSignals {
   /// Reset form state
   void reset() {
     selectedJobOrder.value = null;
+    // Gene - Dec, 2, 2026: clear opticalPowerRecorded on reset
+    opticalPowerRecorded.value = false;
     opticalPower.value = -19.5;
     routerSerial.value = '';
     routerModel.value = 'Huawei 5v5';

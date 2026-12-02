@@ -215,10 +215,25 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     return 'Done';
   }
 
+  /*
   static String? _initialRepairCategory(ServiceOrderDto? order) {
     if (order == null) return null;
     final existing = order.repairCategory?.trim();
     if (existing != null && existing.isNotEmpty) return existing;
+    final concern = order.concern.trim();
+    if (concern.isNotEmpty) return concern;
+    return null;
+  }
+  */
+  // Gene - Dec, 2, 2026: ignore backend-generated 14-digit repairCategory IDs so UI falls back to concern
+  static String? _initialRepairCategory(ServiceOrderDto? order) {
+    if (order == null) return null;
+    final existing = order.repairCategory?.trim();
+    if (existing != null &&
+        existing.isNotEmpty &&
+        !RegExp(r'^\d{10,}$').hasMatch(existing)) {
+      return existing;
+    }
     final concern = order.concern.trim();
     if (concern.isNotEmpty) return concern;
     return null;

@@ -390,11 +390,19 @@ class JobOrderDetailScreen extends StatelessWidget {
   /// Name, where, how far, and the Navigate | Call pair (DESIGN.md, job
   /// detail). Navigate is ink so the sticky verb stays the screen's one red.
   Widget _buildHeader(BuildContext context, JobOrderDto job, bool isDark) {
+    /*
     final place = [
       if (job.barangay?.isNotEmpty == true) job.barangay!,
       if (job.city?.isNotEmpty == true) job.city!,
     ].join(', ');
     final address = place.isEmpty ? job.address : '${job.address}, $place';
+    */
+    // Gene - Dec, 2, 2026: deduplicate repeated barangay or city tokens in Job Order detail header
+    final address = LocationService.formatDisplayPlace(
+      job.address,
+      barangay: job.barangay,
+      city: job.city,
+    );
     final distance = distanceLabelFor(job);
     /*
     final hasPhone = job.contactNumber?.isNotEmpty == true;
@@ -1262,6 +1270,17 @@ class JobOrderDetailScreen extends StatelessWidget {
   Widget _buildLandmarkPhotoPreview(
       BuildContext context, String landmark, bool isDark) {
   */
+  // Gene - Dec, 2, 2026: detect raw filesystem/server paths returned instead of usable image URLs
+  static bool _isRawFilePath(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return false;
+    return trimmed.contains('\\') ||
+        trimmed.startsWith('/') ||
+        RegExp(r'^[a-zA-Z]:').hasMatch(trimmed) ||
+        RegExp(r'\.(jpe?g|png|webp|gif)$', caseSensitive: false)
+            .hasMatch(trimmed);
+  }
+
   // Gene - Oct 13, 2026: Added title and icon parameters to display Front House Image or Installation Landmark in details.
   Widget _buildLandmarkPhotoPreview(
       BuildContext context, String landmark, bool isDark,
@@ -1362,12 +1381,41 @@ class JobOrderDetailScreen extends StatelessWidget {
                         ),
                       ),
                     )
+                  /*
                   else
                     Center(
                       child: Text(
                         clean,
                         style: context.text.bodySmall,
                         textAlign: TextAlign.center,
+                      ),
+                    ),
+                  */
+                  // Gene - Dec, 2, 2026: replace raw Windows/server file paths with a clean placeholder label
+                  else
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.photo_on_rectangle,
+                              size: 28,
+                              color: AppTheme.secondaryInkOf(context),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _isRawFilePath(clean)
+                                  ? 'Photo stored on server\nView in Site Photos when online'
+                                  : clean,
+                              style: context.text.bodySmall!.copyWith(
+                                color: AppTheme.secondaryInkOf(context),
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   Positioned(
