@@ -1192,6 +1192,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             CupertinoIcons.layers_alt,
                             badgeColor: engineColor,
                           ),
+                          // Gene - Dec, 5, 2026: show short sync error cause in Me diagnostics without exposing URLs or tokens
+                          if (isReplicated && syncStatus?.anyError != null) ...[
+                            const SizedBox(height: 8),
+                            _buildMetricRow(
+                              'Sync Diagnostic',
+                              _formatSyncError(syncStatus!.anyError!),
+                              CupertinoIcons.exclamationmark_triangle,
+                              badgeColor: AppTheme.warning,
+                            ),
+                          ],
                           const SizedBox(height: 12),
                           SizedBox(
                             width: double.infinity,
@@ -1444,6 +1454,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // Gene - Dec, 5, 2026: map raw PowerSync errors to plain status labels without leaking server URLs
+  String _formatSyncError(Object error) {
+    final msg = error.toString().toLowerCase();
+    if (msg.contains('401') ||
+        msg.contains('credentials') ||
+        msg.contains('authorization') ||
+        msg.contains('unauthorized') ||
+        msg.contains('not logged in')) {
+      return 'Sign-in required for sync';
+    }
+    if (msg.contains('timeout') || msg.contains('timed out')) {
+      return 'Sync server timed out';
+    }
+    if (msg.contains('handshake') ||
+        msg.contains('tls') ||
+        msg.contains('certificate')) {
+      return 'TLS handshake failed';
+    }
+    if (msg.contains('socketexception') ||
+        msg.contains('clientexception') ||
+        msg.contains('failed host lookup') ||
+        msg.contains('connection refused') ||
+        msg.contains('network is unreachable')) {
+      return 'Cannot reach sync server';
+    }
+    return 'Sync error (tap Sync Now)';
+  }
+
+  /*
   Widget _buildMetricRow(
     String label,
     String value,
@@ -1477,6 +1516,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (Theme.of(context).brightness == Brightness.dark
                     ? Colors.white
                     : AppTheme.darkSlate),
+          ),
+        ),
+      ],
+    );
+  }
+  */
+  // Gene - Dec, 5, 2026: wrap trailing metric value in Flexible so long status or diagnostic text never overflows at 2x font scale
+  Widget _buildMetricRow(
+    String label,
+    String value,
+    IconData icon, {
+    Color? badgeColor,
+  }) {
+    final Color? valueInk = badgeColor == null
+        ? null
+        : badgeColor == AppTheme.success
+            ? AppTheme.successInkOf(context)
+            : badgeColor == AppTheme.warning
+                ? AppTheme.warningInkOf(context)
+                : AppTheme.brandInkOf(context);
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: AppTheme.secondaryInkOf(context)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: context.text.bodySmall,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: context.text.labelMedium!.copyWith(
+              color: valueInk ??
+                  (Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white
+                      : AppTheme.darkSlate),
+            ),
           ),
         ),
       ],

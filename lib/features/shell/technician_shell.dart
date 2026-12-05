@@ -126,7 +126,14 @@ class _TechnicianShellState extends State<TechnicianShell>
         // It waits for the email on purpose: a pull without it is not scoped to this
         // technician, and foreign records would otherwise conflict with PowerSync.
         widget.jobsSignals.fetchRemote(initial: true);
+        /*
         _serviceOrdersSignals.fetchRemote(technicianEmail: email);
+        */
+        // Gene - Dec, 5, 2026: mark shell startup repair fetch as initial so it does not restart PowerSync
+        _serviceOrdersSignals.fetchRemote(
+          technicianEmail: email,
+          initial: true,
+        );
       }
     });
     // Initial fetch / local seed for plant sites. Runs here rather than at construction

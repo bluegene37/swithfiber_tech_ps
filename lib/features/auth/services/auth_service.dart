@@ -44,6 +44,7 @@ class AuthService {
   }
   */
   // Gene - Nov, 28, 2026: Use RS256 PowerSync Gateway POST /api/Auth/login as authoritative when user profile is returned, persist tokenExpiresAt, and expose POST /api/Auth/refresh.
+  /*
   Future<void> _persistGatewayTokens(
     GatewayLoginResult gwResult, {
     bool alsoSaveAsJwt = false,
@@ -226,6 +227,243 @@ class AuthService {
       } catch (_) {
         // Non-fatal: PowerSyncBackendConnector will refresh/mint as needed.
       }
+    }
+
+    await _storage.saveUserSession(user.toRawJson());
+
+    return user;
+  }
+  */
+  // Gene - Dec, 5, 2026: wipe stale tokens before saving new login and avoid silent tokenless fallback in Gateway mode
+  Future<void> _clearStaleSyncTokens() async {
+    await _storage.clearTokensOnly();
+    await _storage.delete(AppConstants.keyPowerSyncUserId);
+    await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+  }
+
+  UserModel _withResolvedEmail(UserModel user, String? resolvedEmail) {
+    final cleanEmail = resolvedEmail?.trim() ?? '';
+    if (user.email.trim().isNotEmpty || cleanEmail.isEmpty) return user;
+    return UserModel(
+      id: user.id,
+      username: user.username,
+      fname: user.fname,
+      lname: user.lname,
+      email: cleanEmail,
+      accessLevelId: user.accessLevelId,
+      active: user.active,
+      menus: user.menus,
+      contactNumber: user.contactNumber,
+      address: user.address,
+    );
+  }
+
+  Future<void> _persistGatewayTokens(
+    GatewayLoginResult gwResult, {
+    bool alsoSaveAsJwt = false,
+  }) async {
+    if (gwResult.sessionToken.isNotEmpty) {
+      await _storage.write(
+        AppConstants.keyPowerSyncGatewayToken,
+        gwResult.sessionToken,
+      );
+      if (alsoSaveAsJwt) {
+        await _storage.saveToken(gwResult.sessionToken);
+      }
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
+    }
+    if (gwResult.tokenExpiresAt != null) {
+      await _storage.write(
+        AppConstants.keyPowerSyncGatewayTokenExpiresAt,
+        gwResult.tokenExpiresAt!.toUtc().toIso8601String(),
+      );
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+    }
+    final ps = gwResult.powerSync;
+    if (ps == null) {
+      await _storage.delete(AppConstants.keyPowerSyncToken);
+      await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
+      await _storage.delete(AppConstants.keyPowerSyncUserId);
+      await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+      return;
+    }
+    if (ps.token.isNotEmpty) {
+      await _storage.write(AppConstants.keyPowerSyncToken, ps.token);
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncToken);
+    }
+    if (ps.expiresAt != null) {
+      await _storage.write(
+        AppConstants.keyPowerSyncTokenExpiresAt,
+        ps.expiresAt!.toUtc().toIso8601String(),
+      );
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
+    }
+    final normalizedUserId = ps.userId.trim().isNotEmpty
+        ? ps.userId.trim().toLowerCase()
+        : (gwResult.email?.trim().toLowerCase() ?? '');
+    if (normalizedUserId.isNotEmpty) {
+      await _storage.write(AppConstants.keyPowerSyncUserId, normalizedUserId);
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncUserId);
+    }
+    if (ps.endpoint.isNotEmpty) {
+      await _storage.write(
+        AppConstants.keyPowerSyncEndpoint,
+        ps.endpoint,
+      );
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+    }
+  }
+
+  Future<UserModel> login({
+    required String username,
+    required String password,
+  }) async {
+    GatewayLoginResult? gwResult;
+    Object? gatewayError;
+    if (_gateway.hasBaseUrl) {
+      try {
+        gwResult = await _gateway.login(
+          username: username.trim(),
+          password: password,
+        );
+        final rawMap = gwResult.rawJson;
+        final gwUserJson = rawMap['user'] is Map<String, dynamic>
+            ? rawMap['user'] as Map<String, dynamic>
+            : rawMap;
+        final hasUserFields = gwUserJson['id'] != null &&
+            (gwUserJson['username'] != null || gwUserJson['fname'] != null);
+        if (hasUserFields) {
+          var gwUser = UserModel.fromJson(gwUserJson);
+          if (!gwUser.active) {
+            throw Exception(
+              'Your technician account is inactive. Please contact Dispatch.',
+            );
+          }
+          gwUser = _withResolvedEmail(
+            gwUser,
+            gwResult.email ?? gwResult.powerSync?.userId,
+          );
+          await _clearStaleSyncTokens();
+          await _persistGatewayTokens(gwResult, alsoSaveAsJwt: true);
+          await _storage.saveUserSession(gwUser.toRawJson());
+          return gwUser;
+        }
+      } on PowerSyncUploadException catch (e) {
+        gatewayError = e;
+        // Gene - Nov, 28, 2026: Propagate 429 RATE_LIMITED cleanly with retryAfterSeconds instead of falling back to /Users/login.
+        if (e.isRateLimited) {
+          final retry = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
+          throw RateLimitedAuthException(
+            message: e.message.isNotEmpty
+                ? e.message
+                : 'Too many sign-in attempts. Please wait ${retry}s.',
+            retryAfterSeconds: retry,
+          );
+        }
+        if (e.isUnauthorized || e.statusCode == 400 || e.statusCode == 403) {
+          throw Exception(e.message);
+        }
+      } catch (e) {
+        if (e is RateLimitedAuthException) rethrow;
+        if (e.toString().contains('inactive')) rethrow;
+        gatewayError = e;
+      }
+    }
+
+    final response = await _api.post(
+      '/Users/login',
+      data: {
+        'username': username.trim(),
+        'password': password,
+      },
+    );
+
+    final data = response.data;
+    if (data == null) {
+      throw Exception('Empty response from authentication server.');
+    }
+
+    final rawUser = data is Map<String, dynamic> && data['user'] != null
+        ? data['user']
+        : data;
+
+    if (rawUser is! Map<String, dynamic>) {
+      throw Exception('Invalid user data returned from authentication server.');
+    }
+
+    var user = UserModel.fromJson(rawUser);
+
+    if (!user.active) {
+      throw Exception(
+          'Your technician account is inactive. Please contact Dispatch.');
+    }
+
+    final token = (data is Map<String, dynamic>
+            ? (data['token'] ?? data['accessToken'] ?? '')
+            : '')
+        .toString()
+        .trim();
+
+    if (_gateway.hasBaseUrl && gwResult == null) {
+      try {
+        gwResult = await _gateway.login(
+          username: username.trim(),
+          password: password,
+        );
+      } on PowerSyncUploadException catch (e) {
+        gatewayError ??= e;
+        if (e.isRateLimited) {
+          final retry = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
+          throw RateLimitedAuthException(
+            message: e.message.isNotEmpty
+                ? e.message
+                : 'Too many sign-in attempts. Please wait ${retry}s.',
+            retryAfterSeconds: retry,
+          );
+        }
+        if (e.isUnauthorized || e.statusCode == 400 || e.statusCode == 403) {
+          throw Exception(e.message);
+        }
+      } catch (e) {
+        gatewayError ??= e;
+      }
+    }
+
+    if (_gateway.hasBaseUrl && gwResult == null && token.isEmpty) {
+      await _clearStaleSyncTokens();
+      final detail = gatewayError is PowerSyncUploadException &&
+              gatewayError.message.trim().isNotEmpty
+          ? ' (${gatewayError.message.trim()})'
+          : '';
+      throw Exception(
+        'Could not connect to sync server$detail. Check your internet connection and try again.',
+      );
+    }
+
+    await _clearStaleSyncTokens();
+
+    if (token.isNotEmpty) {
+      await _storage.saveToken(token);
+      await _storage.delete(AppConstants.keyLegacySessionActive);
+    } else if (!_gateway.hasBaseUrl) {
+      await _storage.write(AppConstants.keyLegacySessionActive, '1');
+    }
+
+    if (_gateway.hasBaseUrl && gwResult != null) {
+      await _persistGatewayTokens(
+        gwResult,
+        alsoSaveAsJwt: token.isEmpty,
+      );
+      user = _withResolvedEmail(
+        user,
+        gwResult.email ?? gwResult.powerSync?.userId,
+      );
     }
 
     await _storage.saveUserSession(user.toRawJson());

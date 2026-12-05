@@ -150,6 +150,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       }
     } catch (_) {}
 
+    /*
     // 1. Gateway Mode: proactive POST /api/Auth/refresh + RS256 PowerSync token minting (never clears local SQLite on 401/offline).
     if (hasGateway) {
       final cachedToken = await _storage.read(AppConstants.keyPowerSyncToken);
@@ -324,6 +325,241 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
 
     // 2. Non-Gateway Mode: reuse explicit RS256 PowerSync token if available.
     if (effectiveEndpoint.isEmpty) return null;
+    final storedToken = await _storage.read(AppConstants.keyPowerSyncToken) ??
+        await _storage.read(AppConstants.keyJwtToken);
+
+    if (storedToken != null && storedToken.isNotEmpty) {
+      return PowerSyncCredentials(
+        endpoint: effectiveEndpoint,
+        token: storedToken,
+        userId: currentUserId,
+      );
+    }
+    */
+    // Gene - Dec, 5, 2026: block stale or mismatched-user tokens from ever minting or opening another account's stream
+    bool isMismatchedUser(String? candidateUserId) {
+      final clean = candidateUserId?.trim().toLowerCase() ?? '';
+      return hasKnownUser && clean.isNotEmpty && clean != currentUserId;
+    }
+
+    Future<void> clearMismatchedTokens() async {
+      await _storage.clearTokensOnly();
+      await _storage.delete(AppConstants.keyPowerSyncUserId);
+      onUnauthorized?.call();
+    }
+
+    // 1. Gateway Mode: proactive POST /api/Auth/refresh + RS256 PowerSync token minting (never clears local SQLite on 401/offline).
+    if (hasGateway) {
+      final cachedToken = await _storage.read(AppConstants.keyPowerSyncToken);
+      final cachedExpStr =
+          await _storage.read(AppConstants.keyPowerSyncTokenExpiresAt);
+      final cachedUser = (await _storage.read(AppConstants.keyPowerSyncUserId))
+          ?.trim()
+          .toLowerCase();
+      if (isMismatchedUser(cachedUser)) {
+        await clearMismatchedTokens();
+        return null;
+      }
+      final cachedExp =
+          cachedExpStr == null ? null : DateTime.tryParse(cachedExpStr);
+      final gwToken =
+          (await _storage.read(AppConstants.keyPowerSyncGatewayToken))?.trim();
+      final gwExpStr =
+          await _storage.read(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+      final gwExp = gwExpStr == null ? null : DateTime.tryParse(gwExpStr);
+      final nowUtc = DateTime.now().toUtc();
+      final matchesUser = cachedUser == null ||
+          cachedUser.isEmpty ||
+          !hasKnownUser ||
+          cachedUser == currentUserId;
+
+      final needsSessionRefresh = gwToken != null &&
+          gwToken.isNotEmpty &&
+          gwExp != null &&
+          gwExp.isBefore(nowUtc.add(const Duration(minutes: 15)));
+
+      if (needsSessionRefresh) {
+        try {
+          final refreshed = await (authService != null
+              ? authService!.refreshGatewaySession()
+              : _gatewayClient!.refreshSession(bearerToken: gwToken));
+          if (refreshed != null) {
+            final refreshedUser =
+                (refreshed.powerSync?.userId ?? refreshed.email ?? '')
+                    .trim()
+                    .toLowerCase();
+            if (isMismatchedUser(refreshedUser)) {
+              await clearMismatchedTokens();
+              return null;
+            }
+            await _persistGatewaySessionResult(refreshed);
+            final ps = refreshed.powerSync;
+            final nextEndpoint =
+                _resolveTargetEndpoint(ps?.endpoint, effectiveEndpoint);
+            if (ps != null && ps.token.isNotEmpty && nextEndpoint.isNotEmpty) {
+              return PowerSyncCredentials(
+                endpoint: nextEndpoint,
+                token: ps.token,
+                userId: ps.userId.isNotEmpty ? ps.userId : currentUserId,
+                expiresAt: ps.expiresAt,
+              );
+            }
+          }
+        } on PowerSyncUploadException catch (e) {
+          if (e.isUnauthorized) {
+            await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
+            await _storage
+                .delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+          }
+        } catch (_) {}
+      }
+
+      if (cachedToken != null &&
+          cachedToken.isNotEmpty &&
+          cachedExp != null &&
+          cachedExp.isAfter(nowUtc.add(const Duration(minutes: 5))) &&
+          matchesUser &&
+          effectiveEndpoint.isNotEmpty) {
+        return PowerSyncCredentials(
+          endpoint: effectiveEndpoint,
+          token: cachedToken,
+          userId: (cachedUser != null && cachedUser.isNotEmpty)
+              ? cachedUser
+              : currentUserId,
+          expiresAt: cachedExp,
+        );
+      }
+
+      final latestGwToken =
+          (await _storage.read(AppConstants.keyPowerSyncGatewayToken))?.trim();
+      final jwtToken = (await _storage.read(AppConstants.keyJwtToken))?.trim();
+      final cachedBearer = cachedToken?.trim();
+      final uniqueCandidates = <String>[];
+      for (final candidate in [latestGwToken, jwtToken, cachedBearer]) {
+        if (candidate != null &&
+            candidate.isNotEmpty &&
+            !uniqueCandidates.contains(candidate)) {
+          uniqueCandidates.add(candidate);
+        }
+      }
+      if (uniqueCandidates.isEmpty) {
+        if (hasKnownUser) {
+          onUnauthorized?.call();
+        }
+        return null;
+      }
+
+      Future<void> retireBearer(String bearer) async {
+        if (bearer == latestGwToken) {
+          await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
+          await _storage
+              .delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+        }
+        if (bearer == cachedBearer) {
+          await _storage.delete(AppConstants.keyPowerSyncToken);
+          await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
+        }
+        if (bearer == jwtToken) {
+          await _storage.delete(AppConstants.keyJwtToken);
+        }
+      }
+
+      var sawUnauthorized = false;
+      for (final bearer in uniqueCandidates) {
+        try {
+          final minted = await _gatewayClient!.fetchPowerSyncToken(
+            bearerToken: bearer,
+          );
+          if (isMismatchedUser(minted.userId)) {
+            await retireBearer(bearer);
+            sawUnauthorized = true;
+            continue;
+          }
+          await _persistPowerSyncToken(minted);
+          final targetEndpoint =
+              _resolveTargetEndpoint(minted.endpoint, effectiveEndpoint);
+          if (targetEndpoint.isEmpty) return null;
+          final targetUserId =
+              minted.userId.isNotEmpty ? minted.userId : currentUserId;
+          return PowerSyncCredentials(
+            endpoint: targetEndpoint,
+            token: minted.token,
+            userId: targetUserId,
+            expiresAt: minted.expiresAt,
+          );
+        } on PowerSyncUploadException catch (e) {
+          if (e.isUnauthorized) {
+            // Try POST /api/Auth/refresh once before retiring this bearer.
+            try {
+              final refreshed = await _gatewayClient!.refreshSession(
+                bearerToken: bearer,
+              );
+              final refreshedUser =
+                  (refreshed.powerSync?.userId ?? refreshed.email ?? '')
+                      .trim()
+                      .toLowerCase();
+              if (isMismatchedUser(refreshedUser)) {
+                await retireBearer(bearer);
+                sawUnauthorized = true;
+                continue;
+              }
+              await _persistGatewaySessionResult(refreshed);
+              final ps = refreshed.powerSync;
+              if (ps != null && ps.token.isNotEmpty) {
+                final targetEndpoint =
+                    _resolveTargetEndpoint(ps.endpoint, effectiveEndpoint);
+                if (targetEndpoint.isEmpty) return null;
+                return PowerSyncCredentials(
+                  endpoint: targetEndpoint,
+                  token: ps.token,
+                  userId: ps.userId.isNotEmpty ? ps.userId : currentUserId,
+                  expiresAt: ps.expiresAt,
+                );
+              }
+            } on PowerSyncUploadException catch (refreshErr) {
+              if (!refreshErr.isUnauthorized) rethrow;
+            }
+            sawUnauthorized = true;
+            await retireBearer(bearer);
+            continue;
+          }
+          if (cachedToken != null &&
+              cachedToken.isNotEmpty &&
+              cachedExp != null &&
+              cachedExp.isAfter(nowUtc) &&
+              matchesUser &&
+              effectiveEndpoint.isNotEmpty) {
+            return PowerSyncCredentials(
+              endpoint: effectiveEndpoint,
+              token: cachedToken,
+              userId: (cachedUser != null && cachedUser.isNotEmpty)
+                  ? cachedUser
+                  : currentUserId,
+              expiresAt: cachedExp,
+            );
+          }
+          rethrow;
+        }
+      }
+
+      if (sawUnauthorized) {
+        await _storage.clearTokensOnly();
+        await _storage.delete(AppConstants.keyPowerSyncUserId);
+        onUnauthorized?.call();
+      }
+      return null;
+    }
+
+    // 2. Non-Gateway Mode: reuse explicit RS256 PowerSync token if available.
+    if (effectiveEndpoint.isEmpty) return null;
+    final nonGwCachedUser =
+        (await _storage.read(AppConstants.keyPowerSyncUserId))
+            ?.trim()
+            .toLowerCase();
+    if (isMismatchedUser(nonGwCachedUser)) {
+      await clearMismatchedTokens();
+      return null;
+    }
     final storedToken = await _storage.read(AppConstants.keyPowerSyncToken) ??
         await _storage.read(AppConstants.keyJwtToken);
 

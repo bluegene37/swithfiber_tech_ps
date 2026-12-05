@@ -274,9 +274,20 @@ class LcpNapSignals {
       isLoading.value = true;
       errorMessage.value = null;
       // Gene - Nov, 28, 2026: Reconnect PowerSync stream on manual plant refresh in replicated mode.
+      /*
       if (PowerSyncService.instance.isInitialized &&
           PowerSyncService.instance.isReplicatedMode) {
         await PowerSyncService.instance.reconnect();
+      }
+      */
+      // Gene - Dec, 5, 2026: keep initial startup sync connected without restarting the stream
+      if (PowerSyncService.instance.isInitialized &&
+          PowerSyncService.instance.isReplicatedMode) {
+        if (initial) {
+          await PowerSyncService.instance.connectIfConfigured();
+        } else {
+          await PowerSyncService.instance.reconnect();
+        }
       }
       await repository.fetchRemoteLocations();
       if (!_isDisposed) {

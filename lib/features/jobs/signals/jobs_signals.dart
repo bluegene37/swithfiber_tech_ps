@@ -210,6 +210,7 @@ class JobsSignals {
     return null;
   });
   */
+  /*
   // Gene - Nov, 28, 2026: Also ignore SiteException.failed (Failed/Cancelled onsiteStatus) so failed jobs never ghost-lock Start across orders.
   late final ReadonlySignal<JobOrderDto?> activeStartedJob = computed(() {
     final email = technicianEmail.value?.trim() ?? '';
@@ -229,6 +230,23 @@ class JobsSignals {
     }
     return null;
   });
+  */
+  // Gene - Dec, 5, 2026: scope active started job check strictly to technicianEmail so unassigned or other-tech rows cannot leak
+  late final ReadonlySignal<JobOrderDto?> activeStartedJob = computed(() {
+    for (final job in allJobs.value) {
+      if (!job.isOpen ||
+          !job.canActivate ||
+          job.siteException != null ||
+          !job.isTimingInProgress) {
+        continue;
+      }
+      if (!_matchesScope(job)) {
+        continue;
+      }
+      return job;
+    }
+    return null;
+  });
 
   // Technician history: activated jobs whose assignedEmail matches the
   // signed-in technician, with their own date, area and search filters so the
@@ -241,7 +259,15 @@ class JobsSignals {
   final historyCity = signal<String?>(null);
   final historySearch = signal<String>('');
 
+  // Gene - Dec, 5, 2026: match open jobs and counters against the signed-in technician email
+  bool _matchesScope(JobOrderDto job) {
+    final email = technicianEmail.value?.trim() ?? '';
+    if (email.isEmpty) return true;
+    return job.isAssignedTo(email);
+  }
+
   // Computeds
+  /*
   late final ReadonlySignal<List<JobOrderDto>> filteredJobs = computed(() {
     final jobs = allJobs.value;
     final query = searchQuery.value.trim().toLowerCase();
@@ -275,6 +301,39 @@ class JobsSignals {
 
   int _countOf(JobStatus s) =>
       allJobs.value.where((j) => j.jobStatus == s).length;
+  */
+  // Gene - Dec, 5, 2026: filter Today queue and job counts by technicianEmail so another account's rows never show
+  late final ReadonlySignal<List<JobOrderDto>> filteredJobs = computed(() {
+    final jobs = allJobs.value;
+    final query = searchQuery.value.trim().toLowerCase();
+
+    return jobs.where((job) {
+      if (!job.isOpen || !_matchesScope(job)) {
+        return false;
+      }
+
+      // Search Query (Ticket #, Customer Name, Address, Barangay)
+      if (query.isNotEmpty) {
+        final matchesTicket = job.ticketNumber.toLowerCase().contains(query);
+        final matchesCustomer = job.customerName.toLowerCase().contains(query);
+        final matchesAddress = job.address.toLowerCase().contains(query);
+        final matchesBarangay =
+            (job.barangay ?? '').toLowerCase().contains(query);
+        return matchesTicket ||
+            matchesCustomer ||
+            matchesAddress ||
+            matchesBarangay;
+      }
+
+      return true;
+    }).toList();
+  });
+
+  late final ReadonlySignal<int> totalCount =
+      computed(() => allJobs.value.where(_matchesScope).length);
+
+  int _countOf(JobStatus s) =>
+      allJobs.value.where((j) => j.jobStatus == s && _matchesScope(j)).length;
 
   /// Jobs marked Rescheduled and waiting for a new visit.
   late final ReadonlySignal<int> rescheduledCount =
@@ -290,11 +349,23 @@ class JobsSignals {
       computed(() => _countOf(JobStatus.scheduled));
 
   // Gene - Nov, 20, 2026: Count only unread scheduled jobs for the Today navigation bubble and app launcher badge.
+  /*
   late final ReadonlySignal<int> unreadScheduledCount = computed(() {
     final read = readJobIds.value;
     return allJobs.value
         .where(
             (j) => j.jobStatus == JobStatus.scheduled && !read.contains(j.id))
+        .length;
+  });
+  */
+  // Gene - Dec, 5, 2026: keep unread Today badge scoped to signed-in technicianEmail
+  late final ReadonlySignal<int> unreadScheduledCount = computed(() {
+    final read = readJobIds.value;
+    return allJobs.value
+        .where((j) =>
+            j.jobStatus == JobStatus.scheduled &&
+            !read.contains(j.id) &&
+            _matchesScope(j))
         .length;
   });
 
@@ -352,12 +423,24 @@ class JobsSignals {
 
   /// Jobs whose on-site visit failed or needs rescheduling. Not a tab, but
   /// surfaced so these stay visible rather than hiding under "All".
+  /*
   late final ReadonlySignal<int> siteExceptionCount = computed(
     () => allJobs.value.where((j) => j.siteException != null).length,
   );
 
   late final ReadonlySignal<int> unsyncedCount = computed(
     () => allJobs.value.where((j) => !j.isSynced).length,
+  );
+  */
+  // Gene - Dec, 5, 2026: scope site exception and unsynced counts to signed-in technicianEmail
+  late final ReadonlySignal<int> siteExceptionCount = computed(
+    () => allJobs.value
+        .where((j) => j.siteException != null && _matchesScope(j))
+        .length,
+  );
+
+  late final ReadonlySignal<int> unsyncedCount = computed(
+    () => allJobs.value.where((j) => !j.isSynced && _matchesScope(j)).length,
   );
 
   /// Every finished job (Activated or Completed) assigned to the signed-in
@@ -623,9 +706,20 @@ class JobsSignals {
     isRefreshing.value = true;
     try {
       // Gene - Nov, 28, 2026: In replicated mode, manual refresh reconnects PowerSync to force an immediate credential & stream pull; in REST mode, retry profile lookup if email is missing.
+      // Gene - Dec, 5, 2026: avoid tearing down the initial PowerSync connect already started by login/restore
+      /*
       if (PowerSyncService.instance.isInitialized &&
           PowerSyncService.instance.isReplicatedMode) {
         await PowerSyncService.instance.reconnect();
+      } else {
+      */
+      if (PowerSyncService.instance.isInitialized &&
+          PowerSyncService.instance.isReplicatedMode) {
+        if (initial) {
+          await PowerSyncService.instance.connectIfConfigured();
+        } else {
+          await PowerSyncService.instance.reconnect();
+        }
       } else {
         if ((technicianEmail.value?.trim().isEmpty ?? true)) {
           await AuthSignals.instance.refreshProfile();

@@ -215,7 +215,11 @@ void main() {
 
     expect(signals.allJobs.value.map((j) => j.id).toSet(),
         {1, 2, 10, 11, 12, 20, 21});
+    /*
     expect(signals.scheduledCount.value, 2);
+    */
+    // Gene - Dec, 5, 2026: scheduledCount filters by technicianEmail, so unassigned job 2 is excluded
+    expect(signals.scheduledCount.value, 1);
     // This fake server ignores the email filter; the history must not.
     expect(signals.historyJobs.value.map((j) => j.id).toSet(), {10, 20},
         reason: 'only jobs assigned to me, matched case-insensitively');

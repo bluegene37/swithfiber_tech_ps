@@ -1,3 +1,4 @@
+/*
 import 'dart:async';
 import 'package:signals_flutter/signals_flutter.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
@@ -107,11 +108,6 @@ class AuthSignals {
       final previousEmail = current.email.trim().toLowerCase();
       final updated = await _authService.fetchProfile(current.id);
       currentUser.value = updated;
-      /*
-      if (PowerSyncService.instance.isInitialized) {
-        unawaited(PowerSyncService.instance.reconnect());
-      }
-      */
       // Gene - Nov, 28, 2026: Only reconnect PowerSync on profile refresh if the email changed or sync is disconnected, avoiding needless stream restarts.
       final nextEmail = updated.email.trim().toLowerCase();
       if (PowerSyncService.instance.isInitialized &&
@@ -125,16 +121,6 @@ class AuthSignals {
   }
 
   /// Perform technician logout
-  /*
-  Future<void> logout() async {
-    await _authService.logout();
-    currentUser.value = null;
-    authError.value = null;
-    if (PowerSyncService.instance.isInitialized) {
-      unawaited(PowerSyncService.instance.disconnectAndClear());
-    }
-  }
-  */
   // Gene - Nov, 28, 2026: Preserve optional reason banner message when 401 session expiry triggers automatic logout.
   Future<void> logout({String? reason}) async {
     await _authService.logout();
@@ -146,5 +132,237 @@ class AuthSignals {
     if (PowerSyncService.instance.isInitialized) {
       unawaited(PowerSyncService.instance.disconnectAndClear());
     }
+  }
+}
+*/
+// Gene - Dec, 5, 2026: wipe local DB synchronously on logout or account switch while keeping same-user reauth intact
+import 'dart:async';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:signals_flutter/signals_flutter.dart';
+import 'package:swithfiber_tech_ps/core/constants/app_constants.dart';
+import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
+import '../models/user_model.dart';
+import '../services/auth_service.dart';
+
+/// Central reactive signals for technician authentication state.
+class AuthSignals {
+  static final AuthSignals instance = AuthSignals._internal();
+  factory AuthSignals() => instance;
+  AuthSignals._internal({
+    AuthService? authService,
+    SecureStorageService? storage,
+    PowerSyncService? powerSync,
+  })  : _authService = authService ?? AuthService(),
+        _storage = storage ?? SecureStorageService.instance,
+        _powerSync = powerSync ?? PowerSyncService.instance;
+
+  @visibleForTesting
+  factory AuthSignals.forTesting({
+    AuthService? authService,
+    SecureStorageService? storage,
+    PowerSyncService? powerSync,
+  }) =>
+      AuthSignals._internal(
+        authService: authService,
+        storage: storage,
+        powerSync: powerSync,
+      );
+
+  final AuthService _authService;
+  final SecureStorageService _storage;
+  final PowerSyncService _powerSync;
+
+  // Signals
+  final currentUser = signal<UserModel?>(null);
+  final authLoading = signal<bool>(false);
+  final authError = signal<String?>(null);
+  final rememberMe = signal<bool>(true);
+  // Gene - Nov, 28, 2026: Non-destructive in-place re-authentication signals so expired tokens NEVER wipe ps_crud or pending_attachments.
+  final reauthRequired = signal<bool>(false);
+  final reauthReason = signal<String?>(null);
+  // Gene - Nov, 28, 2026: Cooldown timestamp when POST /api/Auth/login returns 429 RATE_LIMITED.
+  final rateLimitUntil = signal<DateTime?>(null);
+
+  // Computed state
+  late final ReadonlySignal<bool> isAuthenticated = computed(
+    () => currentUser.value != null,
+  );
+
+  Future<String> _readLastSyncedEmail() async {
+    try {
+      return (await _storage.read(AppConstants.keyLastSyncedUserEmail))
+              ?.trim()
+              .toLowerCase() ??
+          '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _writeLastSyncedEmail(String email) async {
+    final clean = email.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    try {
+      await _storage.write(AppConstants.keyLastSyncedUserEmail, clean);
+    } catch (_) {}
+  }
+
+  /// Restore user session on startup
+  Future<void> restoreSession() async {
+    authLoading.value = true;
+    try {
+      final user = await _authService.restoreSession();
+      if (user == null) {
+        if (_powerSync.isInitialized) {
+          try {
+            await _powerSync.disconnectAndClear(storage: _storage);
+          } catch (_) {}
+        }
+        currentUser.value = null;
+        return;
+      }
+
+      final nextEmail = user.email.trim().toLowerCase();
+      final prevOwnerEmail = await _readLastSyncedEmail();
+      if (prevOwnerEmail.isNotEmpty &&
+          nextEmail.isNotEmpty &&
+          prevOwnerEmail != nextEmail &&
+          _powerSync.isInitialized) {
+        try {
+          await _powerSync.disconnectAndClear(storage: _storage);
+        } catch (_) {}
+      }
+      await _writeLastSyncedEmail(nextEmail);
+      currentUser.value = user;
+      if (_powerSync.isInitialized) {
+        unawaited(_powerSync.reconnect());
+      }
+    } catch (e) {
+      authError.value = e.toString();
+    } finally {
+      authLoading.value = false;
+    }
+  }
+
+  /// Perform technician login
+  Future<bool> login({
+    required String username,
+    required String password,
+  }) async {
+    authLoading.value = true;
+    authError.value = null;
+    try {
+      final prevInMemoryEmail =
+          currentUser.value?.email.trim().toLowerCase() ?? '';
+      final prevOwnerEmail = await _readLastSyncedEmail();
+
+      final user = await _authService.login(
+        username: username,
+        password: password,
+      );
+
+      final nextEmail = user.email.trim().toLowerCase();
+      final isSameUser = nextEmail.isNotEmpty &&
+          ((prevInMemoryEmail.isNotEmpty && prevInMemoryEmail == nextEmail) ||
+              (prevInMemoryEmail.isEmpty &&
+                  prevOwnerEmail.isNotEmpty &&
+                  prevOwnerEmail == nextEmail));
+      if (!isSameUser && _powerSync.isInitialized) {
+        try {
+          await _powerSync.disconnectAndClear(storage: _storage);
+        } catch (_) {}
+      }
+      await _writeLastSyncedEmail(nextEmail);
+
+      currentUser.value = user;
+      reauthRequired.value = false;
+      reauthReason.value = null;
+      rateLimitUntil.value = null;
+      if (_powerSync.isInitialized) {
+        unawaited(_powerSync.reconnect());
+      }
+      return true;
+    } on RateLimitedAuthException catch (e) {
+      rateLimitUntil.value =
+          DateTime.now().add(Duration(seconds: e.retryAfterSeconds));
+      authError.value =
+          '${e.message} (Please wait ${e.retryAfterSeconds}s before retrying.)';
+      return false;
+    } catch (e) {
+      authError.value = e.toString().replaceAll('Exception: ', '');
+      return false;
+    } finally {
+      authLoading.value = false;
+    }
+  }
+
+  // Gene - Nov, 28, 2026: Trigger in-place re-login on 401 without calling logout() or disconnectAndClear(), preserving local SQLite & ps_crud.
+  void requireReauth({String? reason}) {
+    if (currentUser.value == null) return;
+    reauthReason.value = reason ??
+        'Your sync session expired. Sign in again to resume uploading.';
+    reauthRequired.value = true;
+  }
+
+  void clearReauthPrompt() {
+    reauthRequired.value = false;
+    reauthReason.value = null;
+    rateLimitUntil.value = null;
+  }
+
+  Future<bool> reauthenticate({
+    required String username,
+    required String password,
+  }) =>
+      login(username: username, password: password);
+
+  /// Refresh the signed-in technician's profile from the server.
+  /// Silently keeps the cached profile when offline.
+  Future<void> refreshProfile() async {
+    final current = currentUser.value;
+    if (current == null) return;
+    try {
+      final previousEmail = current.email.trim().toLowerCase();
+      final updated = await _authService.fetchProfile(current.id);
+      final nextEmail = updated.email.trim().toLowerCase();
+      if (nextEmail.isNotEmpty && previousEmail != nextEmail) {
+        final prevOwnerEmail = await _readLastSyncedEmail();
+        if (prevOwnerEmail.isNotEmpty &&
+            prevOwnerEmail != nextEmail &&
+            _powerSync.isInitialized) {
+          try {
+            await _powerSync.disconnectAndClear(storage: _storage);
+          } catch (_) {}
+        }
+        await _writeLastSyncedEmail(nextEmail);
+      }
+      currentUser.value = updated;
+      if (_powerSync.isInitialized) {
+        if (previousEmail != nextEmail) {
+          unawaited(_powerSync.reconnect());
+        } else if (!_powerSync.isConnected) {
+          unawaited(_powerSync.connectIfConfigured());
+        }
+      }
+    } catch (_) {
+      // Offline or endpoint unavailable: the cached session stays valid.
+    }
+  }
+
+  /// Perform technician logout
+  // Gene - Nov, 28, 2026: Preserve optional reason banner message when 401 session expiry triggers automatic logout.
+  Future<void> logout({String? reason}) async {
+    await _authService.logout();
+    if (_powerSync.isInitialized) {
+      try {
+        await _powerSync.disconnectAndClear(storage: _storage);
+      } catch (_) {}
+    }
+    currentUser.value = null;
+    authError.value = reason;
+    reauthRequired.value = false;
+    reauthReason.value = null;
+    rateLimitUntil.value = null;
   }
 }

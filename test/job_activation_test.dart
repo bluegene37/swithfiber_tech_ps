@@ -47,6 +47,27 @@ void main() {
 
   test('activating moves a job out of the queue and into the history',
       () async {
+    // Gene - Dec, 5, 2026: assign test jobs 1 and 2 to tech@switchfiber.ph since open queues now filter by technicianEmail
+    await db.jobOrdersDao.insertAllJobs([
+      JobOrderDto(
+        id: 1,
+        ticketNumber: 'SF-1',
+        customerName: 'Juan',
+        address: 'Lot 1',
+        status: 'Scheduled',
+        assignedEmail: 'tech@switchfiber.ph',
+      ),
+      JobOrderDto(
+        id: 2,
+        ticketNumber: 'SF-2',
+        customerName: 'Maria',
+        address: 'Lot 2',
+        status: 'Confirmed',
+        assignedEmail: 'tech@switchfiber.ph',
+        dateInstalled: DateTime(2026, 8, 1),
+      ),
+    ]);
+    await settle();
     signals.setTechnicianEmail('tech@switchfiber.ph');
     expect(signals.scheduledCount.value, 2);
     expect(signals.historyJobs.value, isEmpty);

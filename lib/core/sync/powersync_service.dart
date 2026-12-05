@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'dart:io';
 
+// Gene - Dec, 5, 2026: expose visibleForTesting for PowerSyncService reset helper
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:powersync/powersync.dart';
@@ -83,9 +85,13 @@ class PowerSyncService {
   /// Whether the cloud sync connection is currently open.
   bool get isConnected => _db?.connected ?? false;
 
+  // Gene - Dec, 5, 2026: optional test status override so SettingsScreen diagnostic UI can be pumped without starting live sync
+  @visibleForTesting
+  SyncStatus? statusOverrideForTesting;
+
   Stream<SyncStatus>? get statusStream => _db?.statusStream;
 
-  SyncStatus? get currentStatus => _db?.currentStatus;
+  SyncStatus? get currentStatus => statusOverrideForTesting ?? _db?.currentStatus;
 
   /// Opens the local database. Idempotent.
   /*
@@ -224,6 +230,7 @@ class PowerSyncService {
   }
 
   /// Returns the count of pending local mutations queued in `ps_crud`.
+  /*
   Future<int> countPendingCrud() async {
     final database = _db;
     if (database == null || !_replicatedMode) return 0;
@@ -258,6 +265,49 @@ class PowerSyncService {
     } catch (_) {
       return crud;
     }
+  }
+  */
+  // Gene - Dec, 5, 2026: run count queries on the root event loop so sqlite_async locks never stall widget tests
+  int _readIntCount(Map<String, Object?>? row) {
+    final val = row?['c'];
+    if (val is int) return val;
+    if (val is num) return val.toInt();
+    return int.tryParse(val?.toString() ?? '0') ?? 0;
+  }
+
+  Future<Map<String, Object?>?> _safeRootGetOptional(
+    PowerSyncDatabase database,
+    String sql,
+  ) {
+    return Zone.root.run(() async {
+      try {
+        if (database.closed) return null;
+        return await database.getOptional(sql);
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  Future<int> countPendingCrud() async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return 0;
+    final row = await _safeRootGetOptional(
+      database,
+      'SELECT count(*) AS c FROM ps_crud',
+    );
+    return _readIntCount(row);
+  }
+
+  Future<int> countPendingUploads() async {
+    final crud = await countPendingCrud();
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return crud;
+    final row = await _safeRootGetOptional(
+      database,
+      "SELECT count(*) AS c FROM pending_attachments WHERE status = 'PENDING'",
+    );
+    return crud + _readIntCount(row);
   }
 
   Future<SyncStreamSubscription?> subscribeHistoryStream(
@@ -331,6 +381,7 @@ class PowerSyncService {
     }
   }
   */
+  /*
   // Gene - Nov, 28, 2026: Serialize PowerSync connect/reconnect transitions and connect whenever dynamic Gateway endpoint or explicit endpoint is available.
   Future<void> connectIfConfigured({SecureStorageService? storage}) {
     return _serializeConnectionOp(() async {
@@ -341,6 +392,26 @@ class PowerSyncService {
           connector == null ||
           !connector.canConnect ||
           database.connected) {
+        return;
+      }
+      try {
+        await database.connect(connector: connector);
+      } catch (_) {
+        // Offline or initial network failure: PowerSync client retries automatically.
+      }
+    });
+  }
+  */
+  // Gene - Dec, 5, 2026: skip connectIfConfigured when already connected or connecting so startup doesn't churn the stream
+  Future<void> connectIfConfigured({SecureStorageService? storage}) {
+    return _serializeConnectionOp(() async {
+      final database = _db;
+      final connector = _connector;
+      if (database == null ||
+          connector == null ||
+          !connector.canConnect ||
+          database.connected ||
+          database.currentStatus.connecting) {
         return;
       }
       try {
@@ -389,6 +460,7 @@ class PowerSyncService {
     }
   }
   */
+  /*
   // Gene - Nov, 28, 2026: Serialize disconnectAndClear and preserve local-only timing history in replicated mode while clearing synced rows.
   Future<void> disconnectAndClear() {
     return _serializeConnectionOp(() async {
@@ -396,6 +468,64 @@ class PowerSyncService {
         await _db!.disconnectAndClear(clearLocal: !_replicatedMode);
       }
     });
+  }
+  */
+  // Gene - Dec, 5, 2026: wipe per-user operational tables and synced-owner key on sign-out or account switch
+  Future<void> disconnectAndClear({SecureStorageService? storage}) {
+    return _serializeConnectionOp(() async {
+      final database = _db;
+      if (database != null) {
+        await database.disconnectAndClear(clearLocal: !_replicatedMode);
+        if (_replicatedMode) {
+          for (final localTable in const [
+            'pending_attachments',
+            'sync_conflicts',
+            'local_id_map',
+            'sync_error_logs',
+          ]) {
+            try {
+              await database.execute('DELETE FROM $localTable');
+            } catch (_) {}
+          }
+        }
+      }
+      try {
+        final secureStorage = storage ?? SecureStorageService.instance;
+        await secureStorage.delete(AppConstants.keyLastSyncedUserEmail);
+      } catch (_) {}
+    });
+  }
+
+  // Gene - Dec, 5, 2026: test helpers to attach an in-memory/temp DB and reset singleton state between tests
+  @visibleForTesting
+  void attachForTesting(
+    PowerSyncDatabase database, {
+    SwitchFiberBackendConnector? connector,
+    bool replicatedMode = false,
+  }) {
+    _db = database;
+    _connector = connector;
+    _replicatedMode = replicatedMode;
+    _pendingConnectionOp = null;
+  }
+
+  @visibleForTesting
+  Future<void> resetForTesting({bool closeDb = true}) async {
+    final pending = _pendingConnectionOp;
+    if (pending != null) {
+      try {
+        await pending;
+      } catch (_) {}
+    }
+    final database = _db;
+    _db = null;
+    _connector = null;
+    _replicatedMode = false;
+    _pendingConnectionOp = null;
+    statusOverrideForTesting = null;
+    if (closeDb && database != null && !database.closed) {
+      await database.close();
+    }
   }
 
   /// Disconnects sync connection without clearing cached records.

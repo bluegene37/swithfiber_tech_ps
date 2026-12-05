@@ -55,6 +55,8 @@ class AppConstants {
   static const String keyPowerSyncTokenExpiresAt = 'powersync_token_expires_at';
   static const String keyPowerSyncUserId = 'powersync_user_id';
   static const String keyPowerSyncEndpoint = 'powersync_endpoint';
+  // Gene - Dec, 5, 2026: track the last account that synced local SQLite so account switches wipe old rows
+  static const String keyLastSyncedUserEmail = 'last_synced_user_email';
   // Gene - Nov, 20, 2026: Added local storage keys for tracking read Job Orders and Service Orders across restarts.
   static const String keyReadJobIds = 'read_job_order_ids';
   static const String keyReadServiceOrderIds = 'read_service_order_ids';

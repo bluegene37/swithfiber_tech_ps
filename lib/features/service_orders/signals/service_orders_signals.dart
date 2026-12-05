@@ -670,8 +670,14 @@ class ServiceOrdersSignals {
         .length,
   );
 
+  /*
   late final ReadonlySignal<int> unsyncedCount = computed(
     () => allOrders.value.where((o) => !o.isSynced).length,
+  );
+  */
+  // Gene - Dec, 5, 2026: scope repair unsyncedCount to technicianEmail matching other Signals counts
+  late final ReadonlySignal<int> unsyncedCount = computed(
+    () => allOrders.value.where((o) => !o.isSynced && _matchesScope(o)).length,
   );
 
   // Gene - Nov, 20, 2026: Helpers to inspect, mutate, and persist read/unread status for service orders.
@@ -1054,7 +1060,14 @@ class ServiceOrdersSignals {
   });
 
   /// Fetch latest service orders from the server scoped to the logged-in technician
+  /*
   Future<void> fetchRemote({String? technicianEmail}) async {
+  */
+  // Gene - Dec, 5, 2026: add initial flag so startup fetch joins existing connect instead of restarting sync
+  Future<void> fetchRemote({
+    String? technicianEmail,
+    bool initial = false,
+  }) async {
     /*
     final effectiveEmail =
         (technicianEmail ?? this.technicianEmail.value)?.trim();
@@ -1072,10 +1085,24 @@ class ServiceOrdersSignals {
       setTechnicianEmail(effectiveEmail);
     }
     // Gene - Nov, 27, 2026: Downstream rows arrive via PowerSync streaming when replicated mode is active.
+    /*
     if (_isReplicatedMode()) {
       _imagesCache.clear();
       if (PowerSyncService.instance.isInitialized) {
         await PowerSyncService.instance.reconnect();
+      }
+      return;
+    }
+    */
+    // Gene - Dec, 5, 2026: let initial startup connect without forcing a stream restart
+    if (_isReplicatedMode()) {
+      _imagesCache.clear();
+      if (PowerSyncService.instance.isInitialized) {
+        if (initial) {
+          await PowerSyncService.instance.connectIfConfigured();
+        } else {
+          await PowerSyncService.instance.reconnect();
+        }
       }
       return;
     }
