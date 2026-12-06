@@ -21,6 +21,8 @@ import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 import 'package:swithfiber_tech_ps/features/jobs/repositories/job_repository.dart';
 import 'package:swithfiber_tech_ps/features/jobs/services/job_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/jobs/signals/jobs_signals.dart';
+// Gene - Dec, 6, 2026: import JobHistoryView to verify toggling Show done jobs never drops session stream subscriptions
+import 'package:swithfiber_tech_ps/features/jobs/widgets/job_history_view.dart';
 import 'package:swithfiber_tech_ps/features/lcp_nap/repositories/lcp_nap_repository.dart';
 import 'package:swithfiber_tech_ps/features/lcp_nap/signals/lcp_nap_signals.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/models/service_order_model.dart';
@@ -663,5 +665,164 @@ void main() {
         await PowerSyncService.instance.resetForTesting();
       });
     });
+
+    // Gene - Dec, 6, 2026: verify connect and reconnect subscribe assigned JO/SO streams up front and keep Rescheduled items synced without toggling Show done jobs
+    testWidgets(
+        'subscribes assigned JO and SO streams on connect/reconnect and keeps Scheduled + Rescheduled items live after closing history',
+        (tester) async {
+      late PowerSyncDatabase repDb;
+      late AppDatabase appDb;
+      late JobsSignals jobsSignals;
+      final alertedJobs = <JobOrderDto>[];
+
+      await tester.runAsync(() async {
+        repDb = await openReplicatedDb();
+        appDb = AppDatabase(repDb);
+
+        // Connector with gatewayUrl configured so canConnect is true, while
+        // returning null credentials so no external socket is opened in test.
+        final connector = _NullCredentialsConnector();
+        PowerSyncService.instance.attachForTesting(
+          repDb,
+          connector: connector,
+          replicatedMode: true,
+        );
+
+        await PowerSyncService.instance.connectIfConfigured();
+
+        final streamNames = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(
+          streamNames,
+          containsAll(<String>[
+            'assigned_job_orders_history',
+            'assigned_service_orders_history',
+          ]),
+        );
+
+        // Until those newly subscribed streams complete their first sync,
+        // hasSynced stays false even if an older checkpoint existed.
+        final partialStatus = repDb.currentStatus.copyWith(
+          connected: true,
+          downloading: false,
+          lastSyncedAt: DateTime.now().toUtc(),
+        );
+        expect(PowerSyncService.instance.isStatusSynced(partialStatus), isFalse);
+
+        jobsSignals = JobsSignals(
+          JobRepository(
+            appDb.jobOrdersDao,
+            api: _ThrowingJobsApi(),
+            isReplicatedMode: () => true,
+          ),
+          onNewJobAlert: alertedJobs.add,
+        );
+        jobsSignals.setTechnicianEmail(techAEmail);
+
+        // Both a Scheduled JO and a Rescheduled JO arrive during first sync
+        // without needing to toggle Show done jobs, and neither triggers a
+        // phantom new-job alert during initial hydration.
+        await repDb.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, status_remarks, assigned_email) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)',
+          [
+            '9101',
+            'JO-9101',
+            'Scheduled Sub',
+            '10 Rizal St',
+            'Scheduled',
+            null,
+            techAEmail,
+            '9102',
+            'JO-9102',
+            'Rescheduled Sub',
+            '20 Mabini St',
+            'Rescheduled',
+            'House closed',
+            techAEmail,
+          ],
+        );
+
+        final waitDeadline = DateTime.now().add(const Duration(seconds: 2));
+        while (jobsSignals.filteredJobs.value.length < 2 &&
+            DateTime.now().isBefore(waitDeadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(
+          jobsSignals.filteredJobs.value.map((j) => j.id).toSet(),
+          equals(<int>{9101, 9102}),
+        );
+        expect(jobsSignals.scheduledCount.value, 1);
+        expect(jobsSignals.rescheduledCount.value, 1);
+        expect(alertedJobs, isEmpty);
+      });
+
+      // Mount and dispose JobHistoryView (simulating toggling Show done jobs ON
+      // then OFF) and verify the stream subscription remains active with no
+      // 15-minute eviction expiry.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: JobHistoryView(jobsSignals: jobsSignals),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        final jobHistoryStream = repDb.currentStatus.syncStreams?.firstWhere(
+          (s) => s.subscription.name == 'assigned_job_orders_history',
+        );
+        expect(jobHistoryStream, isNotNull);
+        expect(jobHistoryStream!.subscription.hasExplicitSubscription, isTrue);
+
+        // Disconnect & clear on logout unsubscribes cleanly, and reconnect
+        // re-subscribes both streams automatically.
+        await PowerSyncService.instance.disconnectAndClear();
+        await PowerSyncService.instance.reconnect();
+
+        final reconnectedNames = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(
+          reconnectedNames,
+          containsAll(<String>[
+            'assigned_job_orders_history',
+            'assigned_service_orders_history',
+          ]),
+        );
+
+        await jobsSignals.dispose();
+        await PowerSyncService.instance.resetForTesting();
+      });
+    });
   });
+}
+
+class _NullCredentialsConnector extends SwitchFiberBackendConnector {
+  _NullCredentialsConnector()
+      : super(
+          endpoint: 'https://powersync.example.com',
+          gatewayUrl: 'https://gateway.example.com',
+        );
+
+  @override
+  Future<PowerSyncCredentials?> fetchCredentials() async => null;
+
+  @override
+  Future<void> uploadData(PowerSyncDatabase database) async {
+    while (true) {
+      final tx = await database.getNextCrudTransaction();
+      if (tx == null) break;
+      await tx.complete();
+    }
+  }
 }

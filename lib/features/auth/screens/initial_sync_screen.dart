@@ -78,7 +78,11 @@ class _InitialSyncScreenState extends State<InitialSyncScreen> {
     widget.jobsSignals.loadPhase.value = DataLoadPhase.downloading;
     widget.lcpNapSignals.loadPhase.value = DataLoadPhase.downloading;
 
+    /*
     if (_status?.hasSynced == true) {
+    */
+    // Gene - Dec, 6, 2026: wait until all subscribed assigned JO/SO streams finish their first sync
+    if (_powerSync.isStatusSynced(_status)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _finishSync();
       });
@@ -116,7 +120,11 @@ class _InitialSyncScreenState extends State<InitialSyncScreen> {
   void _onStatus(SyncStatus status) {
     if (!mounted || _completed) return;
     setState(() => _status = status);
+    /*
     if (status.hasSynced == true) {
+    */
+    // Gene - Dec, 6, 2026: keep InitialSyncScreen open until both active and rescheduled/history streams finish syncing
+    if (_powerSync.isStatusSynced(status)) {
       _softTimeoutTimer?.cancel();
       unawaited(_finishSync());
     }
@@ -223,7 +231,11 @@ class _InitialSyncScreenState extends State<InitialSyncScreen> {
   }
 
   String _statusSubtitle(SyncStatus? status) {
+    /*
     if (status?.hasSynced == true) {
+    */
+    // Gene - Dec, 6, 2026: show finalizing copy only after all subscribed assigned streams have synced
+    if (_powerSync.isStatusSynced(status)) {
       return 'Finalizing offline catalogs...';
     }
     final progress = status?.downloadProgress;

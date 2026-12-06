@@ -648,7 +648,11 @@ class _TechnicianShellState extends State<TechnicianShell>
     final powerSync = PowerSyncService.instance;
     if (!powerSync.isInitialized || !powerSync.isReplicatedMode) return false;
     final status = _psStatus ?? powerSync.currentStatus;
+    /*
     return status?.hasSynced != true;
+    */
+    // Gene - Dec, 6, 2026: keep background sync strip visible until all assigned JO/SO streams finish their first sync
+    return !powerSync.isStatusSynced(status);
   }
 
   /*

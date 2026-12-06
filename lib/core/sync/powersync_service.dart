@@ -32,6 +32,13 @@ class PowerSyncService {
   Future<void>? _pendingConnectionOp;
   // Gene - Dec, 6, 2026: track active connect requests so connectIfConfigured doesn't tear down a fresh sync isolate before statusStream flips connecting=true
   bool _connectionRequested = false;
+  // Gene - Dec, 6, 2026: keep non-auto-subscribed assigned JO/SO streams open for the whole session so Rescheduled and done items sync without toggling Show done jobs
+  static const List<String> assignedOrderStreams = <String>[
+    'assigned_job_orders_history',
+    'assigned_service_orders_history',
+  ];
+  final Map<String, SyncStreamSubscription> _sessionStreamSubscriptions =
+      <String, SyncStreamSubscription>{};
   static const String installMarkerFilename = '.switchfiber_install_marker';
 
   /// Clears orphaned iOS Keychain / Android backup credentials on a genuinely fresh install,
@@ -105,6 +112,7 @@ class PowerSyncService {
 
   SyncStatus? get currentStatus => statusOverrideForTesting ?? _db?.currentStatus;
 
+  /*
   bool get hasSynced => currentStatus?.hasSynced == true;
 
   Future<void> waitForFirstSync({StreamPriority? priority}) async {
@@ -128,6 +136,57 @@ class PowerSyncService {
     }
 
     await database.waitForFirstSync(priority: priority);
+  }
+  */
+  // Gene - Dec, 6, 2026: require subscribed assigned JO/SO streams to finish their first sync before marking account sync ready
+  bool isStatusSynced(SyncStatus? status) {
+    if (status == null || status.hasSynced != true) return false;
+    if (statusOverrideForTesting != null ||
+        statusStreamOverrideForTesting != null) {
+      return true;
+    }
+    if (_replicatedMode && (_connector?.canConnect ?? false)) {
+      if (_sessionStreamSubscriptions.length < assignedOrderStreams.length) {
+        return false;
+      }
+      for (final sub in _sessionStreamSubscriptions.values) {
+        final streamStatus = status.forStream(sub);
+        if (streamStatus != null && !streamStatus.subscription.hasSynced) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  bool get hasSynced => isStatusSynced(currentStatus);
+
+  Future<void> waitForFirstSync({StreamPriority? priority}) async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return;
+
+    bool matches(SyncStatus status) {
+      if (priority == null) {
+        return isStatusSynced(status);
+      }
+      return status.statusForPriority(priority).hasSynced == true;
+    }
+
+    final current = currentStatus;
+    if (current != null && matches(current)) return;
+
+    final overrideStream = statusStreamOverrideForTesting;
+    if (overrideStream != null) {
+      await overrideStream.firstWhere(matches);
+      return;
+    }
+
+    await database.waitForFirstSync(priority: priority);
+    if (priority == null) {
+      for (final sub in _sessionStreamSubscriptions.values.toList()) {
+        await sub.waitForFirstSync();
+      }
+    }
   }
 
   /// Opens the local database. Idempotent.
@@ -236,6 +295,10 @@ class PowerSyncService {
       );
     }
     _db = database;
+    // Gene - Dec, 6, 2026: subscribe assigned JO/SO streams up front when opening a configured replicated DB
+    if (useReplicated && (_connector?.canConnect ?? false)) {
+      await _ensureAssignedStreamsSubscribed(database);
+    }
   }
 
   /// Registers error logging, v12 DAOs, cache-invalidation, and unauthorized callbacks on the active connector.
@@ -347,6 +410,7 @@ class PowerSyncService {
     return crud + _readIntCount(row);
   }
 
+  /*
   Future<SyncStreamSubscription?> subscribeHistoryStream(
     String streamName, {
     Duration ttl = const Duration(minutes: 15),
@@ -355,6 +419,55 @@ class PowerSyncService {
     if (database == null || !_replicatedMode) return null;
     try {
       return await database.syncStream(streamName).subscribe(ttl: ttl);
+    } catch (_) {
+      return null;
+    }
+  }
+  */
+  // Gene - Dec, 6, 2026: subscribe assigned JO/SO streams for the session and keep their default cache TTL when opening or closing history views
+  Future<void> _ensureAssignedStreamsSubscribed(
+    PowerSyncDatabase database,
+  ) async {
+    if (!_replicatedMode || database.closed) return;
+    for (final streamName in assignedOrderStreams) {
+      if (_sessionStreamSubscriptions.containsKey(streamName)) continue;
+      try {
+        final sub = await Zone.root.run(
+          () => database.syncStream(streamName).subscribe(),
+        );
+        _sessionStreamSubscriptions[streamName] = sub;
+      } catch (_) {}
+    }
+  }
+
+  void _unsubscribeSessionStreams() {
+    if (_sessionStreamSubscriptions.isEmpty) return;
+    final active = _sessionStreamSubscriptions.values.toList(growable: false);
+    _sessionStreamSubscriptions.clear();
+    for (final sub in active) {
+      try {
+        sub.unsubscribe();
+      } catch (_) {}
+    }
+  }
+
+  Future<SyncStreamSubscription?> subscribeHistoryStream(
+    String streamName, {
+    Duration ttl = const Duration(minutes: 15),
+  }) async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return null;
+    try {
+      final keepForSession = assignedOrderStreams.contains(streamName);
+      if (keepForSession &&
+          !_sessionStreamSubscriptions.containsKey(streamName)) {
+        await _ensureAssignedStreamsSubscribed(database);
+      }
+      return await Zone.root.run(
+        () => database
+            .syncStream(streamName)
+            .subscribe(ttl: keepForSession ? null : ttl),
+      );
     } catch (_) {
       return null;
     }
@@ -460,6 +573,7 @@ class PowerSyncService {
     });
   }
   */
+  /*
   // Gene - Dec, 6, 2026: bind connect to Zone.root and skip duplicate connects while a live attempt is already requested
   Future<void> connectIfConfigured({SecureStorageService? storage}) {
     return _serializeConnectionOp(() async {
@@ -469,6 +583,30 @@ class PowerSyncService {
           connector == null ||
           !connector.canConnect ||
           database.connected ||
+          database.currentStatus.connecting ||
+          (_connectionRequested &&
+              database.currentStatus.downloadError == null)) {
+        return;
+      }
+      try {
+        await Zone.root.run(() => database.connect(connector: connector));
+        _connectionRequested = true;
+      } catch (_) {
+        // Offline or initial network failure: PowerSync client retries automatically.
+      }
+    });
+  }
+  */
+  // Gene - Dec, 6, 2026: register assigned JO/SO stream subscriptions before connecting so Scheduled and Rescheduled items sync in one pass
+  Future<void> connectIfConfigured({SecureStorageService? storage}) {
+    return _serializeConnectionOp(() async {
+      final database = _db;
+      final connector = _connector;
+      if (database == null || connector == null || !connector.canConnect) {
+        return;
+      }
+      await _ensureAssignedStreamsSubscribed(database);
+      if (database.connected ||
           database.currentStatus.connecting ||
           (_connectionRequested &&
               database.currentStatus.downloadError == null)) {
@@ -547,6 +685,7 @@ class PowerSyncService {
     });
   }
   */
+  /*
   // Gene - Dec, 6, 2026: drop cached connector credentials on reconnect so account switches never reuse the previous user's token
   Future<void> reconnect() {
     return _serializeConnectionOp(() async {
@@ -563,6 +702,31 @@ class PowerSyncService {
           _connectionRequested = false;
         }
         connector.invalidateCredentials();
+        await Zone.root.run(() => database.connect(connector: connector));
+        _connectionRequested = true;
+      } catch (_) {
+        // Offline or initial network failure: PowerSync retries automatically.
+      }
+    });
+  }
+  */
+  // Gene - Dec, 6, 2026: re-verify assigned JO/SO stream subscriptions on reconnect so manual refresh pulls both Scheduled and Rescheduled items
+  Future<void> reconnect() {
+    return _serializeConnectionOp(() async {
+      final database = _db;
+      final connector = _connector;
+      if (database == null || connector == null || !connector.canConnect) {
+        return;
+      }
+      try {
+        if (database.connected ||
+            database.currentStatus.connecting ||
+            _connectionRequested) {
+          await Zone.root.run(() => database.disconnect());
+          _connectionRequested = false;
+        }
+        connector.invalidateCredentials();
+        await _ensureAssignedStreamsSubscribed(database);
         await Zone.root.run(() => database.connect(connector: connector));
         _connectionRequested = true;
       } catch (_) {
@@ -627,6 +791,7 @@ class PowerSyncService {
     });
   }
   */
+  /*
   // Gene - Dec, 6, 2026: run SQLite wipe on the root zone and clear cached connector credentials on sign-out or switch
   Future<void> disconnectAndClear({SecureStorageService? storage}) {
     return _serializeConnectionOp(() async {
@@ -656,6 +821,37 @@ class PowerSyncService {
       } catch (_) {}
     });
   }
+  */
+  // Gene - Dec, 6, 2026: release session stream handles before wiping local SQLite on sign-out or account switch
+  Future<void> disconnectAndClear({SecureStorageService? storage}) {
+    return _serializeConnectionOp(() async {
+      final database = _db;
+      _connectionRequested = false;
+      _connector?.invalidateCredentials();
+      if (database != null && !database.closed) {
+        await Zone.root.run(() async {
+          await database.disconnectAndClear(clearLocal: !_replicatedMode);
+          if (_replicatedMode) {
+            for (final localTable in const [
+              'pending_attachments',
+              'sync_conflicts',
+              'local_id_map',
+              'sync_error_logs',
+            ]) {
+              try {
+                await database.execute('DELETE FROM $localTable');
+              } catch (_) {}
+            }
+          }
+        });
+      }
+      _unsubscribeSessionStreams();
+      try {
+        final secureStorage = storage ?? SecureStorageService.instance;
+        await secureStorage.delete(AppConstants.keyLastSyncedUserEmail);
+      } catch (_) {}
+    });
+  }
 
   // Gene - Dec, 5, 2026: test helpers to attach an in-memory/temp DB and reset singleton state between tests
   @visibleForTesting
@@ -664,6 +860,8 @@ class PowerSyncService {
     SwitchFiberBackendConnector? connector,
     bool replicatedMode = false,
   }) {
+    // Gene - Dec, 6, 2026: clear leftover stream handles when reattaching a test DB
+    _unsubscribeSessionStreams();
     _db = database;
     _connector = connector;
     _replicatedMode = replicatedMode;
@@ -688,6 +886,13 @@ class PowerSyncService {
     statusOverrideForTesting = null;
     // Gene - Dec, 6, 2026: clear test status stream override between tests
     statusStreamOverrideForTesting = null;
+    if (database != null && !database.closed) {
+      try {
+        await Zone.root.run(() => database.disconnect());
+      } catch (_) {}
+    }
+    // Gene - Dec, 6, 2026: release session stream handles after disconnect so closing sync isolates receive no trailing events
+    _unsubscribeSessionStreams();
     if (closeDb && database != null && !database.closed) {
       await database.close();
     }
