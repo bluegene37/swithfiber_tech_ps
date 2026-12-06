@@ -23,6 +23,8 @@ class AuthSignals {
   final reauthReason = signal<String?>(null);
   // Gene - Nov, 28, 2026: Cooldown timestamp when POST /api/Auth/login returns 429 RATE_LIMITED.
   final rateLimitUntil = signal<DateTime?>(null);
+  // Gene - Dec, 6, 2026: epoch counter so stale in-flight profile fetches ignore results after logout or account switch
+  int _authEpoch = 0;
 
   // Computed state
   late final ReadonlySignal<bool> isAuthenticated = computed(
@@ -31,6 +33,7 @@ class AuthSignals {
 
   /// Restore user session on startup
   Future<void> restoreSession() async {
+    _authEpoch++;
     authLoading.value = true;
     try {
       final user = await _authService.restoreSession();
@@ -50,6 +53,7 @@ class AuthSignals {
     required String username,
     required String password,
   }) async {
+    _authEpoch++;
     authLoading.value = true;
     authError.value = null;
     try {
@@ -183,6 +187,8 @@ class AuthSignals {
   final reauthReason = signal<String?>(null);
   // Gene - Nov, 28, 2026: Cooldown timestamp when POST /api/Auth/login returns 429 RATE_LIMITED.
   final rateLimitUntil = signal<DateTime?>(null);
+  // Gene - Dec, 6, 2026: epoch counter so stale in-flight profile fetches ignore results after logout or account switch
+  int _authEpoch = 0;
 
   // Computed state
   late final ReadonlySignal<bool> isAuthenticated = computed(
@@ -210,6 +216,7 @@ class AuthSignals {
 
   /// Restore user session on startup
   Future<void> restoreSession() async {
+    _authEpoch++;
     authLoading.value = true;
     try {
       final user = await _authService.restoreSession();
@@ -250,6 +257,7 @@ class AuthSignals {
     required String username,
     required String password,
   }) async {
+    _authEpoch++;
     authLoading.value = true;
     authError.value = null;
     try {
@@ -319,6 +327,7 @@ class AuthSignals {
 
   /// Refresh the signed-in technician's profile from the server.
   /// Silently keeps the cached profile when offline.
+  /*
   Future<void> refreshProfile() async {
     final current = currentUser.value;
     if (current == null) return;
@@ -349,10 +358,71 @@ class AuthSignals {
       // Offline or endpoint unavailable: the cached session stays valid.
     }
   }
+  */
+  // Gene - Dec, 6, 2026: drop stale profile responses if the user logged out or switched accounts mid-request
+  Future<void> refreshProfile() async {
+    final current = currentUser.value;
+    if (current == null) return;
+    final epoch = _authEpoch;
+    final targetId = current.id;
+    try {
+      final previousEmail = current.email.trim().toLowerCase();
+      var updated = await _authService.fetchProfile(
+        current.id,
+        persistSession: false,
+      );
+      if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
+
+      if (updated.email.trim().isEmpty && previousEmail.isNotEmpty) {
+        updated = UserModel(
+          id: updated.id,
+          username: updated.username,
+          fname: updated.fname,
+          lname: updated.lname,
+          email: current.email.trim(),
+          accessLevelId: updated.accessLevelId,
+          active: updated.active,
+          menus: updated.menus,
+          contactNumber: updated.contactNumber,
+          address: updated.address,
+        );
+      }
+
+      await _storage.saveUserSession(updated.toRawJson());
+      if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
+
+      final nextEmail = updated.email.trim().toLowerCase();
+      if (nextEmail.isNotEmpty && previousEmail != nextEmail) {
+        final prevOwnerEmail = await _readLastSyncedEmail();
+        if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
+        if (prevOwnerEmail.isNotEmpty &&
+            prevOwnerEmail != nextEmail &&
+            _powerSync.isInitialized) {
+          try {
+            await _powerSync.disconnectAndClear(storage: _storage);
+          } catch (_) {}
+        }
+        if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
+        await _writeLastSyncedEmail(nextEmail);
+      }
+      if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
+      currentUser.value = updated;
+      if (_powerSync.isInitialized) {
+        if (previousEmail != nextEmail) {
+          unawaited(_powerSync.reconnect());
+        } else if (!_powerSync.isConnected) {
+          unawaited(_powerSync.connectIfConfigured());
+        }
+      }
+    } catch (_) {
+      // Offline or endpoint unavailable: the cached session stays valid.
+    }
+  }
 
   /// Perform technician logout
   // Gene - Nov, 28, 2026: Preserve optional reason banner message when 401 session expiry triggers automatic logout.
   Future<void> logout({String? reason}) async {
+    _authEpoch++;
     await _authService.logout();
     if (_powerSync.isInitialized) {
       try {

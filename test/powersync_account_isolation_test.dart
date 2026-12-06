@@ -275,9 +275,17 @@ void main() {
           ['301'],
         );
 
+        /*
         await _waitUntil(() =>
             jobsSignals.allJobs.value.length == 6 &&
             soSignals.allOrders.value.length == 2);
+        */
+        // Gene - Dec, 6, 2026: wait for the unsynced status updates too so slow CI runners don't read pre-update snapshots
+        await _waitUntil(() =>
+            jobsSignals.allJobs.value.length == 6 &&
+            jobsSignals.allJobs.value.where((j) => !j.isSynced).length == 2 &&
+            soSignals.allOrders.value.length == 2 &&
+            soSignals.allOrders.value.where((o) => !o.isSynced).length == 1);
 
         // Scope to guest account: no Tech A Rescheduled/started/unsynced jobs or unassigned rows appear.
         jobsSignals.setTechnicianEmail(guestEmail);
@@ -947,6 +955,177 @@ void main() {
           await PowerSyncService.instance.resetForTesting(closeDb: false);
           await appDb.close();
         });
+      }
+    });
+
+    test(
+        '7. getCredentialsCached invalidates stale RAM credentials when switching accounts',
+        () async {
+      final futureExp = DateTime.now()
+          .toUtc()
+          .add(const Duration(hours: 1))
+          .toIso8601String();
+      final storage = SecureStorageService.instance;
+      final connector = SwitchFiberBackendConnector(
+        storage: storage,
+        endpoint: syncUrl,
+        gatewayClient: PowerSyncGatewayClient(
+          baseUrl: gatewayUrl,
+          dio: Dio()
+            ..httpClientAdapter = _StubAdapter(
+              (_) async => _jsonBody({'error': 'unexpected network call'},
+                  statusCode: 500),
+            ),
+        ),
+      );
+
+      AuthSignals.instance.currentUser.value = UserModel(
+        id: 10,
+        username: 'tech_a',
+        fname: 'Tech',
+        lname: 'A',
+        email: techAEmail,
+        accessLevelId: 11,
+        active: true,
+      );
+      await storage.write(AppConstants.keyPowerSyncToken, 'token-a');
+      await storage.write(AppConstants.keyPowerSyncTokenExpiresAt, futureExp);
+      await storage.write(AppConstants.keyPowerSyncUserId, techAEmail);
+      await storage.write(AppConstants.keyPowerSyncEndpoint, syncUrl);
+
+      final credsA = await connector.getCredentialsCached();
+      expect(credsA?.userId, techAEmail);
+      expect(credsA?.token, 'token-a');
+
+      // Switch active user + storage to Guest WITHOUT manually calling invalidateCredentials().
+      AuthSignals.instance.currentUser.value = UserModel(
+        id: 24,
+        username: 'guest',
+        fname: 'Guest',
+        lname: 'Test',
+        email: guestEmail,
+        accessLevelId: 11,
+        active: true,
+      );
+      await storage.write(AppConstants.keyPowerSyncToken, 'token-b');
+      await storage.write(AppConstants.keyPowerSyncTokenExpiresAt, futureExp);
+      await storage.write(AppConstants.keyPowerSyncUserId, guestEmail);
+      await storage.write(AppConstants.keyPowerSyncEndpoint, syncUrl);
+
+      final credsB = await connector.getCredentialsCached();
+      expect(credsB?.userId, guestEmail);
+      expect(credsB?.token, 'token-b');
+
+      // Simulate logout -> unauthenticated state never returns cached credentials.
+      AuthSignals.instance.currentUser.value = null;
+      await storage.clearCredentials();
+      expect(await connector.getCredentialsCached(), isNull);
+    });
+
+    test(
+        '8. stale in-flight refreshProfile cannot overwrite a newly switched account',
+        () async {
+      final storage = SecureStorageService.instance;
+      final prevAdapter = ApiClient.instance.dio.httpClientAdapter;
+      final prevBlock = ApiClient.blockNetworkForTesting;
+      final profileCompleter = Completer<ResponseBody>();
+
+      try {
+        ApiClient.blockNetworkForTesting = false;
+        ApiClient.instance.dio.httpClientAdapter = _StubAdapter((req) async {
+          if (req.uri.path.endsWith('/Users/10')) {
+            return profileCompleter.future;
+          }
+          if (req.uri.path.endsWith('/Users/login')) {
+            return _jsonBody({
+              'token': 'legacy-guest',
+              'user': {
+                'id': 24,
+                'username': 'guest',
+                'fname': 'Guest',
+                'lname': 'Test',
+                'email': guestEmail,
+                'active': true,
+              },
+            });
+          }
+          return _jsonBody({});
+        });
+
+        final gwClient = PowerSyncGatewayClient(
+          baseUrl: gatewayUrl,
+          dio: Dio()
+            ..httpClientAdapter = _StubAdapter((_) async {
+              return _jsonBody({
+                'id': 24,
+                'username': 'guest',
+                'firstName': 'Guest',
+                'lastName': 'Test',
+                'email': guestEmail,
+                'token': 'gw-guest',
+                'powersync': {
+                  'token': 'ps-guest',
+                  'userId': guestEmail,
+                  'endpoint': syncUrl,
+                },
+              });
+            }),
+        );
+
+        final authSignals = AuthSignals.forTesting(
+          authService: AuthService(gatewayClient: gwClient),
+          storage: storage,
+          powerSync: PowerSyncService.instance,
+        );
+
+        authSignals.currentUser.value = UserModel(
+          id: 10,
+          username: 'tech_a',
+          fname: 'Tech',
+          lname: 'A',
+          email: techAEmail,
+          accessLevelId: 11,
+          active: true,
+        );
+
+        // Start refreshProfile for Tech A (stays in-flight on /Users/10).
+        final staleRefresh = authSignals.refreshProfile();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        // User signs out and switches to Guest before Tech A's GET /Users/10 finishes.
+        await authSignals.logout();
+        final ok = await authSignals.login(username: 'guest', password: 'pw');
+        expect(ok, isTrue);
+        expect(authSignals.currentUser.value?.id, 24);
+        expect(authSignals.currentUser.value?.email, guestEmail);
+
+        // Complete the stale Tech A profile response now.
+        profileCompleter.complete(
+          _jsonBody({
+            'id': 10,
+            'username': 'tech_a',
+            'fname': 'Tech',
+            'lname': 'A',
+            'email': techAEmail,
+            'active': true,
+          }),
+        );
+        await staleRefresh;
+
+        expect(authSignals.currentUser.value?.id, 24);
+        expect(authSignals.currentUser.value?.email, guestEmail);
+
+        final storedSessionJson = await storage.getUserSession();
+        expect(storedSessionJson, isNotNull);
+        final storedUser = UserModel.fromRawJson(storedSessionJson!);
+        expect(storedUser.id, 24);
+        expect(storedUser.email, guestEmail);
+      } finally {
+        if (!profileCompleter.isCompleted) {
+          profileCompleter.complete(_jsonBody({}));
+        }
+        ApiClient.instance.dio.httpClientAdapter = prevAdapter;
+        ApiClient.blockNetworkForTesting = prevBlock;
       }
     });
   });

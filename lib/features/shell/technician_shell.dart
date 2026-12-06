@@ -84,6 +84,8 @@ class _TechnicianShellState extends State<TechnicianShell>
   void Function()? _disposeReauthEffect;
   StreamSubscription<SyncStatus>? _psStatusSub;
   StreamSubscription<int>? _attCountSub;
+  // Gene - Dec, 6, 2026: track latest PowerSync status so the shell banner shows background initial download progress
+  SyncStatus? _psStatus;
   bool _reauthDialogVisible = false;
   int _pendingUploadsCount = 0;
   int _pendingAttachmentCount = 0;
@@ -263,9 +265,22 @@ class _TechnicianShellState extends State<TechnicianShell>
     });
 
     // Gene - Nov, 28, 2026: Observe pending upload counts, 401 reauth prompts, and trigger lookups refresh on launch.
+    /*
     if (PowerSyncService.instance.isInitialized &&
         PowerSyncService.instance.isReplicatedMode) {
       _psStatusSub = PowerSyncService.instance.statusStream?.listen((_) {
+        unawaited(_refreshPendingUploadsCount());
+      });
+    }
+    */
+    // Gene - Dec, 6, 2026: keep _psStatus updated so the background download banner clears once hasSynced turns true
+    if (PowerSyncService.instance.isInitialized &&
+        PowerSyncService.instance.isReplicatedMode) {
+      _psStatus = PowerSyncService.instance.currentStatus;
+      _psStatusSub = PowerSyncService.instance.statusStream?.listen((status) {
+        if (mounted && _psStatus != status) {
+          setState(() => _psStatus = status);
+        }
         unawaited(_refreshPendingUploadsCount());
       });
     }
@@ -628,6 +643,15 @@ class _TechnicianShellState extends State<TechnicianShell>
     );
   }
 
+  // Gene - Dec, 6, 2026: check whether replicated PowerSync is still finishing its first account download in the background
+  bool _isWaitingForInitialSync() {
+    final powerSync = PowerSyncService.instance;
+    if (!powerSync.isInitialized || !powerSync.isReplicatedMode) return false;
+    final status = _psStatus ?? powerSync.currentStatus;
+    return status?.hasSynced != true;
+  }
+
+  /*
   bool _hasSyncStatusStrip() {
     final conflictsCount =
         widget.syncConflictsSignals?.unresolvedCount.value ?? 0;
@@ -642,6 +666,25 @@ class _TechnicianShellState extends State<TechnicianShell>
         : localPending;
     return conflictsCount > 0 || pendingUploads > 0 || needsReauth;
   }
+  */
+  bool _hasSyncStatusStrip() {
+    final conflictsCount =
+        widget.syncConflictsSignals?.unresolvedCount.value ?? 0;
+    final needsReauth = widget.authSignals.reauthRequired.value;
+    final waitingInitialSync = _isWaitingForInitialSync();
+    final localPending = widget.jobsSignals.unsyncedCount.value +
+        _serviceOrdersSignals.allOrders.value.where((o) => !o.isSynced).length +
+        widget.lcpNapSignals.unsyncedCount.value;
+    final pendingUploads = PowerSyncService.instance.isReplicatedMode
+        ? (_pendingUploadsCount > _pendingAttachmentCount
+            ? _pendingUploadsCount
+            : _pendingAttachmentCount)
+        : localPending;
+    return conflictsCount > 0 ||
+        pendingUploads > 0 ||
+        needsReauth ||
+        waitingInitialSync;
+  }
 
   Widget _buildSyncStatusStrip(BuildContext context, bool isDark) {
     return SignalBuilder(
@@ -649,6 +692,11 @@ class _TechnicianShellState extends State<TechnicianShell>
         final conflictsCount =
             widget.syncConflictsSignals?.unresolvedCount.value ?? 0;
         final needsReauth = widget.authSignals.reauthRequired.value;
+        final waitingInitialSync = _isWaitingForInitialSync();
+        final syncStatus = _psStatus ??
+            (PowerSyncService.instance.isInitialized
+                ? PowerSyncService.instance.currentStatus
+                : null);
         final localPending = widget.jobsSignals.unsyncedCount.value +
             _serviceOrdersSignals.allOrders.value
                 .where((o) => !o.isSynced)
@@ -660,7 +708,10 @@ class _TechnicianShellState extends State<TechnicianShell>
                 : _pendingAttachmentCount)
             : localPending;
 
-        if (conflictsCount <= 0 && pendingUploads <= 0 && !needsReauth) {
+        if (conflictsCount <= 0 &&
+            pendingUploads <= 0 &&
+            !needsReauth &&
+            !waitingInitialSync) {
           return const SizedBox.shrink();
         }
 
@@ -672,6 +723,8 @@ class _TechnicianShellState extends State<TechnicianShell>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (waitingInitialSync && !needsReauth)
+                  _buildBackgroundInitialSyncBanner(context, syncStatus),
                 if (needsReauth)
                   InkWell(
                     key: const ValueKey('reauth_banner'),
@@ -799,6 +852,78 @@ class _TechnicianShellState extends State<TechnicianShell>
           ),
         );
       },
+    );
+  }
+
+  // Gene - Dec, 6, 2026: compact top strip shown if the user continued into the shell before initial account download finished
+  Widget _buildBackgroundInitialSyncBanner(
+    BuildContext context,
+    SyncStatus? status,
+  ) {
+    final hasError = status?.downloadError != null;
+    final progress = status?.downloadProgress;
+    final hasPct = status?.downloading == true &&
+        progress != null &&
+        progress.totalOperations > 0;
+    final pct = hasPct
+        ? (progress.downloadedFraction.clamp(0.0, 1.0) * 100).round()
+        : null;
+    final label = hasError
+        ? 'Account sync paused. Tap to retry.'
+        : pct != null
+            ? 'Downloading account data ($pct%)...'
+            : 'Downloading account data...';
+
+    return InkWell(
+      key: const ValueKey('initial_sync_background_banner'),
+      onTap: () {
+        unawaited(PowerSyncService.instance.reconnect());
+      },
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.fillOf(context),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: hasError
+                ? AppTheme.warningInkOf(context)
+                : AppTheme.hairlineOf(context),
+          ),
+        ),
+        child: Row(
+          children: [
+            if (hasError)
+              Icon(
+                CupertinoIcons.exclamationmark_triangle,
+                size: 18,
+                color: AppTheme.warningInkOf(context),
+              )
+            else
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppTheme.infoInkOf(context),
+                ),
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: context.text.labelMedium!.copyWith(
+                  color: hasError
+                      ? AppTheme.warningInkOf(context)
+                      : AppTheme.inkOf(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

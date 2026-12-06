@@ -16,6 +16,9 @@ import 'core/sync/lookups_sync_service.dart';
 import 'core/sync/powersync_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/screens/login_screen.dart';
+// Gene - Dec, 6, 2026: import post-switch sync gate screen and user model for per-account keys
+import 'features/auth/models/user_model.dart';
+import 'features/auth/screens/initial_sync_screen.dart';
 import 'features/auth/signals/auth_signals.dart';
 import 'features/catalogs/services/catalog_service.dart';
 import 'features/diagnostics/signals/sync_conflicts_signals.dart';
@@ -195,6 +198,8 @@ class SwitchFiberTechApp extends StatelessWidget {
   final LookupsSyncService? lookupsSyncService;
   final PendingAttachmentsDao? pendingAttachmentsDao;
   final bool showSplash;
+  // Gene - Dec, 6, 2026: allow tests to shorten the initial sync gate timeout
+  final Duration initialSyncSoftTimeout;
 
   const SwitchFiberTechApp({
     super.key,
@@ -206,6 +211,7 @@ class SwitchFiberTechApp extends StatelessWidget {
     this.lookupsSyncService,
     this.pendingAttachmentsDao,
     this.showSplash = true,
+    this.initialSyncSoftTimeout = const Duration(seconds: 20),
   });
 
   @override
@@ -231,6 +237,7 @@ class SwitchFiberTechApp extends StatelessWidget {
             lookupsSyncService: lookupsSyncService,
             pendingAttachmentsDao: pendingAttachmentsDao,
             showSplash: showSplash,
+            initialSyncSoftTimeout: initialSyncSoftTimeout,
           ),
         );
       },
@@ -253,6 +260,7 @@ class _RootView extends StatefulWidget {
   final LookupsSyncService? lookupsSyncService;
   final PendingAttachmentsDao? pendingAttachmentsDao;
   final bool showSplash;
+  final Duration initialSyncSoftTimeout;
 
   const _RootView({
     required this.authSignals,
@@ -263,6 +271,7 @@ class _RootView extends StatefulWidget {
     this.lookupsSyncService,
     this.pendingAttachmentsDao,
     required this.showSplash,
+    required this.initialSyncSoftTimeout,
   });
 
   @override
@@ -271,7 +280,16 @@ class _RootView extends StatefulWidget {
 
 class _RootViewState extends State<_RootView> {
   late bool _splashComplete = !widget.showSplash;
+  // Gene - Dec, 6, 2026: remember if the technician chose to continue in background or completed initial sync for the current account
+  String? _dismissedInitialSyncUserKey;
+  String? _completedInitialSyncUserKey;
 
+  String _accountKey(UserModel user) {
+    if (user.id > 0) return 'id:${user.id}';
+    return 'email:${user.email.trim().toLowerCase()}';
+  }
+
+  /*
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
@@ -289,6 +307,75 @@ class _RootViewState extends State<_RootView> {
                   return const LoginScreen();
                 }
                 return TechnicianShell(
+                  authSignals: widget.authSignals,
+                  jobsSignals: widget.jobsSignals,
+                  lcpNapSignals: widget.lcpNapSignals,
+                  serviceOrdersSignals: widget.serviceOrdersSignals,
+                  syncConflictsSignals: widget.syncConflictsSignals,
+                  lookupsSyncService: widget.lookupsSyncService,
+                  pendingAttachmentsDao: widget.pendingAttachmentsDao,
+                );
+              },
+            ),
+    );
+  }
+  */
+  // Gene - Dec, 6, 2026: wait for PowerSync initial download after login or account switch before entering TechnicianShell
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      child: !_splashComplete
+          ? SplashScreen(
+              onComplete: () {
+                if (mounted) setState(() => _splashComplete = true);
+              },
+            )
+          : SignalBuilder(
+              builder: (context) {
+                final user = widget.authSignals.currentUser.value;
+                if (user == null) {
+                  _dismissedInitialSyncUserKey = null;
+                  _completedInitialSyncUserKey = null;
+                  return const LoginScreen();
+                }
+
+                final accountKey = _accountKey(user);
+                final powerSync = PowerSyncService.instance;
+                final needsInitialSync = powerSync.isInitialized &&
+                    powerSync.isReplicatedMode &&
+                    !powerSync.hasSynced &&
+                    _dismissedInitialSyncUserKey != accountKey &&
+                    _completedInitialSyncUserKey != accountKey;
+
+                if (needsInitialSync) {
+                  return InitialSyncScreen(
+                    key: ValueKey('initial_sync_$accountKey'),
+                    authSignals: widget.authSignals,
+                    jobsSignals: widget.jobsSignals,
+                    lcpNapSignals: widget.lcpNapSignals,
+                    serviceOrdersSignals: widget.serviceOrdersSignals,
+                    lookupsSyncService: widget.lookupsSyncService,
+                    softTimeout: widget.initialSyncSoftTimeout,
+                    onSyncComplete: () {
+                      if (mounted) {
+                        setState(() {
+                          _completedInitialSyncUserKey = accountKey;
+                        });
+                      }
+                    },
+                    onContinueInBackground: () {
+                      if (mounted) {
+                        setState(() {
+                          _dismissedInitialSyncUserKey = accountKey;
+                        });
+                      }
+                    },
+                  );
+                }
+
+                return TechnicianShell(
+                  key: ValueKey('tech_shell_$accountKey'),
                   authSignals: widget.authSignals,
                   jobsSignals: widget.jobsSignals,
                   lcpNapSignals: widget.lcpNapSignals,

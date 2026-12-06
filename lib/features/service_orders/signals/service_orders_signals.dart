@@ -430,8 +430,18 @@ class ServiceOrdersSignals {
       // Gene - Oct 3, 2026: Retain _knownOrderIds cumulatively to eliminate phantom alert storms when cached repair orders re-emit.
       _myAssignedOrderIds.retainAll(rows.map((o) => o.id));
 
+      /*
       if (!_hasInitialSnapshot) {
         _hasInitialSnapshot = true;
+      */
+      // Gene - Dec, 6, 2026: hold initial snapshot open until PowerSync finishes its first account sync so existing repairs don't trigger phantom alerts
+      final waitingForFirstSync = _isReplicatedMode() &&
+          PowerSyncService.instance.isInitialized &&
+          !PowerSyncService.instance.hasSynced;
+      if (!_hasInitialSnapshot || waitingForFirstSync) {
+        if (!waitingForFirstSync) {
+          _hasInitialSnapshot = true;
+        }
         _knownOrderIds.addAll(rows.map((o) => o.id));
         for (final order in rows) {
           final matchesTech =

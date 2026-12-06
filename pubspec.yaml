@@ -17,7 +17,9 @@ publish_to: 'none'
 # Gene - Dec, 2, 2026: bump build to 79 for TestFlight and Closed Testing (Release run #28 -> build 107, above store build 105)
 # version: 1.0.3+79
 # Gene - Dec, 6, 2026: bump build to 80 for TestFlight and Closed Testing (Release run #29 -> build 109, above store build 107)
-version: 1.0.3+80
+# version: 1.0.3+80
+# Gene - Dec, 6, 2026: bump build to 81 for TestFlight and Closed Testing (Release run #30 -> build 111, above store build 109)
+version: 1.0.3+81
 
 environment:
   sdk: ^3.5.0

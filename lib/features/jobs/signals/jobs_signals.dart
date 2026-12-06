@@ -569,10 +569,24 @@ class JobsSignals {
       // Gene - Oct 3, 2026: Retain _knownJobIds cumulatively to eliminate phantom alert storms and haptic triggers when cached jobs re-emit.
       _myAssignedJobIds.retainAll(jobs.map((j) => j.id));
 
+      /*
       if (!_hasInitialSnapshot ||
           loadPhase.value == DataLoadPhase.downloading ||
           loadPhase.value == DataLoadPhase.skeleton) {
         if (jobs.isNotEmpty || loadPhase.value == DataLoadPhase.ready) {
+          _hasInitialSnapshot = true;
+        }
+      */
+      // Gene - Dec, 6, 2026: hold initial snapshot open while PowerSync finishes its first account sync so existing jobs don't fire new-dispatch alerts
+      final waitingForFirstSync = PowerSyncService.instance.isInitialized &&
+          PowerSyncService.instance.isReplicatedMode &&
+          !PowerSyncService.instance.hasSynced;
+      if (!_hasInitialSnapshot ||
+          waitingForFirstSync ||
+          loadPhase.value == DataLoadPhase.downloading ||
+          loadPhase.value == DataLoadPhase.skeleton) {
+        if (!waitingForFirstSync &&
+            (jobs.isNotEmpty || loadPhase.value == DataLoadPhase.ready)) {
           _hasInitialSnapshot = true;
         }
         _knownJobIds.addAll(jobs.map((j) => j.id));
@@ -701,7 +715,15 @@ class JobsSignals {
   // Gene - Nov, 29, 2026: Guard initial skeleton delay with a cancellable Timer and disposal check so pending 900ms timers cannot leak after dispose().
   Future<void> fetchRemote({bool initial = false}) async {
     if (_isDisposed) return;
+    /*
     final showPhases = initial && allJobs.value.isEmpty;
+    */
+    // Gene - Dec, 6, 2026: skip the redundant downloading/skeleton pass when InitialSyncScreen already completed the first PowerSync sync
+    final alreadySyncedReplicated = PowerSyncService.instance.isInitialized &&
+        PowerSyncService.instance.isReplicatedMode &&
+        PowerSyncService.instance.hasSynced;
+    final showPhases =
+        initial && allJobs.value.isEmpty && !alreadySyncedReplicated;
     if (showPhases) loadPhase.value = DataLoadPhase.downloading;
     isRefreshing.value = true;
     try {

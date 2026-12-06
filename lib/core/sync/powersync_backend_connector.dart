@@ -92,6 +92,83 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
 
   bool get canConnect => hasEndpoint || hasGateway;
 
+  // Gene - Dec, 6, 2026: resolve active technician identity and block stale in-memory cached credentials on account switch
+  Future<({String userId, bool hasKnownUser})> _resolveActiveUserId() async {
+    String currentUserId = 'technician@switchfiber.ph';
+    bool hasKnownUser = false;
+    try {
+      final inMemoryUser = AuthSignals.instance.currentUser.value;
+      if (inMemoryUser != null) {
+        final email = inMemoryUser.email.trim().toLowerCase();
+        final username = inMemoryUser.username.trim().toLowerCase();
+        if (email.isNotEmpty) {
+          currentUserId = email;
+          hasKnownUser = true;
+        } else if (username.isNotEmpty) {
+          currentUserId =
+              username.contains('@') ? username : '$username@switchfiber.ph';
+          hasKnownUser = true;
+        }
+      } else {
+        final sessionJson = await _storage.getUserSession();
+        if (sessionJson != null && sessionJson.isNotEmpty) {
+          final sessionMap = jsonDecode(sessionJson);
+          if (sessionMap is Map<String, dynamic>) {
+            final email = sessionMap['email']?.toString().trim().toLowerCase();
+            final username =
+                sessionMap['username']?.toString().trim().toLowerCase();
+            if (email != null && email.isNotEmpty) {
+              currentUserId = email;
+              hasKnownUser = true;
+            } else if (username != null && username.isNotEmpty) {
+              currentUserId = username.contains('@')
+                  ? username
+                  : '$username@switchfiber.ph';
+              hasKnownUser = true;
+            }
+          }
+        }
+      }
+      if (!hasKnownUser) {
+        final storedUserId =
+            (await _storage.read(AppConstants.keyPowerSyncUserId))
+                ?.trim()
+                .toLowerCase();
+        if (storedUserId != null && storedUserId.isNotEmpty) {
+          currentUserId = storedUserId;
+          hasKnownUser = true;
+        }
+      }
+    } catch (_) {}
+    return (userId: currentUserId, hasKnownUser: hasKnownUser);
+  }
+
+  @override
+  Future<PowerSyncCredentials?> getCredentialsCached() async {
+    final active = await _resolveActiveUserId();
+    if (!active.hasKnownUser) {
+      invalidateCredentials();
+      return null;
+    }
+    final cached = await super.getCredentialsCached();
+    final cachedUser = cached?.userId?.trim().toLowerCase() ?? '';
+    if (cached != null &&
+        cachedUser.isNotEmpty &&
+        cachedUser != active.userId) {
+      invalidateCredentials();
+      final fresh = await prefetchCredentials();
+      final freshUser = fresh?.userId?.trim().toLowerCase() ?? '';
+      if (fresh != null &&
+          freshUser.isNotEmpty &&
+          freshUser != active.userId) {
+        invalidateCredentials();
+        return fetchCredentials();
+      }
+      return fresh;
+    }
+    return cached;
+  }
+
   @override
   Future<PowerSyncCredentials?> fetchCredentials() async {
     final storedEndpoint =
@@ -102,6 +179,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       return null;
     }
 
+    /*
     // 0. Determine current logged-in technician identity from session or auth state
     String currentUserId = 'technician@switchfiber.ph';
     bool hasKnownUser = false;
@@ -149,6 +227,10 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         }
       }
     } catch (_) {}
+    */
+    final activeUser = await _resolveActiveUserId();
+    final currentUserId = activeUser.userId;
+    final hasKnownUser = activeUser.hasKnownUser;
 
     /*
     // 1. Gateway Mode: proactive POST /api/Auth/refresh + RS256 PowerSync token minting (never clears local SQLite on 401/offline).

@@ -268,7 +268,15 @@ class LcpNapSignals {
   // Gene - Nov, 29, 2026: Guard initial skeleton delay with a cancellable Timer and disposal check so pending 900ms timers cannot leak after dispose().
   Future<void> fetchRemote({bool initial = false}) async {
     if (_isDisposed) return;
+    /*
     final showPhases = initial && allLocations.value.isEmpty;
+    */
+    // Gene - Dec, 6, 2026: skip the redundant downloading/skeleton flash when PowerSync already finished its first sync
+    final alreadySyncedReplicated = PowerSyncService.instance.isInitialized &&
+        PowerSyncService.instance.isReplicatedMode &&
+        PowerSyncService.instance.hasSynced;
+    final showPhases =
+        initial && allLocations.value.isEmpty && !alreadySyncedReplicated;
     if (showPhases) loadPhase.value = DataLoadPhase.downloading;
     try {
       isLoading.value = true;

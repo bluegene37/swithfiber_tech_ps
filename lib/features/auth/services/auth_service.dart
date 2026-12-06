@@ -567,6 +567,7 @@ class AuthService {
   ///
   /// NOTE: this endpoint also returns the account password in plaintext.
   /// [UserModel] deliberately ignores that field so it never reaches storage.
+  /*
   Future<UserModel> fetchProfile(int userId) async {
     final response = await _api.get('/Users/$userId');
     final data = response.data;
@@ -608,6 +609,57 @@ class AuthService {
       }
     }
     await _storage.saveUserSession(user.toRawJson());
+    return user;
+  }
+  */
+  // Gene - Dec, 6, 2026: allow caller to gate session persistence and keep fallback email scoped to matching userId
+  Future<UserModel> fetchProfile(
+    int userId, {
+    bool persistSession = true,
+  }) async {
+    final response = await _api.get('/Users/$userId');
+    final data = response.data;
+    if (data is! Map<String, dynamic>) {
+      throw Exception('Unexpected profile response from server.');
+    }
+    var user = UserModel.fromJson(data);
+    if (user.email.trim().isEmpty) {
+      String? fallbackEmail;
+      UserModel? existingUser;
+      final existingJson = await _storage.getUserSession();
+      if (existingJson != null && existingJson.isNotEmpty) {
+        try {
+          existingUser = UserModel.fromRawJson(existingJson);
+          if (existingUser.id == userId) {
+            fallbackEmail = existingUser.email.trim();
+          }
+        } catch (_) {}
+      }
+      if ((fallbackEmail == null || fallbackEmail.isEmpty) &&
+          (persistSession ||
+              existingUser == null ||
+              existingUser.id == userId)) {
+        fallbackEmail =
+            (await _storage.read(AppConstants.keyPowerSyncUserId))?.trim();
+      }
+      if (fallbackEmail != null && fallbackEmail.isNotEmpty) {
+        user = UserModel(
+          id: user.id,
+          username: user.username,
+          fname: user.fname,
+          lname: user.lname,
+          email: fallbackEmail,
+          accessLevelId: user.accessLevelId,
+          active: user.active,
+          menus: user.menus,
+          contactNumber: user.contactNumber,
+          address: user.address,
+        );
+      }
+    }
+    if (persistSession) {
+      await _storage.saveUserSession(user.toRawJson());
+    }
     return user;
   }
 
