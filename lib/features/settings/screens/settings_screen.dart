@@ -4,6 +4,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:powersync/powersync.dart' show SyncStatus;
 import 'package:signals_flutter/signals_flutter.dart';
+// Gene - Dec, 8, 2026: needed for opening developer website links
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/models/sync_error_log.dart';
 import '../../../core/network/api_client.dart';
@@ -657,6 +659,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // Gene - Dec, 8, 2026: open developer website in the system browser and show a snackbar if launch fails
+  Future<void> _openExternalUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Could not open $rawUrl'),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppTheme.danger,
+      ),
+    );
+  }
+
   Widget _buildIosSectionHeader(String title) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
@@ -1293,6 +1315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             isDark: isDark,
             padding: const EdgeInsets.all(14),
             children: [
+              /*
               Row(
                 children: [
                   const Icon(CupertinoIcons.shield_lefthalf_fill,
@@ -1305,6 +1328,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Spacer(),
                   _buildPinningBadge(isDark),
                 ],
+              ),
+              */
+              // Gene - Dec, 8, 2026: let the SSL header and badge wrap at 200% text scale on narrow phones
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.shield_lefthalf_fill,
+                            size: 17, color: AppTheme.primary),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'SSL Pinned Channel',
+                            style: context.text.titleSmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                    _buildPinningBadge(isDark),
+                  ],
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -1384,6 +1435,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
 
+          // Gene - Dec, 8, 2026: show developer website links in settings
+          _buildIosSectionHeader('Developer'),
+          _buildIosGroupedCard(
+            isDark: isDark,
+            children: [
+              Semantics(
+                link: true,
+                child: _buildIosSettingRow(
+                  rowKey: const ValueKey('settings_developer_genexis_row'),
+                  icon: CupertinoIcons.globe,
+                  iconBg: AppTheme.info,
+                  title: AppConstants.developerPrimaryName,
+                  subtitle: AppConstants.developerPrimaryDisplayUrl,
+                  isDark: isDark,
+                  showDivider: true,
+                  onTap: () => _openExternalUrl(AppConstants.developerPrimaryUrl),
+                  trailing: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Icon(
+                      Icons.open_in_new_rounded,
+                      size: 20,
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ),
+              ),
+              Semantics(
+                link: true,
+                child: _buildIosSettingRow(
+                  rowKey: const ValueKey('settings_developer_harmony_row'),
+                  icon: CupertinoIcons.globe,
+                  iconBg: AppTheme.info,
+                  title: AppConstants.developerSecondaryName,
+                  subtitle: AppConstants.developerSecondaryDisplayUrl,
+                  isDark: isDark,
+                  showDivider: false,
+                  onTap: () =>
+                      _openExternalUrl(AppConstants.developerSecondaryUrl),
+                  trailing: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Icon(
+                      Icons.open_in_new_rounded,
+                      size: 20,
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
           // Section 6: Session & Logout Action
           _buildIosSectionHeader('Account Session'),
           _buildIosGroupedCard(
@@ -1444,10 +1546,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             color: isDark ? const Color(0xFF4ADE80) : AppTheme.success,
           ),
           const SizedBox(width: 4),
+          /*
           Text(
             'SSL Pinned (SHA-256)',
             style: context.text.labelMedium!
                 .copyWith(color: AppTheme.successInkOf(context)),
+          ),
+          */
+          // Gene - Dec, 8, 2026: wrap badge label so it does not overflow at 200% text scale
+          Flexible(
+            child: Text(
+              'SSL Pinned (SHA-256)',
+              style: context.text.labelMedium!
+                  .copyWith(color: AppTheme.successInkOf(context)),
+            ),
           ),
         ],
       ),

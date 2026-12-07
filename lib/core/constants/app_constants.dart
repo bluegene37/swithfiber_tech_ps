@@ -10,6 +10,13 @@ class AppConstants {
   static const String appVersion = '1.0.3';
   static const String companyName = 'Switch Fiber';
   static const String appTagline = 'Distributed Fiber Network Management';
+  // Gene - Dec, 8, 2026: developer names and website URLs shown in app settings
+  static const String developerPrimaryName = 'Genexis';
+  static const String developerPrimaryDisplayUrl = 'genexis.dev';
+  static const String developerPrimaryUrl = 'https://genexis.dev';
+  static const String developerSecondaryName = 'Harmony IT Consultancy';
+  static const String developerSecondaryDisplayUrl = 'harmonyitc.dev';
+  static const String developerSecondaryUrl = 'https://harmonyitc.dev';
 
   // API Config
   // Gene - Oct 13, 2026: Updated defaultBaseUrl to production domain https://admin.switchfiber.ph/api over standard HTTPS port 443.
