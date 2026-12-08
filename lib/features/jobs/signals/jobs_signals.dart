@@ -792,7 +792,11 @@ class JobsSignals {
   */
   // Gene - Nov, 30, 2026: Forward technician ID and name to repository.completeJob so active Start/Finish work timing is finalized and logged cleanly.
   Future<SyncResult?> completeJob(JobOrderDto job) async {
+    /*
     if (job.isCompleted) return null;
+    */
+    // Gene - Dec, 8, 2026: skip completion for rescheduled or already-finished job orders
+    if (job.isViewOnlyOrder) return null;
     return repository.completeJob(
       job.id,
       technicianEmail: technicianEmail.value,
@@ -804,7 +808,11 @@ class JobsSignals {
   /// Mark a job Activated, stamping it with the signed-in technician so it
   /// appears in their history. Already-activated jobs are left alone.
   Future<void> activateJob(JobOrderDto job) async {
+    /*
     if (job.isActivated) return;
+    */
+    // Gene - Dec, 8, 2026: skip activation for rescheduled or already-finished job orders
+    if (job.isViewOnlyOrder) return;
     await repository.activateJob(job.id,
         technicianEmail: technicianEmail.value);
   }
@@ -855,6 +863,12 @@ class JobsSignals {
     String? techId,
     bool hasOtherActiveOrder = false,
   }) async {
+    // Gene - Dec, 8, 2026: block starting rescheduled or completed jobs at the signal layer
+    if (!job.canActivate) {
+      return job.isRescheduledOrder
+          ? 'Rescheduled job orders are view-only.'
+          : 'Completed job orders cannot be started.';
+    }
     if (busyTimingJobIds.value.contains(job.id)) return null;
     final currentActive = activeStartedJob.value;
     /*

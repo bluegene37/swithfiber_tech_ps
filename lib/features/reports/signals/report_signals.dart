@@ -216,6 +216,12 @@ class ReportSignals {
       {String? technicianEmail}) async {
     final job = selectedJobOrder.value;
     if (job == null) return false;
+    // Gene - Dec, 8, 2026: reject submitting reports for rescheduled or completed job orders
+    if (job.isViewOnlyOrder) {
+      submissionMessage.value =
+          'This job order is view-only and cannot be modified.';
+      return false;
+    }
 
     isSubmitting.value = true;
     submissionMessage.value = null;

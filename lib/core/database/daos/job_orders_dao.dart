@@ -162,6 +162,7 @@ class JobOrdersDao {
 
   /// Move an open job between Scheduled and Rescheduled, with the reason
   /// (or null to clear it), and queue the edit for sync.
+  /*
   Future<void> updateStatusWithRemarks(
     int id, {
     required String status,
@@ -171,6 +172,23 @@ class JobOrdersDao {
       _patch(id, {
         'status': status,
         'status_remarks': statusRemarks,
+        'is_synced': boolInt(isSynced),
+      });
+  */
+  // Gene - Dec, 8, 2026: allow setting start/end timestamps atomically when rescheduling an active job
+  Future<void> updateStatusWithRemarks(
+    int id, {
+    required String status,
+    required String? statusRemarks,
+    DateTime? startTimeStamp,
+    DateTime? endTimeStamp,
+    bool isSynced = false,
+  }) =>
+      _patch(id, {
+        'status': status,
+        'status_remarks': statusRemarks,
+        if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
+        if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
         'is_synced': boolInt(isSynced),
       });
 

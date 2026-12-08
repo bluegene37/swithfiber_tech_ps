@@ -7,6 +7,8 @@ import '../models/job_order_model.dart';
 /// a GPS fix, otherwise by its street address. Shared by the Today home and
 /// the job card so both "Navigate" buttons behave the same.
 Future<bool> navigateToJob(JobOrderDto job, {BuildContext? context}) {
+  // Gene - Dec, 8, 2026: block map navigation on rescheduled and completed jobs
+  if (job.isViewOnlyOrder) return Future<bool>.value(false);
   final latLng = job.latLng;
   if (latLng != null) {
     return MapNavigationService.navigateToCoordinates(
@@ -22,7 +24,10 @@ Future<bool> navigateToJob(JobOrderDto job, {BuildContext? context}) {
     if (job.city?.isNotEmpty == true) job.city!,
     'Philippines',
   ].join(', ');
+  /*
   return MapNavigationService.navigateToAddress(address);
+  */
+  return MapNavigationService.navigateToAddress(address, context: context);
 }
 
 /// Distance from the technician's last known position to the job, formatted

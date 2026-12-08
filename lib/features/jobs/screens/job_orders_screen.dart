@@ -134,7 +134,16 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
   // Gene - Nov, 20, 2026: Mark job order as read whenever its details are opened from the list, tablet pane, or map.
   // Gene - Nov, 26, 2026: Disable opening active Job Order details until the technician taps Start (and re-lock after Finish).
   void _openDetails(JobOrderDto job) {
+    /*
     if (!_showDone && job.canActivate && !job.isTimingInProgress) {
+      return;
+    }
+    */
+    // Gene - Dec, 8, 2026: block opening details for rescheduled or unstarted jobs, and keep done jobs read-only
+    if (!_showDone && !job.isWorkUnlocked) {
+      return;
+    }
+    if (_showDone && !job.isHistory) {
       return;
     }
     widget.jobsSignals.markJobAsRead(job.id);
@@ -157,7 +166,10 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           jobsSignals: widget.jobsSignals,
           lcpNapSignals: widget.lcpNapSignals,
           onOpenReport: widget.onSelectJobForReport,
+          /*
           readOnly: _showDone,
+          */
+          readOnly: _showDone || job.isViewOnlyOrder,
         ),
       ),
     );
@@ -1334,8 +1346,12 @@ class _JobRow extends StatelessWidget {
       if (job.secondContactNumber != null) job.secondContactNumber!,
     ].join(' · ');
     final email = job.subscriberEmail;
+    /*
     // Gene - Nov, 26, 2026: Disable Details, Navigate, Call, SMS, and Copy contact until technician taps Start (and re-lock on Finish).
     final isTimingLocked = job.canActivate && !job.isTimingInProgress;
+    */
+    // Gene - Dec, 8, 2026: lock Navigate, Call, SMS, Details, and Copy contact on rescheduled, completed, and unstarted jobs
+    final isActionLocked = !job.isWorkUnlocked;
 
     return StatusRailRow(
       leading: distanceLabelFor(job),
@@ -1469,8 +1485,12 @@ class _JobRowState extends State<_JobRow> {
       if (job.secondContactNumber != null) job.secondContactNumber!,
     ].join(' · ');
     final email = job.subscriberEmail;
+    /*
     // Gene - Nov, 26, 2026: Disable Details, Navigate, Call, SMS, and Copy contact until technician taps Start (and re-lock on Finish).
     final isTimingLocked = job.canActivate && !job.isTimingInProgress;
+    */
+    // Gene - Dec, 8, 2026: lock Navigate, Call, SMS, Details, and Copy contact on rescheduled, completed, and unstarted jobs
+    final isActionLocked = !job.isWorkUnlocked;
 
 /*
     return StatusRailRow(
@@ -1503,11 +1523,19 @@ class _JobRowState extends State<_JobRow> {
                 if (job.planName?.isNotEmpty == true)
                   _DetailLine(icon: Icons.wifi_rounded, text: job.planName!),
                 // _ContactLines(phone: phone, email: email, job: job),
+                /*
                 _ContactLines(
                   phone: phone,
                   email: email,
                   job: job,
                   enabled: !isTimingLocked,
+                ),
+                */
+                _ContactLines(
+                  phone: phone,
+                  email: email,
+                  job: job,
+                  enabled: !isActionLocked,
                 ),
               ],
             )
@@ -1618,6 +1646,7 @@ class _JobRowState extends State<_JobRow> {
       // Gene - Oct 13, 2026: Disabled report shortcut button '>' for rescheduled jobs to prevent opening reports or modifying records.
       // Gene - Nov, 25, 2026: Also gate report shortcut until technician taps Start (and re-lock after Finish).
       trailing: () {
+        /*
         final isRescheduled =
             job.isRescheduled || job.siteException == SiteException.reschedule;
         final isTimingLocked = job.canActivate && !job.isTimingInProgress;
@@ -1625,6 +1654,16 @@ class _JobRowState extends State<_JobRow> {
         final tooltip = isRescheduled
             ? 'Rescheduled (report locked)'
             : isTimingLocked
+                ? (job.isTimingFinished
+                    ? 'Work finished (report locked)'
+                    : 'Tap Start to open report')
+                : 'Open report';
+        */
+        final isRescheduled = job.isRescheduledOrder;
+        final isLocked = isRescheduled || isActionLocked;
+        final tooltip = isRescheduled
+            ? 'Rescheduled (report locked)'
+            : isActionLocked
                 ? (job.isTimingFinished
                     ? 'Work finished (report locked)'
                     : 'Tap Start to open report')
@@ -1669,11 +1708,19 @@ class _JobRowState extends State<_JobRow> {
                 if (job.planName?.isNotEmpty == true)
                   _DetailLine(icon: Icons.wifi_rounded, text: job.planName!),
                 // _ContactLines(phone: phone, email: email, job: job),
+                /*
                 _ContactLines(
                   phone: phone,
                   email: email,
                   job: job,
                   enabled: !isTimingLocked,
+                ),
+                */
+                _ContactLines(
+                  phone: phone,
+                  email: email,
+                  job: job,
+                  enabled: !isActionLocked,
                 ),
               ],
             )
@@ -1756,10 +1803,17 @@ class _JobRowState extends State<_JobRow> {
                 hideStart: hasOtherActiveOrder,
                 startButtonKey: ValueKey('job_start_button_${job.id}'),
       */
+      /*
       // Gene - Nov, 28, 2026: Suppress timingBar for rescheduled onsite exceptions (unless already in progress), check in-flight busy IDs, and pass an informative lockedHint.
       timingBar: (job.canActivate &&
               (job.siteException != SiteException.reschedule ||
                   job.isTimingInProgress) &&
+              widget.jobsSignals != null)
+      */
+      // Gene - Dec, 8, 2026: hide Start button on rescheduled and history jobs while still letting an active timer finish
+      timingBar: ((job.canActivate || job.isTimingInProgress) &&
+              !job.isHistory &&
+              (!job.isRescheduledOrder || job.isTimingInProgress) &&
               widget.jobsSignals != null)
           ? Watch((context) {
               final busy =
@@ -1858,6 +1912,7 @@ class _JobRowState extends State<_JobRow> {
       //     onTap: widget.onTap,
       //   ),
       // ],
+      /*
       actions: [
         StatusRailAction(
           key: ValueKey('job_action_navigate_${job.id}'),
@@ -1897,6 +1952,48 @@ class _JobRowState extends State<_JobRow> {
           icon: Icons.assignment_outlined,
           label: 'Details',
           onTap: isTimingLocked ? null : widget.onTap,
+        ),
+      ],
+      */
+      actions: [
+        StatusRailAction(
+          key: ValueKey('job_action_navigate_${job.id}'),
+          icon: Icons.navigation_rounded,
+          label: 'Navigate',
+          onTap: isActionLocked
+              ? null
+              : () {
+                  widget.onMarkRead?.call();
+                  navigateToJob(job, context: context);
+                },
+        ),
+        StatusRailAction(
+          key: ValueKey('job_action_call_${job.id}'),
+          icon: Icons.call_rounded,
+          label: 'Call',
+          onTap: isActionLocked
+              ? null
+              : () {
+                  widget.onMarkRead?.call();
+                  callJob(context, job);
+                },
+        ),
+        StatusRailAction(
+          key: ValueKey('job_action_sms_${job.id}'),
+          icon: Icons.sms_rounded,
+          label: 'SMS',
+          onTap: isActionLocked
+              ? null
+              : () {
+                  widget.onMarkRead?.call();
+                  smsJob(context, job);
+                },
+        ),
+        StatusRailAction(
+          key: ValueKey('job_action_details_${job.id}'),
+          icon: Icons.assignment_outlined,
+          label: 'Details',
+          onTap: isActionLocked ? null : widget.onTap,
         ),
       ],
     );
@@ -1989,19 +2086,27 @@ class _ContactLines extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
+        /*
         IconButton(
           tooltip: 'Copy contact',
           icon: const Icon(Icons.copy_rounded, size: 20),
-          /*
-          onPressed: () {
-            final text = copyText(job);
-            Clipboard.setData(ClipboardData(text: text));
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('Copied $text'),
-              behavior: SnackBarBehavior.floating,
-            ));
-          },
-          */
+          onPressed: enabled
+              ? () {
+                  final text = copyText(job);
+                  Clipboard.setData(ClipboardData(text: text));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('Copied $text'),
+                    behavior: SnackBarBehavior.floating,
+                  ));
+                }
+              : null,
+        ),
+        */
+        // Gene - Dec, 8, 2026: add key to Copy contact button for lock assertions
+        IconButton(
+          key: ValueKey('job_copy_contact_${job.id}'),
+          tooltip: 'Copy contact',
+          icon: const Icon(Icons.copy_rounded, size: 20),
           onPressed: enabled
               ? () {
                   final text = copyText(job);

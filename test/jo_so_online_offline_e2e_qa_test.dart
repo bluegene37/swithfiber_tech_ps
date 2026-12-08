@@ -2033,6 +2033,7 @@ void main() {
       await soSignals.fetchRemote();
       await _waitUntil(() => soSignals.allOrders.value.any((o) => o.id == 5999));
 
+      /*
       // PUT #1: Upload all 4 photos + PNG signature while Done.
       final first = soSignals.allOrders.value.firstWhere((o) => o.id == 5999);
       final ok1 = await soSignals.submitCompletion(
@@ -2079,6 +2080,65 @@ void main() {
         'houseFrontPicture',
       ]), reason: 'Second SO PUT must preserve all 5 images via GetServiceOrderImage hydration');
       expect(strictSoApi.serverOrder.visitRemarks, 'Follow-up note');
+      */
+      // Gene - Dec, 8, 2026: upload photos while open in PUT #1, finalize Done in PUT #2 preserving all 5 images, and verify a 3rd edit on Done is blocked
+      // PUT #1: Upload all 4 photos + PNG signature while still open (Scheduled).
+      final first = soSignals.allOrders.value.firstWhere((o) => o.id == 5999);
+      final ok1 = await soSignals.submitCompletion(
+        first.copyWith(
+          visitStatus: 'Scheduled',
+          supportStatus: 'Open',
+          visitRemarks: 'Initial upload',
+          image1: _validJpegDataUrl,
+          image2: _validJpegDataUrl,
+          image3: _validJpegDataUrl,
+          houseFrontPicture: _validJpegDataUrl,
+          clientSignature: _validPngDataUrl,
+        ),
+      );
+      expect(ok1, isTrue);
+      await _waitUntil(
+        () => strictSoApi.putCount == 1 && soSignals.unsyncedCount.value == 0,
+      );
+      expect(strictSoApi.serverImages.keys, containsAll([
+        'clientSignature',
+        'image1',
+        'image2',
+        'image3',
+        'houseFrontPicture',
+      ]));
+
+      // PUT #2: Finalize completion on the synced order holding D:\Switch\Images\ServiceOrder\5999\... strings.
+      final synced = (await db.serviceOrdersDao.getOrderById(5999))!;
+      expect(synced.image1, contains(r'D:\Switch\Images\ServiceOrder\5999'));
+      final ok2 = await soSignals.submitCompletion(
+        synced.copyWith(
+          visitStatus: 'Done',
+          supportStatus: 'Resolved',
+          visitRemarks: 'Follow-up note',
+        ),
+      );
+      expect(ok2, isTrue);
+      await _waitUntil(
+        () => strictSoApi.putCount == 2 && soSignals.unsyncedCount.value == 0,
+      );
+
+      expect(strictSoApi.fetchImagesCalls, greaterThanOrEqualTo(1));
+      expect(strictSoApi.serverImages.keys, containsAll([
+        'clientSignature',
+        'image1',
+        'image2',
+        'image3',
+        'houseFrontPicture',
+      ]), reason: 'Second SO PUT must preserve all 5 images via GetServiceOrderImage hydration');
+      expect(strictSoApi.serverOrder.visitRemarks, 'Follow-up note');
+
+      // PUT #3: Further mutations once Done/Resolved are blocked.
+      final completed = (await db.serviceOrdersDao.getOrderById(5999))!;
+      final ok3 = await soSignals.submitCompletion(
+        completed.copyWith(visitRemarks: 'Tamper after Done'),
+      );
+      expect(ok3, isFalse);
     } finally {
       soSignals.dispose();
       await db.close();

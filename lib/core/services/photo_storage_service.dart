@@ -300,4 +300,20 @@ class PhotoStorageService {
       }
     } catch (_) {}
   }
+
+  // Gene - Dec, 8, 2026: remove all saved photos and pending media on logout or account switch
+  Future<void> clearLocalPhotos() async {
+    if (_customDirectory == null &&
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    for (final getDir in [() => photosDirectory, () => pendingMediaDirectory]) {
+      try {
+        final dir = await getDir();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      } catch (_) {}
+    }
+  }
 }

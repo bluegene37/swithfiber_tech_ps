@@ -27,12 +27,23 @@ class JobSitePhotosCard extends StatefulWidget {
   final JobOrderDto job;
   final JobsSignals jobsSignals;
   final JobOrderImagesDto? initialImagesForTesting;
+  // Gene - Dec, 8, 2026: pass allowExternalNavigation to showPhotoViewer so read-only tickets cannot open external maps
+  final bool allowExternalNavigation;
 
+  /*
   const JobSitePhotosCard({
     super.key,
     required this.job,
     required this.jobsSignals,
     this.initialImagesForTesting,
+  });
+  */
+  const JobSitePhotosCard({
+    super.key,
+    required this.job,
+    required this.jobsSignals,
+    this.initialImagesForTesting,
+    this.allowExternalNavigation = true,
   });
 
   @override
@@ -361,9 +372,16 @@ class _JobSitePhotosCardState extends State<JobSitePhotosCard>
                 itemCount: items.length,
                 itemBuilder: (context, index) {
                   final item = items[index];
+                  /*
                   return _PhotoProofTile(
                     item: item,
                     isDark: isDark,
+                  );
+                  */
+                  return _PhotoProofTile(
+                    item: item,
+                    isDark: isDark,
+                    allowExternalNavigation: widget.allowExternalNavigation,
                   );
                 },
               ),
@@ -485,10 +503,18 @@ class _PhotoProofItem {
 class _PhotoProofTile extends StatelessWidget {
   final _PhotoProofItem item;
   final bool isDark;
+  final bool allowExternalNavigation;
 
+  /*
   const _PhotoProofTile({
     required this.item,
     required this.isDark,
+  });
+  */
+  const _PhotoProofTile({
+    required this.item,
+    required this.isDark,
+    this.allowExternalNavigation = true,
   });
 
   @override
@@ -509,17 +535,33 @@ class _PhotoProofTile extends StatelessWidget {
           : null,
     */
     // Gene - Nov, 8, 2026: Open both inline bytes and remote HTTP URLs in the closeable full-screen photo viewer.
+    // Gene - Dec, 8, 2026: forward allowExternalNavigation to showPhotoViewer
     return InkWell(
       onTap: hasImg
           ? () {
               if (item.bytes != null) {
-                showPhotoViewer(context, item.bytes!, title: item.label);
+                // showPhotoViewer(context, item.bytes!, title: item.label);
+                showPhotoViewer(
+                  context,
+                  item.bytes!,
+                  title: item.label,
+                  allowExternalNavigation: allowExternalNavigation,
+                );
               } else if (item.httpUrl != null) {
+                /*
                 showPhotoViewer(
                   context,
                   Uint8List(0),
                   title: item.label,
                   imageUrl: item.httpUrl,
+                );
+                */
+                showPhotoViewer(
+                  context,
+                  Uint8List(0),
+                  title: item.label,
+                  imageUrl: item.httpUrl,
+                  allowExternalNavigation: allowExternalNavigation,
                 );
               }
             }

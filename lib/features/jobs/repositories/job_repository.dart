@@ -11,6 +11,8 @@ import '../../../core/network/network_exceptions.dart';
 import '../../../core/database/daos/work_timing_history_dao.dart';
 import '../../../core/database/models/pending_attachment.dart';
 import '../../../core/database/models/work_timing_entry.dart';
+// Gene - Dec, 8, 2026: import DraftStorageService to clear report drafts on completion or reschedule
+import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/photo_storage_service.dart';
 import '../../../core/services/remote_photo_cache_service.dart';
 // Gene - Nov, 27, 2026: Added PowerSyncService import to detect replicated PowerSync mode.
@@ -471,6 +473,13 @@ class JobRepository {
     String? userName,
   }) async {
     final existing = await _dao.getJobById(id);
+    // Gene - Dec, 8, 2026: reject completing rescheduled or already-finished job orders
+    if (existing != null && existing.isViewOnlyOrder) {
+      return SyncResult(
+        success: false,
+        message: 'Cannot complete a rescheduled or completed job order.',
+      );
+    }
     final email = technicianEmail?.trim();
     DateTime? start;
     DateTime? end;
@@ -506,6 +515,8 @@ class JobRepository {
       endTimeStamp: end,
       isSynced: false,
     );
+    // Gene - Dec, 8, 2026: drop any saved local report draft once the job completes
+    await DraftStorageService.instance.clearDraft('job_report_$id');
     if (start != null && end != null) {
       try {
         await _api.updateTiming(
@@ -540,6 +551,8 @@ class JobRepository {
   /// Activate a job: Scheduled -> Activated.
   Future<void> activateJob(int id, {String? technicianEmail}) async {
     final existing = await _dao.getJobById(id);
+    // Gene - Dec, 8, 2026: ignore activation calls on rescheduled or already-finished jobs
+    if (existing != null && existing.isViewOnlyOrder) return;
     final email = technicianEmail?.trim();
     await _dao.activateJob(
       id,
@@ -556,6 +569,7 @@ class JobRepository {
   /// carries one of [RescheduleReasons] in `statusRemarks`; going back to
   /// Scheduled clears it. Written locally first and queued like every
   /// other edit.
+  /*
   Future<void> changeStatus(
     int id, {
     required JobStatus status,
@@ -569,6 +583,89 @@ class JobRepository {
       statusRemarks: status == JobStatus.rescheduled ? statusRemarks : '',
       isSynced: false,
     );
+    if (_isReplicatedMode()) return;
+    await syncWorker.refreshPendingCount();
+    unawaited(syncWorker.syncPendingJobs());
+  }
+  */
+  // Gene - Dec, 8, 2026: reject status edits on finished jobs and stop any active timer on reschedule
+  Future<void> changeStatus(
+    int id, {
+    required JobStatus status,
+    String? statusRemarks,
+    String? techId,
+    String? userName,
+    String? technicianEmail,
+  }) async {
+    assert(status == JobStatus.scheduled || status == JobStatus.rescheduled,
+        'changeStatus only moves between the open stages');
+    final existing = await _dao.getJobById(id);
+    if (existing != null && existing.isHistory) {
+      throw StateError(
+          'Cannot change status of a completed or activated job order.');
+    }
+
+    DateTime? start;
+    DateTime? end;
+    String? timingEntryId;
+    final email = technicianEmail?.trim() ?? existing?.assignedEmail?.trim();
+    if (status == JobStatus.rescheduled &&
+        existing != null &&
+        existing.isTimingInProgress) {
+      start = normalizeTimingTimestamp(existing.startTimeStamp) ??
+          DateTime.now().toUtc().subtract(const Duration(seconds: 1));
+      end = DateTime.now().toUtc();
+      if (!end.isAfter(start)) {
+        end = start.add(const Duration(seconds: 1));
+      }
+      final resolvedTechId = resolveTimingUserId(
+        override: techId,
+        fallbackEmail: email,
+      );
+      timingEntryId = await timingHistory?.recordFinish(
+        orderType: WorkTimingEntry.orderTypeJobOrder,
+        orderId: id,
+        orderReference: existing.ticketNumber,
+        customerName: existing.customerName,
+        userId: resolvedTechId,
+        userName: userName ?? resolveTimingUserName(fallbackEmail: email),
+        startTime: start,
+        endTime: end,
+        isSynced: false,
+      );
+    }
+
+    await _dao.updateStatusWithRemarks(
+      id,
+      status: status.wireValue,
+      statusRemarks: status == JobStatus.rescheduled ? statusRemarks : '',
+      startTimeStamp: start,
+      endTimeStamp: end,
+      isSynced: false,
+    );
+    if (status == JobStatus.rescheduled) {
+      await DraftStorageService.instance.clearDraft('job_report_$id');
+    }
+    if (start != null && end != null) {
+      try {
+        await _api.updateTiming(
+          joId: id,
+          techId: resolveTimingUserId(
+            override: techId,
+            fallbackEmail: email,
+          ),
+          startTime: start,
+          endTime: end,
+          idempotencyKey:
+              'jo_${id}_update_${end.toUtc().millisecondsSinceEpoch}',
+        );
+        if (timingEntryId != null) {
+          await timingHistory?.markSynced(timingEntryId, isSynced: true);
+        }
+      } catch (_) {
+        // Offline or server unavailable: timing stays saved on the local row and history.
+      }
+    }
     if (_isReplicatedMode()) return;
     await syncWorker.refreshPendingCount();
     unawaited(syncWorker.syncPendingJobs());
@@ -660,6 +757,10 @@ class JobRepository {
     String? userName,
   }) async {
     final existing = await _dao.getJobById(id);
+    // Gene - Dec, 8, 2026: block starting rescheduled or completed job orders
+    if (existing != null && !existing.canActivate) {
+      throw StateError('Cannot start a rescheduled or completed job order.');
+    }
     var now = DateTime.now().toUtc();
     final prevStart = normalizeTimingTimestamp(existing?.startTimeStamp);
     final prevEnd = normalizeTimingTimestamp(existing?.endTimeStamp);
@@ -837,6 +938,12 @@ class JobRepository {
     String? assignedEmail,
     Map<String, int>? materialsUsed,
   }) async {
+    // Gene - Dec, 8, 2026: block saving completion reports on rescheduled or finished jobs
+    final currentJob = await _dao.getJobById(id);
+    if (currentJob != null && currentJob.isViewOnlyOrder) {
+      throw StateError(
+          'Cannot save a completion report for a rescheduled or completed job order.');
+    }
     final photoStorage = PhotoStorageService.instance;
     final savedBox = await photoStorage.savePhotoLocally(boxReadingImage,
         tag: 'box_reading', entityId: id);
@@ -916,6 +1023,12 @@ class JobRepository {
     String? assignedEmail,
     Map<String, int>? materialsUsed,
   }) async {
+    // Gene - Dec, 8, 2026: block saving completion reports on rescheduled or finished jobs
+    final currentJob = await _dao.getJobById(id);
+    if (currentJob != null && currentJob.isViewOnlyOrder) {
+      throw StateError(
+          'Cannot save a completion report for a rescheduled or completed job order.');
+    }
     final photoStorage = PhotoStorageService.instance;
     final savedBox = await photoStorage.savePhotoLocally(boxReadingImage,
         tag: 'box_reading', entityId: id);
@@ -1000,6 +1113,12 @@ class JobRepository {
     String? assignedEmail,
     Map<String, int>? materialsUsed,
   }) async {
+    // Gene - Dec, 8, 2026: block saving completion reports on rescheduled or finished jobs
+    final currentJob = await _dao.getJobById(id);
+    if (currentJob != null && currentJob.isViewOnlyOrder) {
+      throw StateError(
+          'Cannot save a completion report for a rescheduled or completed job order.');
+    }
     final photoStorage = PhotoStorageService.instance;
     /*
     final savedBox = await photoStorage.savePhotoLocally(boxReadingImage,

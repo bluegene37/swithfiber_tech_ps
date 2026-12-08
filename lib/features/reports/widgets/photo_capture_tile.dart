@@ -361,6 +361,7 @@ class _PhotoViewerScreen extends StatefulWidget {
 */
 // Gene - Nov, 8, 2026: Support optional remote imageUrl in showPhotoViewer and ensure full-screen viewer is always closeable in both light and dark modes.
 /// Full-screen, pinch-to-zoom view of an inline or remote image with EXIF inspector.
+/*
 Future<void> showPhotoViewer(
   BuildContext context,
   Uint8List bytes, {
@@ -388,6 +389,40 @@ class _PhotoViewerScreen extends StatefulWidget {
     required this.bytes,
     required this.title,
     this.imageUrl,
+  });
+*/
+// Gene - Dec, 8, 2026: add allowExternalNavigation flag to hide Open Location in Maps on view-only records
+Future<void> showPhotoViewer(
+  BuildContext context,
+  Uint8List bytes, {
+  required String title,
+  String? imageUrl,
+  bool allowExternalNavigation = true,
+}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (ctx) => _PhotoViewerScreen(
+        bytes: bytes,
+        title: title,
+        imageUrl: imageUrl,
+        allowExternalNavigation: allowExternalNavigation,
+      ),
+    ),
+  );
+}
+
+class _PhotoViewerScreen extends StatefulWidget {
+  final Uint8List bytes;
+  final String title;
+  final String? imageUrl;
+  final bool allowExternalNavigation;
+
+  const _PhotoViewerScreen({
+    required this.bytes,
+    required this.title,
+    this.imageUrl,
+    this.allowExternalNavigation = true,
   });
 
   @override
@@ -575,7 +610,11 @@ class _PhotoViewerScreenState extends State<_PhotoViewerScreen> {
               const SizedBox(height: 16),
 
               // External Maps Action
+              /*
               if (meta?.hasGps == true)
+              */
+              // Gene - Dec, 8, 2026: hide external maps launch when viewing photos in read-only mode
+              if (widget.allowExternalNavigation && meta?.hasGps == true)
                 SizedBox(
                   width: double.infinity,
                   child: CupertinoButton(

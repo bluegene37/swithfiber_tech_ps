@@ -22,6 +22,9 @@ class JobCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final muted = isDark ? AppTheme.textSecondaryDark : AppTheme.textMuted;
+    // Gene - Dec, 8, 2026: lock card navigation, call, and detail tap on rescheduled, completed, or unstarted jobs
+    final isActionLocked = !job.isWorkUnlocked;
+    final canCall = !isActionLocked && (job.contactNumber?.isNotEmpty == true);
     final location = [
       job.address,
       if (job.barangay?.isNotEmpty == true) job.barangay!,
@@ -64,7 +67,10 @@ class JobCard extends StatelessWidget {
           children: [
             // Upper Card Content (Tappable for details)
             InkWell(
+              /*
               onTap: onTap,
+              */
+              onTap: isActionLocked ? null : onTap,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(12)),
               child: Padding(
@@ -287,7 +293,12 @@ class JobCard extends StatelessWidget {
                 Expanded(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    /*
                     onTap: () async {
+                    */
+                    onTap: isActionLocked
+                        ? null
+                        : () async {
                       final latLng = job.latLng;
                       /*
                       if (latLng != null) {
@@ -331,6 +342,7 @@ class JobCard extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                /*
                                 const Icon(
                                   CupertinoIcons.location_north_fill,
                                   size: 18,
@@ -341,6 +353,23 @@ class JobCard extends StatelessWidget {
                                   'Directions',
                                   style: context.text.labelLarge!.copyWith(
                                     color: AppTheme.brandInkOf(context),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                */
+                                Icon(
+                                  CupertinoIcons.location_north_fill,
+                                  size: 18,
+                                  color:
+                                      isActionLocked ? muted : AppTheme.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Directions',
+                                  style: context.text.labelLarge!.copyWith(
+                                    color: isActionLocked
+                                        ? muted
+                                        : AppTheme.brandInkOf(context),
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -364,6 +393,7 @@ class JobCard extends StatelessWidget {
                 Expanded(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    /*
                     onTap: () async {
                       if (job.contactNumber?.isNotEmpty == true) {
                         final uri = Uri.parse('tel:${job.contactNumber!}');
@@ -372,6 +402,15 @@ class JobCard extends StatelessWidget {
                         }
                       }
                     },
+                    */
+                    onTap: !canCall
+                        ? null
+                        : () async {
+                            final uri = Uri.parse('tel:${job.contactNumber!}');
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri);
+                            }
+                          },
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
                       child: Padding(
@@ -384,6 +423,7 @@ class JobCard extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                /*
                                 Icon(
                                   CupertinoIcons.phone_fill,
                                   size: 18,
@@ -396,6 +436,23 @@ class JobCard extends StatelessWidget {
                                   'Call',
                                   style: context.text.labelLarge!.copyWith(
                                     color: job.contactNumber?.isNotEmpty == true
+                                        ? AppTheme.successInkOf(context)
+                                        : muted,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                */
+                                Icon(
+                                  CupertinoIcons.phone_fill,
+                                  size: 18,
+                                  color:
+                                      canCall ? const Color(0xFF10B981) : muted,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Call',
+                                  style: context.text.labelLarge!.copyWith(
+                                    color: canCall
                                         ? AppTheme.successInkOf(context)
                                         : muted,
                                     fontWeight: FontWeight.w600,

@@ -499,6 +499,7 @@ void main() {
         ),
       );
 
+      /*
       // Rescheduled card: no Start button, no NEW tag, Navigate/Call/SMS/Details enabled, > locked.
       expect(find.byKey(const ValueKey('service_order_start_button_402')),
           findsNothing);
@@ -549,6 +550,54 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 8, 2026: Rescheduled card locks Navigate, Call, SMS, Details, and > while still letting techs expand inline details.
+      expect(find.byKey(const ValueKey('service_order_start_button_402')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('service_order_new_tag_402')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('service_order_new_tag_401')),
+          findsOneWidget);
+      expect(
+        tester
+            .widget<InkWell>(
+              find.byKey(const ValueKey('service_order_card_tap_402')),
+            )
+            .onTap,
+        isNull,
+      );
+      for (final actionKey in const [
+        'so_action_navigate_402',
+        'so_action_call_402',
+        'so_action_sms_402',
+        'so_action_details_402',
+      ]) {
+        expect(
+          tester.widget<StatusRailAction>(find.byKey(ValueKey(actionKey))).onTap,
+          isNull,
+          reason: '$actionKey must be disabled on Rescheduled SO 402',
+        );
+      }
+
+      // Scheduled card: Details is locked until Start.
+      expect(
+        tester
+            .widget<StatusRailAction>(
+              find.byKey(const ValueKey('so_action_details_401')),
+            )
+            .onTap,
+        isNull,
+      );
+
+      // Expanding Rescheduled SO 402 reveals inline details without opening detail screen.
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('service_order_expand_toggle_402')));
+      await tester
+          .tap(find.byKey(const ValueKey('service_order_expand_toggle_402')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ServiceOrderDetailScreen), findsNothing);
+      expect(find.textContaining('123 Fiber St'), findsWidgets);
+      expect(find.text('09170000101'), findsOneWidget);
 
       // Toggle "Show finished service orders" flag.
       final finishedSwitch =
@@ -567,7 +616,7 @@ void main() {
       expect(find.text('Start Again'), findsNothing);
       expect(find.byType(WorkTimingBar), findsNothing);
 
-      // Tap finished tile -> opens readOnly ServiceOrderDetailScreen with view-only banner.
+      // Tap finished tile -> opens readOnly ServiceOrderDetailScreen with view-only banner and no interactive actions.
       await tester.tap(find.byType(ServiceOrderHistoryTile));
       await tester.pumpAndSettle();
       expect(find.byType(ServiceOrderDetailScreen), findsOneWidget);
@@ -578,6 +627,21 @@ void main() {
       expect(find.text('Complete service order'), findsNothing);
       expect(find.byKey(const ValueKey('service_order_status_change')),
           findsNothing);
+      // Gene - Dec, 8, 2026: finished service order detail screen hides share, SMS, copy address, navigate, call, and NAP pole actions
+      for (final hiddenKey in const [
+        'service_order_share_report_button',
+        'service_order_detail_sms_button',
+        'service_order_copy_address_button',
+        'service_order_detail_navigate_button',
+        'service_order_detail_call_button',
+        'service_order_open_nap_pole_button',
+      ]) {
+        expect(
+          find.byKey(ValueKey(hiddenKey)),
+          findsNothing,
+          reason: '$hiddenKey must stay hidden on Finished SO 403',
+        );
+      }
     });
   });
 

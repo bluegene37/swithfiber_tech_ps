@@ -95,6 +95,8 @@ Future<void> _contact(
   required String actionLabel,
   required IconData icon,
 }) async {
+  // Gene - Dec, 8, 2026: block calling or texting on rescheduled and completed jobs
+  if (job.isViewOnlyOrder) return;
   final messenger = ScaffoldMessenger.of(context);
   final numbers = contactNumbersFor(job);
   if (numbers.isEmpty) {

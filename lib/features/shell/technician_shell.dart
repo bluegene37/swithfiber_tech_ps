@@ -510,8 +510,12 @@ class _TechnicianShellState extends State<TechnicianShell>
     if (_currentIndex != _tabScheduled) {
       setState(() => _currentIndex = _tabScheduled);
     }
+    /*
     // Gene - Nov, 26, 2026: Land on Today list instead of pushing unstarted JobOrderDetailScreen.
     if (job.canActivate && !job.isTimingInProgress) return;
+    */
+    // Gene - Dec, 8, 2026: keep alert banner from opening rescheduled, completed, or unstarted jobs
+    if (!job.isWorkUnlocked) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => JobOrderDetailScreen(
@@ -552,8 +556,12 @@ class _TechnicianShellState extends State<TechnicianShell>
     // Gene - Nov, 26, 2026: Land on Repairs list instead of pushing unstarted ServiceOrderDetailScreen.
     if (order.isOpen && !order.isTimingInProgress) return;
     */
+    /*
     // Gene - Nov, 29, 2026: Use canWork matching JobOrderDto.canActivate so view-only Rescheduled/Finished tickets can open details cleanly.
     if (order.canWork && !order.isTimingInProgress) return;
+    */
+    // Gene - Dec, 8, 2026: keep alert banner from opening rescheduled, finished, or unstarted service orders
+    if (!order.isWorkUnlocked) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ServiceOrderDetailScreen(

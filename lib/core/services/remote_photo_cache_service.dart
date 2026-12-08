@@ -95,4 +95,26 @@ class RemotePhotoCacheService {
       }
     } catch (_) {}
   }
+
+  // Gene - Dec, 8, 2026: wipe all cached remote site photos on logout or account switch
+  Future<void> invalidateAll() async {
+    try {
+      Directory base;
+      if (_customCacheDir != null) {
+        base = _customCacheDir!;
+      } else if (Platform.environment.containsKey('FLUTTER_TEST')) {
+        return;
+      } else {
+        try {
+          base = await getTemporaryDirectory();
+        } catch (_) {
+          base = Directory.systemTemp;
+        }
+      }
+      final root = Directory(p.join(base.path, 'remote_photos'));
+      if (root.existsSync()) {
+        await root.delete(recursive: true);
+      }
+    } catch (_) {}
+  }
 }

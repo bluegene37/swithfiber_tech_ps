@@ -238,7 +238,11 @@ class JobOrderDto {
   static final Map<int, String> _secondContactNumberCache = {};
   static final Map<int, String> _planNameCache = {};
 
+  /*
   @visibleForTesting
+  static void clearMemoryCaches() {
+  */
+  // Gene - Dec, 8, 2026: allow logout and account switch cleanup to call clearMemoryCaches directly
   static void clearMemoryCaches() {
     _subscriberEmailCache.clear();
     _secondContactNumberCache.clear();
@@ -500,12 +504,20 @@ class JobOrderDto {
   // Gene - Oct 3, 2026: Hide In Progress from open record list per user request (under admin checks before being dispatched).
   bool get isOpen => isScheduled || isRescheduled;
 
+  // Gene - Dec, 8, 2026: treat both Rescheduled status and onsite reschedule exception as view-only
+  bool get isRescheduledOrder =>
+      isRescheduled || siteException == SiteException.reschedule;
+  bool get isViewOnlyOrder => isHistory || isRescheduledOrder;
+
   /// Anything not yet in history can be activated.
   /*
   bool get canActivate => !isHistory;
   */
+  /*
   // Gene - Oct 6, 2026: Made rescheduled job orders view-only so they cannot be activated or reported on.
   bool get canActivate => !isHistory && !isRescheduled;
+  */
+  bool get canActivate => !isHistory && !isRescheduledOrder;
 
   // Gene - Nov, 25, 2026: Added Start/Finish work timing status getters to gate editing until Start and re-lock on Finish.
   WorkTimingStatus get workTimingStatus =>

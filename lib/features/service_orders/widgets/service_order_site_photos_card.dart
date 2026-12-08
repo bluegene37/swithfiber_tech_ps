@@ -26,13 +26,25 @@ class ServiceOrderSitePhotosCard extends StatefulWidget {
   final ServiceOrdersSignals signals;
   final ServiceOrderImagesDto? initialImagesForTesting;
   final ValueChanged<ServiceOrderImagesDto>? onImagesLoaded;
+  // Gene - Dec, 8, 2026: control external maps action in photo EXIF viewer
+  final bool allowExternalNavigation;
 
+  /*
   const ServiceOrderSitePhotosCard({
     super.key,
     required this.order,
     required this.signals,
     this.initialImagesForTesting,
     this.onImagesLoaded,
+  });
+  */
+  const ServiceOrderSitePhotosCard({
+    super.key,
+    required this.order,
+    required this.signals,
+    this.initialImagesForTesting,
+    this.onImagesLoaded,
+    this.allowExternalNavigation = true,
   });
 
   @override
@@ -298,6 +310,7 @@ class _ServiceOrderSitePhotosCardState extends State<ServiceOrderSitePhotosCard>
                 itemBuilder: (context, index) => _ServiceOrderPhotoTile(
                   item: items[index],
                   isDark: isDark,
+                  allowExternalNavigation: widget.allowExternalNavigation,
                 ),
               ),
           ],
@@ -399,10 +412,18 @@ class _ServiceOrderPhotoItem {
 class _ServiceOrderPhotoTile extends StatelessWidget {
   final _ServiceOrderPhotoItem item;
   final bool isDark;
+  final bool allowExternalNavigation;
 
+  /*
   const _ServiceOrderPhotoTile({
     required this.item,
     required this.isDark,
+  });
+  */
+  const _ServiceOrderPhotoTile({
+    required this.item,
+    required this.isDark,
+    this.allowExternalNavigation = true,
   });
 
   @override
@@ -413,13 +434,28 @@ class _ServiceOrderPhotoTile extends StatelessWidget {
       onTap: hasImg
           ? () {
               if (item.bytes != null) {
-                showPhotoViewer(context, item.bytes!, title: item.label);
+                // showPhotoViewer(context, item.bytes!, title: item.label);
+                showPhotoViewer(
+                  context,
+                  item.bytes!,
+                  title: item.label,
+                  allowExternalNavigation: allowExternalNavigation,
+                );
               } else if (item.httpUrl != null) {
+                /*
                 showPhotoViewer(
                   context,
                   Uint8List(0),
                   title: item.label,
                   imageUrl: item.httpUrl,
+                );
+                */
+                showPhotoViewer(
+                  context,
+                  Uint8List(0),
+                  title: item.label,
+                  imageUrl: item.httpUrl,
+                  allowExternalNavigation: allowExternalNavigation,
                 );
               }
             }

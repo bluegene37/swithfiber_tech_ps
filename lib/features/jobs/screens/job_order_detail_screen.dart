@@ -77,6 +77,10 @@ class JobOrderDetailScreen extends StatelessWidget {
     this.automaticallyImplyLeading = true,
   });
 
+  // Gene - Dec, 8, 2026: block contact, copy, navigation, and edit actions on view-only or locked jobs
+  bool _canActOnJob(JobOrderDto job) =>
+      !readOnly && !job.isViewOnlyOrder && job.isWorkUnlocked;
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -199,6 +203,7 @@ class JobOrderDetailScreen extends StatelessWidget {
                   !job.isRescheduled &&
                   job.siteException != SiteException.reschedule)
               */
+              /*
               if (!readOnly &&
                   job.hasCompletedReport &&
                   job.isWorkUnlocked &&
@@ -215,6 +220,22 @@ class JobOrderDetailScreen extends StatelessWidget {
                 tooltip: 'Copy Ticket Summary',
                 onPressed: () => _copyJobSummary(context, job, isDark),
               ),
+              */
+              // Gene - Dec, 8, 2026: hide Edit Completion Report and Copy Ticket Summary when job is view-only or locked
+              if (_canActOnJob(job) && job.hasCompletedReport)
+                IconButton(
+                  key: const ValueKey('appbar_edit_report_button'),
+                  icon: const Icon(Icons.edit_note_rounded, size: 24),
+                  tooltip: 'Edit Completion Report',
+                  onPressed: () => _handleOpenReport(context, job),
+                ),
+              if (_canActOnJob(job))
+                IconButton(
+                  key: const ValueKey('job_detail_copy_summary_button'),
+                  icon: const Icon(Icons.share_outlined, size: 24),
+                  tooltip: 'Copy Ticket Summary',
+                  onPressed: () => _copyJobSummary(context, job, isDark),
+                ),
             ],
           ),
           // The screen's one red verb (DESIGN.md): fill the report, then
@@ -250,9 +271,27 @@ class JobOrderDetailScreen extends StatelessWidget {
               ? null
               : StickyActionBar(
           */
+          /*
           bottomNavigationBar: readOnly ||
                   !job.isWorkUnlocked ||
                   job.siteException == SiteException.reschedule
+              ? null
+              : StickyActionBar(
+                  label: job.hasCompletedReport
+                      ? 'Complete job'
+                      : 'Fill completion report',
+                  icon: job.hasCompletedReport
+                      ? Icons.check_circle_rounded
+                      : Icons.assignment_turned_in_rounded,
+                  why: job.hasCompletedReport
+                      ? 'Report filed · ready to complete'
+                      : 'Step 1 of 2 · a completion report is required',
+                  onPressed: job.hasCompletedReport
+                      ? () => _handleComplete(context, job, isDark)
+                      : () => _handleOpenReport(context, job),
+                ),
+          */
+          bottomNavigationBar: !_canActOnJob(job)
               ? null
               : StickyActionBar(
                   label: job.hasCompletedReport
@@ -272,11 +311,24 @@ class JobOrderDetailScreen extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(
                 16, 12, 16, 16 + MediaQuery.of(context).padding.bottom),
             children: [
+              /*
               // Gene - Nov, 25, 2026: Show Start/Finish lock banner when Job Order editing/reporting is locked.
               if (!readOnly &&
                   job.canActivate &&
                   job.siteException != SiteException.reschedule &&
                   !job.isTimingInProgress)
+                WorkTimingLockBanner(
+                  key: const ValueKey('job_timing_lock_banner'),
+                  status: job.workTimingStatus,
+                  startTime: job.startTimeStamp,
+                  endTime: job.endTimeStamp,
+                ),
+              */
+              // Gene - Dec, 8, 2026: show locked notice on rescheduled/completed jobs and timing banner on unstarted active jobs
+              if (readOnly || job.isViewOnlyOrder) ...[
+                _buildLockedViewOnlyBanner(context, job, isDark),
+                const SizedBox(height: 12),
+              ] else if (!job.isTimingInProgress)
                 WorkTimingLockBanner(
                   key: const ValueKey('job_timing_lock_banner'),
                   status: job.workTimingStatus,
@@ -289,7 +341,10 @@ class JobOrderDetailScreen extends StatelessWidget {
               const SizedBox(height: 14),
 
               // What the technician reads on the ladder.
+              /*
               _buildPlantLine(context, job),
+              */
+              _buildPlantLine(context, job, canAct: _canActOnJob(job)),
               const SizedBox(height: 14),
 
 /*
@@ -314,7 +369,10 @@ class JobOrderDetailScreen extends StatelessWidget {
               */
               // Gene - Oct 13, 2026: Removed on-site records & verification card from details per user request.
 
+              /*
               _buildCustomerCard(context, job, isDark),
+              */
+              _buildCustomerCard(context, job, isDark, canAct: _canActOnJob(job)),
               const SizedBox(height: 14),
 
               _buildLocationAndGpsCard(context, job, isDark),
@@ -324,9 +382,16 @@ class JobOrderDetailScreen extends StatelessWidget {
               const SizedBox(height: 14),
 
               // Gene - Nov 5, 2026: Rendered Site Photo Proofs card fetching from GET /api/JobOrders/{id}/GetJobOrderImage with refresh and zoom.
+              /*
               JobSitePhotosCard(
                 job: job,
                 jobsSignals: jobsSignals,
+              ),
+              */
+              JobSitePhotosCard(
+                job: job,
+                jobsSignals: jobsSignals,
+                allowExternalNavigation: _canActOnJob(job),
               ),
               const SizedBox(height: 14),
 
@@ -342,9 +407,16 @@ class JobOrderDetailScreen extends StatelessWidget {
                 const SizedBox(height: 14),
               ],
 
+              /*
               RadiusConnectionCard(
                 accountName: _radiusAccountOf(job),
                 subscriberName: job.customerName,
+              ),
+              */
+              RadiusConnectionCard(
+                accountName: _radiusAccountOf(job),
+                subscriberName: job.customerName,
+                readOnly: !_canActOnJob(job),
               ),
               const SizedBox(height: 14),
 
@@ -458,7 +530,15 @@ class JobOrderDetailScreen extends StatelessWidget {
 
   /// One mono line of plant ids: `LCP 173 · NAP 008 · PORT 05 · VLAN 0`.
   /// A zero or blank id reads "Unassigned"; it is never shown as "0".
+  /*
   Widget _buildPlantLine(BuildContext context, JobOrderDto job) {
+  */
+  // Gene - Dec, 8, 2026: hide Open NAP pole action when job is view-only or locked
+  Widget _buildPlantLine(
+    BuildContext context,
+    JobOrderDto job, {
+    required bool canAct,
+  }) {
     // The server writes "0" for an id that is not assigned yet.
     String? clean(String? raw, String prefix) {
       final v = raw
@@ -544,7 +624,11 @@ class JobOrderDetailScreen extends StatelessWidget {
               ],
             ),
             // Gene - Nov, 23, 2026: One-tap deep link from assigned NAP to its Plant pole details.
+            /*
             if (lcpNapSignals != null)
+            */
+            // Gene - Dec, 8, 2026: only offer NAP pole navigation on active unlocked jobs
+            if (canAct && lcpNapSignals != null)
               Builder(
                 builder: (context) {
                   final matched = findMatchingNapLocation(
@@ -782,12 +866,23 @@ class JobOrderDetailScreen extends StatelessWidget {
               _buildActivatedNote(context, job, isDark),
             */
             // Gene - Oct 6, 2026: Keep status row visible for rescheduled jobs and show view-only note without offering reporting.
+            /*
             if (!readOnly && (job.canActivate || job.isRescheduled)) ...[
               _buildStatusRow(context, job),
               const SizedBox(height: 12),
             ],
 
             if (job.isRescheduled)
+              _buildRescheduledNote(context, isDark)
+            else if (readOnly)
+              _buildViewOnlyNote(context, isDark)
+            */
+            if (!readOnly && (job.canActivate || job.isRescheduledOrder)) ...[
+              _buildStatusRow(context, job),
+              const SizedBox(height: 12),
+            ],
+
+            if (job.isRescheduledOrder)
               _buildRescheduledNote(context, isDark)
             else if (readOnly)
               _buildViewOnlyNote(context, isDark)
@@ -847,7 +942,10 @@ class JobOrderDetailScreen extends StatelessWidget {
         */
         // Gene - Oct 6, 2026: Lock status editing on rescheduled jobs by hiding the Change button.
         // Gene - Nov, 25, 2026: Also require active Start/Finish work unlock to change status.
+        /*
         if (!readOnly && job.isWorkUnlocked)
+        */
+        if (_canActOnJob(job))
           TextButton.icon(
             key: const ValueKey('job_status_change'),
             onPressed: () => _handleChangeStatus(context, job),
@@ -860,6 +958,8 @@ class JobOrderDetailScreen extends StatelessWidget {
 
   Future<void> _handleChangeStatus(
       BuildContext context, JobOrderDto job) async {
+    // Gene - Dec, 8, 2026: reject status changes when job is view-only or locked
+    if (!_canActOnJob(job)) return;
     final messenger = ScaffoldMessenger.of(context);
     final change = await StatusChangeSheet.show(
       context,
@@ -1079,8 +1179,17 @@ class JobOrderDetailScreen extends StatelessWidget {
     );
   }
 
+  /*
   Widget _buildCustomerCard(
       BuildContext context, JobOrderDto job, bool isDark) {
+  */
+  // Gene - Dec, 8, 2026: hide SMS and Copy Address controls when job is view-only or locked
+  Widget _buildCustomerCard(
+    BuildContext context,
+    JobOrderDto job,
+    bool isDark, {
+    required bool canAct,
+  }) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -1209,6 +1318,7 @@ class JobOrderDetailScreen extends StatelessWidget {
                 isDark,
                 title: 'Front House Image',
                 icon: CupertinoIcons.house_fill,
+                allowExternalNavigation: canAct,
               ),
             ],
             // Gene - Oct 13, 2026: Display Installation Landmark photo if present and distinct from houseFront.
@@ -1222,8 +1332,10 @@ class JobOrderDetailScreen extends StatelessWidget {
                 isDark,
                 title: 'Installation Landmark',
                 icon: Icons.photo_camera_outlined,
+                allowExternalNavigation: canAct,
               ),
             ],
+            /*
             const SizedBox(height: 14),
             Divider(
                 height: 1,
@@ -1259,6 +1371,41 @@ class JobOrderDetailScreen extends StatelessWidget {
                 ),
               ],
             ),
+            */
+            if (canAct) ...[
+              const SizedBox(height: 14),
+              Divider(
+                  height: 1,
+                  color: isDark ? AppTheme.borderDark : AppTheme.borderLight),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (job.contactNumber != null &&
+                      job.contactNumber!.isNotEmpty) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('job_detail_sms_button'),
+                        onPressed: () => _promptContact(
+                            context, job.contactNumber!,
+                            isCall: false, job: job, isDark: isDark),
+                        icon: const Icon(Icons.sms_outlined, size: 24),
+                        label: const Text('SMS'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  IconButton(
+                    key: const ValueKey('job_detail_copy_address_button'),
+                    tooltip: 'Copy Address',
+                    icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 24),
+                    onPressed: () => _copyAddress(context, job, isDark),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -1282,10 +1429,18 @@ class JobOrderDetailScreen extends StatelessWidget {
   }
 
   // Gene - Oct 13, 2026: Added title and icon parameters to display Front House Image or Installation Landmark in details.
+  /*
   Widget _buildLandmarkPhotoPreview(
       BuildContext context, String landmark, bool isDark,
       {String title = 'Installation Landmark',
       IconData icon = Icons.photo_camera_outlined}) {
+  */
+  // Gene - Dec, 8, 2026: forward allowExternalNavigation and open cloud image URLs in-app instead of external browser
+  Widget _buildLandmarkPhotoPreview(
+      BuildContext context, String landmark, bool isDark,
+      {String title = 'Installation Landmark',
+      IconData icon = Icons.photo_camera_outlined,
+      bool allowExternalNavigation = true}) {
     final clean = landmark.trim();
     final bytes = PhotoStorageService.instance.resolveBytes(clean) ??
         DataUrl.decode(clean);
@@ -1338,11 +1493,28 @@ class JobOrderDetailScreen extends StatelessWidget {
                 /*
                 showPhotoViewer(context, bytes, title: 'Installation Landmark');
                 */
+                /*
                 // Gene - Oct 13, 2026: Pass preview title to full-screen photo viewer.
                 showPhotoViewer(context, bytes, title: title);
+                */
+                showPhotoViewer(
+                  context,
+                  bytes,
+                  title: title,
+                  allowExternalNavigation: allowExternalNavigation,
+                );
               } else if (isHttp) {
+                /*
                 launchUrl(Uri.parse(clean),
                     mode: LaunchMode.externalApplication);
+                */
+                showPhotoViewer(
+                  context,
+                  Uint8List(0),
+                  title: title,
+                  imageUrl: clean,
+                  allowExternalNavigation: allowExternalNavigation,
+                );
               }
             },
             child: SizedBox(
@@ -1912,6 +2084,8 @@ class JobOrderDetailScreen extends StatelessWidget {
   */
 
   Future<void> _openNavigation(JobOrderDto job) async {
+    // Gene - Dec, 8, 2026: block navigation on view-only or locked jobs
+    if (!_canActOnJob(job)) return;
     final latLng = job.latLng;
     if (latLng != null) {
       await MapNavigationService.navigateToCoordinates(
@@ -2494,9 +2668,14 @@ class JobOrderDetailScreen extends StatelessWidget {
       return;
     }
     */
+    /*
     if (!job.isWorkUnlocked ||
         job.isRescheduled ||
         job.siteException == SiteException.reschedule) {
+      return;
+    }
+    */
+    if (!_canActOnJob(job)) {
       return;
     }
     if (onOpenReport != null) {
@@ -2664,6 +2843,49 @@ class JobOrderDetailScreen extends StatelessWidget {
     );
   }
 
+  // Gene - Dec, 8, 2026: top locked notice shown on rescheduled or completed job order details
+  Widget _buildLockedViewOnlyBanner(
+      BuildContext context, JobOrderDto job, bool isDark) {
+    final isResched = job.isRescheduledOrder;
+    final ink = isResched
+        ? AppTheme.warningInkOf(context)
+        : AppTheme.secondaryInkOf(context);
+    final bg = isResched
+        ? (isDark ? const Color(0xFF3B2506) : AppTheme.warningSubtle)
+        : (isDark ? AppTheme.darkInput : AppTheme.lightBg);
+    final border = isResched
+        ? (isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A))
+        : (isDark ? AppTheme.borderDark : AppTheme.borderLight);
+    return Container(
+      key: const ValueKey('job_detail_locked_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isResched ? Icons.event_repeat_rounded : Icons.lock_outline_rounded,
+            size: 20,
+            color: ink,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              isResched
+                  ? 'Rescheduled record: contact, navigation, copy, and editing are disabled.'
+                  : 'Completed record: contact, navigation, copy, and editing are disabled.',
+              style: context.text.bodySmall!.copyWith(color: ink),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // Gene - Oct 6, 2026: Notice explaining that a rescheduled job is view-only and cannot be reported on or completed.
   Widget _buildRescheduledNote(BuildContext context, bool isDark) {
     return Container(
@@ -2737,8 +2959,12 @@ class JobOrderDetailScreen extends StatelessWidget {
   /// history, so it deserves a second look.
   Future<void> _handleComplete(
       BuildContext context, JobOrderDto job, bool isDark) async {
+    /*
     // Gene - Nov, 26, 2026: Prevent completing a job order unless it is actively started (unlocked).
     if (!job.isWorkUnlocked) return;
+    */
+    // Gene - Dec, 8, 2026: require editable unlocked job before completing
+    if (!_canActOnJob(job)) return;
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
@@ -2781,6 +3007,8 @@ class JobOrderDetailScreen extends StatelessWidget {
   }
 
   void _copyJobSummary(BuildContext context, JobOrderDto job, bool isDark) {
+    // Gene - Dec, 8, 2026: block copying ticket summary on view-only or locked jobs
+    if (!_canActOnJob(job)) return;
     final text = 'Switch Fiber JO: ${job.ticketNumber}\n'
         'Customer: ${job.customerName}\n'
         'Plan: ${job.planName ?? "Fiber"}\n'
@@ -2799,6 +3027,8 @@ class JobOrderDetailScreen extends StatelessWidget {
   }
 
   void _copyAddress(BuildContext context, JobOrderDto job, bool isDark) {
+    // Gene - Dec, 8, 2026: block copying address sheet on view-only or locked jobs
+    if (!_canActOnJob(job)) return;
     final addr =
         '${job.address}${job.barangay != null ? ', ${job.barangay}' : ''}${job.city != null ? ', ${job.city}' : ''}';
 
@@ -2915,6 +3145,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     JobOrderDto? job,
     required bool isDark,
   }) {
+    // Gene - Dec, 8, 2026: block calling or messaging on view-only or locked jobs
+    if (readOnly || (job != null && !_canActOnJob(job))) return;
     // SMS opens its own sheet so the technician can edit the message before
     // it reaches the phone's messaging app. The suggested wording is a
     // starting point, not a script: a subscriber who is already waiting, or
@@ -2965,6 +3197,8 @@ class JobOrderDetailScreen extends StatelessWidget {
   /// Opens the phone's messaging app with [body] already filled in.
   void _composeSms(
       BuildContext context, String phone, JobOrderDto job, bool isDark) {
+    // Gene - Dec, 8, 2026: block SMS compose sheet on view-only or locked jobs
+    if (!_canActOnJob(job)) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,

@@ -292,6 +292,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     final signals = ReportSignals();
+    /*
     final job = JobOrderDto(
       id: 20,
       ticketNumber: 'SF-20',
@@ -299,6 +300,17 @@ void main() {
       address: 'Block 5 Lot 12',
       username: 'accountt0601261206',
       status: 'Scheduled',
+    );
+    */
+    // Gene - Dec, 8, 2026: unlock copy and submission controls on this test fixture by marking the job started
+    final job = JobOrderDto(
+      id: 20,
+      ticketNumber: 'SF-20',
+      customerName: 'Maria Santos',
+      address: 'Block 5 Lot 12',
+      username: 'accountt0601261206',
+      status: 'Scheduled',
+      startTimeStamp: DateTime.utc(2026, 10, 13, 8, 0),
     );
     signals.setJobOrder(job);
 

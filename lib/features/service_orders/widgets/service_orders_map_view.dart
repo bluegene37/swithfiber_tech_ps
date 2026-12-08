@@ -457,6 +457,7 @@ class _ServiceOrdersMapViewState extends State<ServiceOrdersMapView> {
                           final isTimingLocked = selected.isOpen &&
                               !selected.isTimingInProgress;
                           */
+                          /*
                           // Gene - Nov, 29, 2026: Unlock Navigate and Open Ticket on view-only Rescheduled/Finished map pins matching JobsMapView.
                           final isTimingLocked =
                               selected.canWork && !selected.isTimingInProgress;
@@ -495,6 +496,60 @@ class _ServiceOrdersMapViewState extends State<ServiceOrdersMapView> {
                                   label: Text(isTimingLocked
                                       ? 'Start ticket first'
                                       : 'Open Ticket'),
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                          */
+                          // Gene - Dec, 8, 2026: lock Navigate and Open Ticket on rescheduled and finished repair map pins
+                          final isActionLocked = !selected.isWorkUnlocked;
+                          final openLabel = selected.isRescheduled
+                              ? 'Rescheduled (locked)'
+                              : selected.isHistory
+                                  ? 'Finished (locked)'
+                                  : isActionLocked
+                                      ? 'Start ticket first'
+                                      : 'Open Ticket';
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  key: const ValueKey(
+                                      'repairs_map_navigate_button'),
+                                  onPressed: isActionLocked
+                                      ? null
+                                      : () => MapNavigationService.navigateTo(
+                                            selected.latLng!,
+                                            label: selected.fullName,
+                                            context: context,
+                                          ),
+                                  icon: const Icon(Icons.navigation_rounded,
+                                      size: 20),
+                                  label: const Text('Navigate'),
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  key:
+                                      const ValueKey('repairs_map_open_button'),
+                                  onPressed: isActionLocked
+                                      ? null
+                                      : () =>
+                                          widget.onOpenTicket?.call(selected),
+                                  icon: const Icon(Icons.open_in_new_rounded,
+                                      size: 20),
+                                  label: Text(
+                                    openLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                   style: OutlinedButton.styleFrom(
                                     minimumSize: const Size(0, 48),
                                   ),

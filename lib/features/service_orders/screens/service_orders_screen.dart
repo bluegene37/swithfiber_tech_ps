@@ -93,7 +93,12 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
   }
 
   void _openOrderDetail(ServiceOrderDto order) {
+    /*
     if (!_showFinished && order.canWork && !order.isTimingInProgress) return;
+    */
+    // Gene - Dec, 8, 2026: block opening non-history tickets unless unlocked by Start
+    if (!_showFinished && !order.isWorkUnlocked) return;
+    if (_showFinished && !order.isHistory) return;
     widget.signals.markOrderAsRead(order.id);
     Navigator.of(context).push(
       MaterialPageRoute(

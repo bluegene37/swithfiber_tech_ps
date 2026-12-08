@@ -680,6 +680,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   Future<void> _handleSubmit() async {
     final rep = widget.reportSignals;
 
+    /*
     // Gene - Nov, 26, 2026: Block completion report submission if the selected Job Order has not been started yet (or is finished).
     final currentJob = rep.selectedJobOrder.value;
     if (currentJob != null && !currentJob.isWorkUnlocked) {
@@ -688,6 +689,25 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         SnackBar(
           content: const Text(
               'Start this job order before submitting a completion report.'),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    */
+    // Gene - Dec, 8, 2026: block report submission on view-only or locked job orders
+    final currentJob = rep.selectedJobOrder.value;
+    if (currentJob != null &&
+        (currentJob.isViewOnlyOrder || !currentJob.isWorkUnlocked)) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            currentJob.isViewOnlyOrder
+                ? 'This job order is view-only and cannot be modified.'
+                : 'Start this job order before submitting a completion report.',
+          ),
           backgroundColor: AppTheme.danger,
           behavior: SnackBarBehavior.floating,
         ),
@@ -912,9 +932,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     return SignalBuilder(
       builder: (context) {
         final submitting = rep.isSubmitting.value;
+        /*
         // Gene - Nov, 26, 2026: Show timing lock banner at the top of CreateReportScreen if job is not started/unlocked.
         final selectedJob = rep.selectedJobOrder.value;
         final isTimingLocked = selectedJob != null && !selectedJob.isWorkUnlocked;
+        */
+        // Gene - Dec, 8, 2026: treat view-only jobs as locked on CreateReportScreen
+        final selectedJob = rep.selectedJobOrder.value;
+        final isTimingLocked = selectedJob != null &&
+            (selectedJob.isViewOnlyOrder || !selectedJob.isWorkUnlocked);
         return PopScope(
           canPop: !_hasUnsavedChanges || submitting,
           onPopInvokedWithResult: (didPop, _) {
@@ -1019,6 +1045,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
               onPressed: submitting ? null : _handleSubmit,
             );
             */
+            /*
             // Gene - Nov, 26, 2026: Disable Save report button when selected job order is not started/unlocked.
             final selectedJob = rep.selectedJobOrder.value;
             final isTimingLocked =
@@ -1028,6 +1055,23 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
               icon: Icons.check_circle_outline_rounded,
               why: isTimingLocked
                   ? 'Locked until started · go back and tap Start on the job order'
+                  : (missing.isEmpty
+                      ? 'All steps done · saved on the phone first, sent when online'
+                      : 'Missing: ${missing.join(' · ')}'),
+              onPressed: (submitting || isTimingLocked) ? null : _handleSubmit,
+            );
+            */
+            // Gene - Dec, 8, 2026: keep Save report disabled on view-only or locked job orders
+            final selectedJob = rep.selectedJobOrder.value;
+            final isTimingLocked = selectedJob != null &&
+                (selectedJob.isViewOnlyOrder || !selectedJob.isWorkUnlocked);
+            return StickyActionBar(
+              label: submitting ? 'Saving…' : 'Save report',
+              icon: Icons.check_circle_outline_rounded,
+              why: isTimingLocked
+                  ? (selectedJob.isViewOnlyOrder
+                      ? 'View only · this job order cannot be edited'
+                      : 'Locked until started · go back and tap Start on the job order')
                   : (missing.isEmpty
                       ? 'All steps done · saved on the phone first, sent when online'
                       : 'Missing: ${missing.join(' · ')}'),
@@ -1544,8 +1588,16 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                           );
                         },
                         */
+                        /*
                         // Gene - Oct 13, 2026: Disable copy button if username is empty.
                         onPressed: job.radiusUsername.trim().isEmpty
+                            ? null
+                            : () {
+                        */
+                        // Gene - Dec, 8, 2026: also disable copying RADIUS username when job is view-only or locked
+                        onPressed: (job.radiusUsername.trim().isEmpty ||
+                                job.isViewOnlyOrder ||
+                                !job.isWorkUnlocked)
                             ? null
                             : () {
                                 Clipboard.setData(

@@ -18,8 +18,18 @@ class JobPhotoGallery extends StatelessWidget {
   final JobOrderDto job;
   // Gene - Nov 5, 2026: Added optional serverImages to support rendering base64 photo proofs from GetJobOrderImage.
   final JobOrderImagesDto? serverImages;
+  // Gene - Dec, 8, 2026: control external map launch from photo EXIF sheet
+  final bool allowExternalNavigation;
 
+  /*
   const JobPhotoGallery({super.key, required this.job, this.serverImages});
+  */
+  const JobPhotoGallery({
+    super.key,
+    required this.job,
+    this.serverImages,
+    this.allowExternalNavigation = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -83,9 +93,19 @@ class JobPhotoGallery extends StatelessWidget {
           label: label,
           bytes: bytes,
           isDark: isDark,
+          /*
           onTap: bytes == null
               ? null
               : () => showPhotoViewer(context, bytes, title: label),
+          */
+          onTap: bytes == null
+              ? null
+              : () => showPhotoViewer(
+                    context,
+                    bytes,
+                    title: label,
+                    allowExternalNavigation: allowExternalNavigation,
+                  ),
         );
       },
     );

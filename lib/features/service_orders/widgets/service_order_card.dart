@@ -629,6 +629,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
   */
   // Gene - Nov, 29, 2026: Forward readOnly and initialOrder to ServiceOrderDetailScreen so finished/rescheduled tickets always open cleanly in view-only mode.
   void _openDetails(ServiceOrderDto order) {
+    // Gene - Dec, 8, 2026: block opening non-history details unless ticket is unlocked
+    if (!widget.readOnly && !order.isWorkUnlocked) return;
     widget.signals.markOrderAsRead(order.id);
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -748,9 +750,13 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
     /*
     final isTimingLocked = order.isOpen && !order.isTimingInProgress;
     */
+    /*
     // Gene - Nov, 29, 2026: Lock Navigate/Call/SMS/Details only for workable (open, non-rescheduled) tickets before Start; Rescheduled and Finished tickets stay view-only unlocked like Job Orders.
     final isTimingLocked =
         !widget.readOnly && order.canWork && !order.isTimingInProgress;
+    */
+    // Gene - Dec, 8, 2026: lock Navigate, Call, SMS, Details, and Copy contact on rescheduled and finished service orders
+    final isActionLocked = widget.readOnly || !order.isWorkUnlocked;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isUrgent = order.isUrgent;
     final (statusLabel, railColor, statusInk) = _statusVisuals(context, order);
@@ -952,6 +958,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       */
       // Gene - Nov, 29, 2026: Lock trailing report shortcut on Rescheduled, unstarted, and finished Service Orders (and add Copy contact in expanded body) matching Job Order _JobRow.
       trailing: () {
+        /*
         final isTrailingLocked =
             widget.readOnly || order.isRescheduled || isTimingLocked;
         final trailingTooltip = widget.readOnly
@@ -959,6 +966,18 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
             : order.isRescheduled
                 ? 'Rescheduled (report locked)'
                 : isTimingLocked
+                    ? (order.isTimingFinished
+                        ? 'Work finished (tap Start Again to open)'
+                        : 'Tap Start to open ticket')
+                    : 'Open repair ticket';
+        */
+        final isTrailingLocked =
+            widget.readOnly || order.isRescheduled || isActionLocked;
+        final trailingTooltip = widget.readOnly
+            ? 'View only'
+            : order.isRescheduled
+                ? 'Rescheduled (report locked)'
+                : isActionLocked
                     ? (order.isTimingFinished
                         ? 'Work finished (tap Start Again to open)'
                         : 'Tap Start to open ticket')
@@ -1006,10 +1025,17 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                   ),
                 if (order.contactNumber.trim().isNotEmpty ||
                     order.emailAddress.trim().isNotEmpty)
+                  /*
                   _ServiceContactLines(
                     phone: order.contactNumber.trim(),
                     email: order.emailAddress.trim(),
                     enabled: !isTimingLocked,
+                  ),
+                  */
+                  _ServiceContactLines(
+                    phone: order.contactNumber.trim(),
+                    email: order.emailAddress.trim(),
+                    enabled: !isActionLocked,
                   ),
               ],
             )
@@ -1136,6 +1162,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
               );
             })
           : null,
+      /*
       actions: [
         StatusRailAction(
           key: ValueKey('so_action_navigate_${order.id}'),
@@ -1203,6 +1230,76 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
           icon: Icons.assignment_outlined,
           label: 'Details',
           onTap: isTimingLocked ? null : () => _openDetails(order),
+        ),
+      ],
+      */
+      actions: [
+        StatusRailAction(
+          key: ValueKey('so_action_navigate_${order.id}'),
+          icon: Icons.navigation_rounded,
+          label: 'Navigate',
+          onTap: isActionLocked
+              ? null
+              : () async {
+                  signals.markOrderAsRead(order.id);
+                  final latLng = order.latLng;
+                  if (latLng != null) {
+                    await MapNavigationService.navigateTo(
+                      latLng,
+                      label: order.fullName,
+                      context: context,
+                    );
+                  } else {
+                    final fullAddr =
+                        '${order.address}${order.barangay != null ? ", ${order.barangay}" : ""}${order.city != null ? ", ${order.city}" : ""}, Philippines';
+                    await MapNavigationService.navigateToAddress(
+                      fullAddr,
+                      context: context,
+                    );
+                  }
+                },
+        ),
+        StatusRailAction(
+          key: ValueKey('so_action_call_${order.id}'),
+          icon: Icons.call_rounded,
+          label: 'Call',
+          onTap: (isActionLocked || order.contactNumber.isEmpty)
+              ? null
+              : () async {
+                  signals.markOrderAsRead(order.id);
+                  final uri = Uri.parse('tel:${order.contactNumber}');
+                  if (await canLaunchUrl(uri)) {
+                    await launchUrl(uri);
+                  }
+                },
+        ),
+        StatusRailAction(
+          key: ValueKey('so_action_sms_${order.id}'),
+          icon: Icons.sms_rounded,
+          label: 'SMS',
+          onTap: (isActionLocked || order.contactNumber.trim().isEmpty)
+              ? null
+              : () async {
+                  signals.markOrderAsRead(order.id);
+                  final raw = order.contactNumber.trim();
+                  final clean = raw.replaceAll(RegExp(r'[^0-9+]'), '');
+                  final body =
+                      'Good day ${order.fullName}, Switch Fiber Technician is arriving shortly for repair ticket $soCode.';
+                  final uri = Uri(
+                    scheme: 'sms',
+                    path: clean.isNotEmpty ? clean : raw,
+                    queryParameters: {'body': body},
+                  );
+                  try {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  } catch (_) {}
+                },
+        ),
+        StatusRailAction(
+          key: ValueKey('so_action_details_${order.id}'),
+          icon: Icons.assignment_outlined,
+          label: 'Details',
+          onTap: isActionLocked ? null : () => _openDetails(order),
         ),
       ],
     );

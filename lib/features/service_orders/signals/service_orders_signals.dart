@@ -11,6 +11,8 @@ import '../../../core/constants/app_constants.dart';
 // Gene - Nov, 28, 2026: Added NetworkExceptions import for 403 NOT_ASSIGNED handling.
 import '../../../core/network/network_exceptions.dart';
 // Gene - Nov, 23, 2026: Added LocationService for Nearest-first repair sorting.
+// Gene - Dec, 8, 2026: import DraftStorageService to drop drafts when rescheduling or finishing tickets
+import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/remote_photo_cache_service.dart';
 import '../../../core/services/sound_service.dart';
@@ -1235,6 +1237,24 @@ class ServiceOrdersSignals {
     isSyncing.value = true;
     syncError.value = null;
 
+    // Gene - Dec, 8, 2026: reject completion or edits on orders that are already rescheduled or finished
+    /*
+    final existingOrder =
+        (dao != null ? await dao!.getOrderById(updated.id) : null) ??
+            allOrders.value.where((o) => o.id == updated.id).firstOrNull;
+    */
+    // Gene - Dec, 8, 2026: check in-memory orders first so submitCompletion avoids an extra SQLite round-trip before writing
+    final existingOrder =
+        allOrders.value.where((o) => o.id == updated.id).firstOrNull ??
+            (dao != null ? await dao!.getOrderById(updated.id) : null);
+    if (existingOrder != null &&
+        (existingOrder.isHistory || existingOrder.isRescheduled)) {
+      syncError.value =
+          'This service order is view-only and cannot be modified.';
+      isSyncing.value = false;
+      return false;
+    }
+
     // Offload Base64 photos & signatures to disk files before SQLite write
     final photoStorage = PhotoStorageService.instance;
     /*
@@ -1280,6 +1300,10 @@ class ServiceOrdersSignals {
       // Optimistic local persist; PowerSync or the sync worker pushes it to the server.
       await dao!.insertOrUpdateOrder(prepared, synced: false);
       if (_isReplicatedMode()) {
+        if (prepared.isHistory || prepared.isRescheduled) {
+          await DraftStorageService.instance
+              .clearDraft('service_order_${updated.id}');
+        }
         isSyncing.value = false;
         return true;
       }
@@ -1287,6 +1311,10 @@ class ServiceOrdersSignals {
       await syncWorker?.refreshPendingCount();
       // Proactively trigger background sync
       unawaited(syncWorker?.syncPendingOrders());
+      if (prepared.isHistory || prepared.isRescheduled) {
+        await DraftStorageService.instance
+            .clearDraft('service_order_${updated.id}');
+      }
       isSyncing.value = false;
       return true;
     }
@@ -1383,6 +1411,10 @@ class ServiceOrdersSignals {
       _imagesCache.remove(updated.id);
       */
       clearImagesCache(updated.id);
+      if (prepared.isHistory || prepared.isRescheduled) {
+        await DraftStorageService.instance
+            .clearDraft('service_order_${updated.id}');
+      }
       isSyncing.value = false;
       return true;
     }
@@ -1435,6 +1467,10 @@ class ServiceOrdersSignals {
       _upsertInMemoryOrder(prepared);
       await dao!.insertOrUpdateOrder(prepared, synced: false);
       if (_isReplicatedMode()) {
+        if (prepared.isHistory || prepared.isRescheduled) {
+          await DraftStorageService.instance
+              .clearDraft('service_order_${updated.id}');
+        }
         isSyncing.value = false;
         return true;
       }
@@ -1442,6 +1478,10 @@ class ServiceOrdersSignals {
       await syncWorker?.refreshPendingCount();
       // Proactively trigger background sync
       unawaited(syncWorker?.syncPendingOrders());
+      if (prepared.isHistory || prepared.isRescheduled) {
+        await DraftStorageService.instance
+            .clearDraft('service_order_${updated.id}');
+      }
       isSyncing.value = false;
       return true;
     }
@@ -1456,6 +1496,10 @@ class ServiceOrdersSignals {
       );
       final ok = await api.updateServiceOrder(prepared.id, payload);
       if (ok) {
+        if (prepared.isHistory || prepared.isRescheduled) {
+          await DraftStorageService.instance
+              .clearDraft('service_order_${updated.id}');
+        }
         // Update in-memory list
         final list = List<ServiceOrderDto>.from(allOrders.value);
         final idx = list.indexWhere((o) => o.id == prepared.id);
@@ -1791,6 +1835,12 @@ class ServiceOrdersSignals {
     required String visitStatus,
     String? visitRemarks,
   }) async {
+    // Gene - Dec, 8, 2026: reject status changes on rescheduled or finished service orders
+    if (order.isHistory || order.isRescheduled) {
+      syncError.value =
+          'This service order is view-only and cannot be modified.';
+      return false;
+    }
     final normalized = visitStatus.trim();
     final isReschedule = normalized.toLowerCase().startsWith('reschedule');
     final now = DateTime.now().toUtc();

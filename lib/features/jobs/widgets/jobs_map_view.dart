@@ -691,8 +691,12 @@ class _JobsMapViewState extends State<JobsMapView> {
     bool isDark,
     List<LcpNapDto> naps,
   ) {
+    /*
     // Gene - Nov, 26, 2026: Lock Open Ticket and Navigate actions on Job map popup until technician taps Start.
     final isTimingLocked = job.canActivate && !job.isTimingInProgress;
+    */
+    // Gene - Dec, 8, 2026: lock Open Ticket, Navigate, and Directions to Pole on rescheduled, completed, and unstarted map pins
+    final isActionLocked = !job.isWorkUnlocked;
     final jobPos = _resolveJobLocation(job, naps);
     final nearestNapInfo = _findNearestNap(jobPos, naps);
     String? distanceStr;
@@ -918,10 +922,6 @@ class _JobsMapViewState extends State<JobsMapView> {
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   borderRadius: BorderRadius.circular(10),
                   /*
-                  onPressed: () {
-                    widget.onOpenJob?.call(job);
-                  },
-                  */
                   onPressed: isTimingLocked
                       ? null
                       : () {
@@ -1010,6 +1010,106 @@ class _JobsMapViewState extends State<JobsMapView> {
                         destinationLabel: 'NAP pole',
                       );
                     },
+                  ),
+                ),
+              ],
+                  */
+                  onPressed: isActionLocked
+                      ? null
+                      : () {
+                          widget.onOpenJob?.call(job);
+                        },
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(CupertinoIcons.doc_text_fill,
+                          size: 24, color: Colors.white),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          job.isRescheduledOrder
+                              ? 'Rescheduled (locked)'
+                              : job.isHistory
+                                  ? 'Completed (locked)'
+                                  : isActionLocked
+                                      ? 'Start job first'
+                                      : 'Open Ticket',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.labelLarge!
+                              .copyWith(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? AppTheme.darkInput : AppTheme.fillLight,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color:
+                          isDark ? AppTheme.borderDark : AppTheme.borderLight,
+                      width: 0.5),
+                ),
+                child: IconButton(
+                  key: ValueKey('jobs_map_navigate_${job.id}'),
+                  tooltip: 'Navigate to Job',
+                  icon: Icon(CupertinoIcons.location_north_fill,
+                      color: isActionLocked
+                          ? AppTheme.secondaryInkOf(context)
+                          : AppTheme.primary,
+                      size: 24),
+                  onPressed: isActionLocked
+                      ? null
+                      : () {
+                          MapNavigationService.navigateToCoordinates(
+                            latitude: jobPos.latitude,
+                            longitude: jobPos.longitude,
+                            destinationLabel: job.customerName,
+                            context: context,
+                          );
+                        },
+                ),
+              ),
+              if (nearestNapInfo != null &&
+                  nearestNapInfo.nap.latLng != null) ...[
+                const SizedBox(width: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF064E3B).withValues(alpha: 0.5)
+                        : const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: isDark
+                            ? const Color(0xFF10B981).withValues(alpha: 0.4)
+                            : const Color(0xFFA7F3D0),
+                        width: 0.5),
+                  ),
+                  child: IconButton(
+                    key: ValueKey('jobs_map_pole_navigate_${job.id}'),
+                    tooltip: 'Directions to Pole',
+                    icon: Icon(
+                      CupertinoIcons.arrow_turn_up_right,
+                      color: isActionLocked
+                          ? AppTheme.secondaryInkOf(context)
+                          : const Color(0xFF10B981),
+                      size: 24,
+                    ),
+                    onPressed: isActionLocked
+                        ? null
+                        : () {
+                            final polePos = nearestNapInfo.nap.latLng!;
+                            MapNavigationService.navigateToCoordinates(
+                              latitude: polePos.latitude,
+                              longitude: polePos.longitude,
+                              destinationLabel: 'NAP pole',
+                              context: context,
+                            );
+                          },
                   ),
                 ),
               ],

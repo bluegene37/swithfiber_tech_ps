@@ -17,11 +17,21 @@ class RadiusConnectionCard extends StatefulWidget {
 
   final String accountName;
   final String? subscriberName;
+  // Gene - Dec, 8, 2026: keep RADIUS toggle locked when opened from view-only orders
+  final bool readOnly;
 
+  /*
   const RadiusConnectionCard({
     super.key,
     required this.accountName,
     this.subscriberName,
+  });
+  */
+  const RadiusConnectionCard({
+    super.key,
+    required this.accountName,
+    this.subscriberName,
+    this.readOnly = false,
   });
 
   @override
@@ -83,6 +93,8 @@ class _RadiusConnectionCardState extends State<RadiusConnectionCard>
   }
 
   Future<void> _handleToggle(bool desired) async {
+    // Gene - Dec, 8, 2026: block toggling RADIUS state in read-only mode or when toggle is disabled
+    if (widget.readOnly || !RadiusConnectionCard.technicianCanToggle) return;
     if (_isPending || _user == null) return;
 
     final oldUser = _user!;
@@ -241,7 +253,13 @@ class _RadiusConnectionCardState extends State<RadiusConnectionCard>
                         key: const ValueKey('radius_toggle'),
                         value: isConnected,
                         activeTrackColor: AppTheme.success,
+                        /*
                         onChanged: RadiusConnectionCard.technicianCanToggle
+                            ? (val) => _handleToggle(val)
+                            : null,
+                        */
+                        onChanged: (!widget.readOnly &&
+                                RadiusConnectionCard.technicianCanToggle)
                             ? (val) => _handleToggle(val)
                             : null,
                       ),

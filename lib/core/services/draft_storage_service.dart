@@ -111,4 +111,22 @@ class DraftStorageService {
       // Ignore cleanup errors.
     }
   }
+
+  // Gene - Dec, 8, 2026: wipe all drafts on logout or account switch so the next technician cannot see prior subscriber data
+  Future<void> clearAllDrafts() async {
+    _memoryFallback.clear();
+    if (_customBaseDir == null &&
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    final dir = await _resolveDraftsDir();
+    if (dir == null) return;
+    try {
+      if (dir.existsSync()) {
+        await dir.delete(recursive: true);
+      }
+    } catch (_) {
+      // Ignore cleanup errors.
+    }
+  }
 }

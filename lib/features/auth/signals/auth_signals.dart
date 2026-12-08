@@ -144,8 +144,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:signals_flutter/signals_flutter.dart';
 import 'package:swithfiber_tech_ps/core/constants/app_constants.dart';
+// Gene - Dec, 8, 2026: import local PII caches so logout and account switch always clear them even if PowerSync isn't initialized
+import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart';
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
+import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -221,6 +226,15 @@ class AuthSignals {
     try {
       final user = await _authService.restoreSession();
       if (user == null) {
+        /*
+        if (_powerSync.isInitialized) {
+          try {
+            await _powerSync.disconnectAndClear(storage: _storage);
+          } catch (_) {}
+        }
+        */
+        // Gene - Dec, 8, 2026: clear local PII caches alongside PowerSync when no session is restored
+        await _clearLocalPiiCaches();
         if (_powerSync.isInitialized) {
           try {
             await _powerSync.disconnectAndClear(storage: _storage);
@@ -232,6 +246,7 @@ class AuthSignals {
 
       final nextEmail = user.email.trim().toLowerCase();
       final prevOwnerEmail = await _readLastSyncedEmail();
+      /*
       if (prevOwnerEmail.isNotEmpty &&
           nextEmail.isNotEmpty &&
           prevOwnerEmail != nextEmail &&
@@ -239,6 +254,18 @@ class AuthSignals {
         try {
           await _powerSync.disconnectAndClear(storage: _storage);
         } catch (_) {}
+      }
+      */
+      // Gene - Dec, 8, 2026: clear local PII caches alongside PowerSync when switching accounts on startup
+      if (prevOwnerEmail.isNotEmpty &&
+          nextEmail.isNotEmpty &&
+          prevOwnerEmail != nextEmail) {
+        await _clearLocalPiiCaches();
+        if (_powerSync.isInitialized) {
+          try {
+            await _powerSync.disconnectAndClear(storage: _storage);
+          } catch (_) {}
+        }
       }
       await _writeLastSyncedEmail(nextEmail);
       currentUser.value = user;
@@ -276,10 +303,20 @@ class AuthSignals {
               (prevInMemoryEmail.isEmpty &&
                   prevOwnerEmail.isNotEmpty &&
                   prevOwnerEmail == nextEmail));
+      /*
       if (!isSameUser && _powerSync.isInitialized) {
         try {
           await _powerSync.disconnectAndClear(storage: _storage);
         } catch (_) {}
+      }
+      */
+      if (!isSameUser) {
+        await _clearLocalPiiCaches();
+        if (_powerSync.isInitialized) {
+          try {
+            await _powerSync.disconnectAndClear(storage: _storage);
+          } catch (_) {}
+        }
       }
       await _writeLastSyncedEmail(nextEmail);
 
@@ -395,12 +432,23 @@ class AuthSignals {
       if (nextEmail.isNotEmpty && previousEmail != nextEmail) {
         final prevOwnerEmail = await _readLastSyncedEmail();
         if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
+        /*
         if (prevOwnerEmail.isNotEmpty &&
             prevOwnerEmail != nextEmail &&
             _powerSync.isInitialized) {
           try {
             await _powerSync.disconnectAndClear(storage: _storage);
           } catch (_) {}
+        }
+        */
+        // Gene - Dec, 8, 2026: clear local PII caches alongside PowerSync when profile refresh detects another account
+        if (prevOwnerEmail.isNotEmpty && prevOwnerEmail != nextEmail) {
+          await _clearLocalPiiCaches();
+          if (_powerSync.isInitialized) {
+            try {
+              await _powerSync.disconnectAndClear(storage: _storage);
+            } catch (_) {}
+          }
         }
         if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
         await _writeLastSyncedEmail(nextEmail);
@@ -419,11 +467,34 @@ class AuthSignals {
     }
   }
 
+  // Gene - Dec, 8, 2026: clear static subscriber maps, drafts, and cached site/proof photos on sign-out or account switch
+  Future<void> _clearLocalPiiCaches() async {
+    JobOrderDto.clearMemoryCaches();
+    try {
+      await DraftStorageService.instance.clearAllDrafts();
+    } catch (_) {}
+    try {
+      await RemotePhotoCacheService.instance.invalidateAll();
+    } catch (_) {}
+    try {
+      await PhotoStorageService.instance.clearLocalPhotos();
+    } catch (_) {}
+  }
+
   /// Perform technician logout
   // Gene - Nov, 28, 2026: Preserve optional reason banner message when 401 session expiry triggers automatic logout.
   Future<void> logout({String? reason}) async {
     _authEpoch++;
     await _authService.logout();
+    /*
+    if (_powerSync.isInitialized) {
+      try {
+        await _powerSync.disconnectAndClear(storage: _storage);
+      } catch (_) {}
+    }
+    */
+    // Gene - Dec, 8, 2026: wipe cached subscriber PII even if PowerSync was not initialized
+    await _clearLocalPiiCaches();
     if (_powerSync.isInitialized) {
       try {
         await _powerSync.disconnectAndClear(storage: _storage);

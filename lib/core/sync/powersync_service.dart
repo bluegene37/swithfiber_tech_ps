@@ -12,10 +12,15 @@ import 'package:swithfiber_tech_ps/core/database/daos/local_id_map_dao.dart';
 import 'package:swithfiber_tech_ps/core/database/daos/pending_attachments_dao.dart';
 import 'package:swithfiber_tech_ps/core/database/daos/sync_conflicts_dao.dart';
 import 'package:swithfiber_tech_ps/core/database/daos/sync_error_logs_dao.dart';
+// Gene - Dec, 8, 2026: import local caches so sign-out or account switch clears all subscriber PII
+import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart';
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_backend_connector.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_schema.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
+import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 
 /// Singleton owning the PowerSync client database: the app's only local
 /// store. Opens it on [activePowerSyncSchema] and, when a PowerSync endpoint
@@ -822,12 +827,54 @@ class PowerSyncService {
     });
   }
   */
+  /*
   // Gene - Dec, 6, 2026: release session stream handles before wiping local SQLite on sign-out or account switch
   Future<void> disconnectAndClear({SecureStorageService? storage}) {
     return _serializeConnectionOp(() async {
       final database = _db;
       _connectionRequested = false;
       _connector?.invalidateCredentials();
+      if (database != null && !database.closed) {
+        await Zone.root.run(() async {
+          await database.disconnectAndClear(clearLocal: !_replicatedMode);
+          if (_replicatedMode) {
+            for (final localTable in const [
+              'pending_attachments',
+              'sync_conflicts',
+              'local_id_map',
+              'sync_error_logs',
+            ]) {
+              try {
+                await database.execute('DELETE FROM $localTable');
+              } catch (_) {}
+            }
+          }
+        });
+      }
+      _unsubscribeSessionStreams();
+      try {
+        final secureStorage = storage ?? SecureStorageService.instance;
+        await secureStorage.delete(AppConstants.keyLastSyncedUserEmail);
+      } catch (_) {}
+    });
+  }
+  */
+  // Gene - Dec, 8, 2026: also wipe static subscriber PII caches, saved drafts, cached remote photos, and local photos on sign-out or account switch
+  Future<void> disconnectAndClear({SecureStorageService? storage}) {
+    return _serializeConnectionOp(() async {
+      final database = _db;
+      _connectionRequested = false;
+      _connector?.invalidateCredentials();
+      JobOrderDto.clearMemoryCaches();
+      try {
+        await DraftStorageService.instance.clearAllDrafts();
+      } catch (_) {}
+      try {
+        await RemotePhotoCacheService.instance.invalidateAll();
+      } catch (_) {}
+      try {
+        await PhotoStorageService.instance.clearLocalPhotos();
+      } catch (_) {}
       if (database != null && !database.closed) {
         await Zone.root.run(() async {
           await database.disconnectAndClear(clearLocal: !_replicatedMode);

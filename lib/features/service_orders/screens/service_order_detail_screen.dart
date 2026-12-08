@@ -1084,6 +1084,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     ServiceOrderDto order,
     bool isDark,
   ) {
+    // Gene - Dec, 8, 2026: block copying repair report summary on view-only or locked tickets
+    if (widget.readOnly || !order.isWorkUnlocked) return;
     final lines = <String>[
       'Switch Fiber Repair Report: SO-${order.id.toString().padLeft(4, '0')}',
       'Account: ${order.accountNumber} · ${order.fullName}',
@@ -1261,12 +1263,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ),
                   ),
                 ),
+                /*
                 IconButton(
                   key: const ValueKey('service_order_share_report_button'),
                   icon: const Icon(Icons.share_outlined, size: 24),
                   tooltip: 'Copy Repair Report',
                   onPressed: () => _copyRepairSummary(context, order, isDark),
                 ),
+                */
+                // Gene - Dec, 8, 2026: hide Copy Repair Report button on view-only or locked service orders
+                if (canEdit)
+                  IconButton(
+                    key: const ValueKey('service_order_share_report_button'),
+                    icon: const Icon(Icons.share_outlined, size: 24),
+                    tooltip: 'Copy Repair Report',
+                    onPressed: () => _copyRepairSummary(context, order, isDark),
+                  ),
               ],
             ),
             // The screen's one red verb, pinned where the job detail pins its
@@ -1304,11 +1316,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       finishLabel: 'Finish',
                     ),
                   // 1. Concern & Subscriber Card
+                  /*
                   _buildSubscriberCard(order, isDark),
                   const SizedBox(height: 16),
 
                   // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
                   _buildPlantAndHardwareCard(order, isDark),
+                  */
+                  _buildSubscriberCard(order, isDark, canAct: canEdit),
+                  const SizedBox(height: 16),
+
+                  // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
+                  _buildPlantAndHardwareCard(order, isDark, canAct: canEdit),
                   const SizedBox(height: 16),
 
                   // 3. Hardware Swaps & Pullout Card
@@ -1329,6 +1348,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                         ? order.username!
                         : order.accountNumber,
                     subscriberName: order.fullName,
+                    readOnly: !canEdit,
                   ),
                   const SizedBox(height: 16),
 
@@ -1357,6 +1377,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   ServiceOrderSitePhotosCard(
                     order: order,
                     signals: widget.signals,
+                    allowExternalNavigation: canEdit,
                     onImagesLoaded: (imgs) {
                       if (mounted) {
                         setState(() => _serverImages = imgs);
@@ -1478,12 +1499,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ),
                   ),
                 ),
+                /*
                 IconButton(
                   key: const ValueKey('service_order_share_report_button'),
                   icon: const Icon(Icons.share_outlined, size: 24),
                   tooltip: 'Copy Repair Report',
                   onPressed: () => _copyRepairSummary(context, order, isDark),
                 ),
+                */
+                // Gene - Dec, 8, 2026: hide Copy Repair Report button on view-only or locked service orders
+                if (canEdit)
+                  IconButton(
+                    key: const ValueKey('service_order_share_report_button'),
+                    icon: const Icon(Icons.share_outlined, size: 24),
+                    tooltip: 'Copy Repair Report',
+                    onPressed: () => _copyRepairSummary(context, order, isDark),
+                  ),
               ],
             ),
             bottomNavigationBar: !canEdit
@@ -1520,11 +1551,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       finishLabel: 'Finish',
                     ),
                   // 1. Concern & Subscriber Card
+                  /*
                   _buildSubscriberCard(order, isDark),
                   const SizedBox(height: 16),
 
                   // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
                   _buildPlantAndHardwareCard(order, isDark),
+                  */
+                  _buildSubscriberCard(order, isDark, canAct: canEdit),
+                  const SizedBox(height: 16),
+
+                  // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
+                  _buildPlantAndHardwareCard(order, isDark, canAct: canEdit),
                   const SizedBox(height: 16),
 
                   // 3. Hardware Swaps & Pullout Card
@@ -1551,6 +1589,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                         ? order.username!
                         : order.accountNumber,
                     subscriberName: order.fullName,
+                    readOnly: !canEdit,
                   ),
                   const SizedBox(height: 16),
 
@@ -1578,6 +1617,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   ServiceOrderSitePhotosCard(
                     order: order,
                     signals: widget.signals,
+                    allowExternalNavigation: canEdit,
                     onImagesLoaded: (imgs) {
                       if (mounted) {
                         setState(() => _serverImages = imgs);
@@ -1645,7 +1685,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
   }
 
+  /*
   Widget _buildSubscriberCard(ServiceOrderDto order, bool isDark) {
+  */
+  // Gene - Dec, 8, 2026: hide SMS, Copy Address, Navigate, and Call actions on view-only or locked service orders
+  Widget _buildSubscriberCard(
+    ServiceOrderDto order,
+    bool isDark, {
+    required bool canAct,
+  }) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -1871,6 +1919,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ],
                   ),
                 ),
+                /*
                 if (order.contactNumber.trim().isNotEmpty)
                   IconButton(
                     key: const ValueKey('service_order_detail_sms_button'),
@@ -1881,6 +1930,24 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 if (order.address.trim().isNotEmpty ||
                     order.barangay?.trim().isNotEmpty == true ||
                     order.city?.trim().isNotEmpty == true)
+                  IconButton(
+                    key: const ValueKey('service_order_copy_address_button'),
+                    tooltip: 'Copy Address',
+                    icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 24),
+                    onPressed: () => _copyAddress(order, isDark),
+                  ),
+                */
+                if (canAct && order.contactNumber.trim().isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('service_order_detail_sms_button'),
+                    tooltip: 'SMS',
+                    icon: const Icon(Icons.sms_outlined, size: 24),
+                    onPressed: () => _sendSms(order),
+                  ),
+                if (canAct &&
+                    (order.address.trim().isNotEmpty ||
+                        order.barangay?.trim().isNotEmpty == true ||
+                        order.city?.trim().isNotEmpty == true))
                   IconButton(
                     key: const ValueKey('service_order_copy_address_button'),
                     tooltip: 'Copy Address',
@@ -2089,6 +2156,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 order.houseFrontPicture ?? '',
                 isDark,
                 serverBytes: _serverImages?.houseFrontPicture?.bytes,
+                allowExternalNavigation: canAct,
               ),
               const SizedBox(height: 14),
             ],
@@ -2209,6 +2277,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               const SizedBox(height: 14),
             ],
 
+            /*
             // Navigate | Call in the same order, size and ink as the job
             // detail. Navigate is ink so the sticky verb stays the one red.
             ActionPair(
@@ -2232,6 +2301,31 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     )
                   : null,
             ),
+            */
+            if (canAct)
+              ActionPair(
+                primary: SizedBox(
+                  height: AppTheme.primaryButtonHeight,
+                  child: FilledButton.icon(
+                    key: const ValueKey('service_order_detail_navigate_button'),
+                    onPressed: () => _navigateTo(order),
+                    icon: const Icon(Icons.navigation_rounded, size: 22),
+                    label: const Text('Navigate'),
+                  ),
+                ),
+                secondary: order.contactNumber.isNotEmpty
+                    ? SizedBox(
+                        height: AppTheme.primaryButtonHeight,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('service_order_detail_call_button'),
+                          onPressed: () => launchUrl(
+                              Uri.parse('tel:${order.contactNumber}')),
+                          icon: const Icon(Icons.call_rounded, size: 22),
+                          label: const Text('Call'),
+                        ),
+                      )
+                    : null,
+              ),
             /*
             // Gene - Nov, 29, 2026: Compact SMS button row when contact number is present (Copy Address moved inline with address).
             if (order.contactNumber.trim().isNotEmpty) ...[
@@ -2258,6 +2352,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
 
   Future<void> _sendSms(ServiceOrderDto order) async {
+    // Gene - Dec, 8, 2026: block SMS on view-only or locked service orders
+    if (widget.readOnly || !order.isWorkUnlocked) return;
     final raw = order.contactNumber.trim();
     if (raw.isEmpty) return;
     final clean = raw.replaceAll(RegExp(r'[^0-9+]'), '');
@@ -2275,6 +2371,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
 
   void _copyAddress(ServiceOrderDto order, bool isDark) {
+    // Gene - Dec, 8, 2026: block copying address on view-only or locked service orders
+    if (widget.readOnly || !order.isWorkUnlocked) return;
     final fullAddr = [
       if (order.address.trim().isNotEmpty) order.address.trim(),
       if (order.barangay?.trim().isNotEmpty == true) order.barangay!.trim(),
@@ -2525,6 +2623,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
 
   Future<void> _handleChangeStatus(ServiceOrderDto order) async {
+    // Gene - Dec, 8, 2026: block changing status on view-only or locked service orders
+    if (widget.readOnly || !order.isWorkUnlocked) return;
     final messenger = ScaffoldMessenger.of(context);
     final change = await ServiceOrderStatusChangeSheet.show(
       context,
@@ -2578,6 +2678,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   /// Pinned coordinates when the ticket has them, else the written address,
   /// the same fallback the repair card uses.
   Future<void> _navigateTo(ServiceOrderDto order) {
+    // Gene - Dec, 8, 2026: block map navigation on view-only or locked service orders
+    if (widget.readOnly || !order.isWorkUnlocked) return Future<void>.value();
     final latLng = order.latLng;
     if (latLng != null) {
       return MapNavigationService.navigateTo(latLng, label: order.fullName);
@@ -2600,6 +2702,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     String picture,
     bool isDark, {
     Uint8List? serverBytes,
+    bool allowExternalNavigation = true,
   }) {
     final clean = picture.trim();
     final bytes = serverBytes ??
@@ -2640,13 +2743,28 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           InkWell(
             onTap: () {
               if (bytes != null) {
-                showPhotoViewer(context, bytes, title: 'House Front Picture');
+                // showPhotoViewer(context, bytes, title: 'House Front Picture');
+                showPhotoViewer(
+                  context,
+                  bytes,
+                  title: 'House Front Picture',
+                  allowExternalNavigation: allowExternalNavigation,
+                );
               } else if (isHttp) {
+                /*
                 showPhotoViewer(
                   context,
                   Uint8List(0),
                   title: 'House Front Picture',
                   imageUrl: clean,
+                );
+                */
+                showPhotoViewer(
+                  context,
+                  Uint8List(0),
+                  title: 'House Front Picture',
+                  imageUrl: clean,
+                  allowExternalNavigation: allowExternalNavigation,
                 );
               }
             },
@@ -2741,7 +2859,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
   }
 
+  /*
   Widget _buildPlantAndHardwareCard(ServiceOrderDto order, bool isDark) {
+  */
+  // Gene - Dec, 8, 2026: hide Open NAP pole action when service order is view-only or locked
+  Widget _buildPlantAndHardwareCard(
+    ServiceOrderDto order,
+    bool isDark, {
+    required bool canAct,
+  }) {
     final borderColor = isDark ? AppTheme.borderDark : AppTheme.borderLight;
     final muted = AppTheme.secondaryInkOf(context);
     final lcpText = order.lcp?.isNotEmpty == true ? order.lcp! : 'Unassigned';
@@ -2981,7 +3107,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ),
             ),
             // Gene - Nov, 23, 2026: One-tap deep link from repair ticket's assigned NAP to its Plant pole details.
+            /*
             if (widget.lcpNapSignals != null)
+            */
+            if (canAct && widget.lcpNapSignals != null)
               Builder(
                 builder: (context) {
                   final locations = widget.lcpNapSignals!.allLocations.value;

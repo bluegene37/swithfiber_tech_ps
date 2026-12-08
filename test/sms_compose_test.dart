@@ -43,6 +43,8 @@ void main() {
         city: 'Binangonan',
         status: 'Scheduled',
         onsiteStatus: 'Scheduled',
+        // Gene - Dec, 8, 2026: SMS action stays locked until the scheduled job is started
+        startTimeStamp: DateTime.utc(2026, 12, 8, 8, 0),
         contactNumber: '09171234567',
         isSynced: true,
         updatedAt: DateTime.now(),
