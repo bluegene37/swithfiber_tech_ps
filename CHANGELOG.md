@@ -15,6 +15,7 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 - **Settings Developer Section.** Added a Developer section in Settings with links to Genexis (`genexis.dev`) and Harmony IT Consultancy (`harmonyitc.dev`).
 
 ### Changed
+- **Android Google Play Release Hardening.** Added Android 12+ backup/transfer exclusion rules (`backup_rules.xml`, `data_extraction_rules.xml`), dark-mode Android 12+ splash style (`values-night-v31`), optional camera/GPS `<uses-feature>` declarations, explicit `SYMBOL_TABLE` native debug symbol config, Play Store `whatsnew-en-US` release notes, and named CI uploads in `release.yml` and `deploy-internal.yml`.
 - **Service Order Timing & Queue Grouping.** Standardized Service Order end-timing button label from *Stop* to *Finish* for parity with Job Orders, and grouped *Rescheduled* Job Orders and Service Orders under a bottom *Rescheduled* section.
 
 ### Fixed

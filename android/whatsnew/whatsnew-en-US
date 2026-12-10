@@ -1,0 +1,7 @@
+Closed testing update:
+- View-only locks on rescheduled, completed, and unstarted orders.
+- Live sync for Scheduled and Rescheduled tickets across views.
+- Cleaner sign-out and account switching with local cache and photo wipe.
+- Android 12+ backup exclusions and dark-mode splash fix.
+
+Testers: please test login, opening job/repair tickets, syncing updates, and switching accounts, then share feedback via Google Play or Dispatch.

@@ -166,17 +166,37 @@ jobs:
       #     fi
       #     echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
       #     echo "track=$TRACK" >> "$GITHUB_OUTPUT"
+      # - name: Resolve build parameters
+      #   id: params
+      #   run: |
+      #     BUILD_NUM="${{ inputs.build_number }}"
+      #     if [ -z "$BUILD_NUM" ]; then
+      #       PUBSPEC_BUILD=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -s -f2)
+      #       BASE_BUILD="${PUBSPEC_BUILD:-0}"
+      #       # Gene - Nov, 12, 2026: Raised minimum base build floor to 39 (above store build 38 from Release run #10) so Play Console Closed Testing never rejects a build for lower/duplicate versionCode.
+      #       # if [ "$BASE_BUILD" -lt 25 ]; then
+      #       #   BASE_BUILD=25
+      #       # fi
+      #       if [ "$BASE_BUILD" -lt 39 ]; then
+      #         BASE_BUILD=39
+      #       fi
+      #       BUILD_NUM=$(( BASE_BUILD + ${{ github.run_number }} ))
+      #     fi
+      #     TRACK="${{ inputs.track }}"
+      #     if [ -z "$TRACK" ]; then
+      #       TRACK="alpha"
+      #     fi
+      #     echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+      #     echo "track=$TRACK" >> "$GITHUB_OUTPUT"
+      # Gene - Dec, 10, 2026: export release_name so Play uploads include version and build number
       - name: Resolve build parameters
         id: params
         run: |
+          VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           BUILD_NUM="${{ inputs.build_number }}"
           if [ -z "$BUILD_NUM" ]; then
             PUBSPEC_BUILD=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -s -f2)
             BASE_BUILD="${PUBSPEC_BUILD:-0}"
-            # Gene - Nov, 12, 2026: Raised minimum base build floor to 39 (above store build 38 from Release run #10) so Play Console Closed Testing never rejects a build for lower/duplicate versionCode.
-            # if [ "$BASE_BUILD" -lt 25 ]; then
-            #   BASE_BUILD=25
-            # fi
             if [ "$BASE_BUILD" -lt 39 ]; then
               BASE_BUILD=39
             fi
@@ -187,6 +207,7 @@ jobs:
             TRACK="alpha"
           fi
           echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "release_name=${VERSION_NAME} (${BUILD_NUM})" >> "$GITHUB_OUTPUT"
           echo "track=$TRACK" >> "$GITHUB_OUTPUT"
 
       - name: Verify signing & deployment secrets
@@ -301,6 +322,20 @@ jobs:
           REF_NAME="${{ github.ref_name }}"
           tar -czf "build/symbols-android-${REF_NAME}.tar.gz" -C build/symbols android
 
+      # Gene - Dec, 10, 2026: check Play release notes stay under the 500-char limit before upload
+      - name: Validate Play Store release notes
+        run: |
+          python3 -c 'import pathlib; text = pathlib.Path("android/whatsnew/whatsnew-en-US").read_text(encoding="utf-8").strip(); assert 0 < len(text) <= 500, f"Invalid whatsnew length: {len(text)}"; print(f"Play whatsnew-en-US OK ({len(text)} chars)")'
+
+      # - name: Deploy to Google Play
+      #   uses: r0adkll/upload-google-play@v1
+      #   with:
+      #     serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON || secrets.PLAY_CONFIG_JSON }}
+      #     packageName: dev.genexis.swithfibertech
+      #     releaseFiles: build/app/outputs/bundle/release/app-release.aab
+      #     tracks: ${{ steps.params.outputs.track }}
+      #     status: completed
+      # Gene - Dec, 10, 2026: attach Play release name and whatsnew notes on upload
       - name: Deploy to Google Play
         uses: r0adkll/upload-google-play@v1
         with:
@@ -308,6 +343,8 @@ jobs:
           packageName: dev.genexis.swithfibertech
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           tracks: ${{ steps.params.outputs.track }}
+          releaseName: ${{ steps.params.outputs.release_name }}
+          whatsNewDirectory: android/whatsnew
           status: completed
 
       - name: Attach to GitHub Release

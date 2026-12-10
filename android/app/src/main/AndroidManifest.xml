@@ -10,6 +10,10 @@
          appears and geolocator reports "denied" on every device. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Gene - Dec, 10, 2026: mark camera and GPS optional so Play does not filter out tester devices -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
 
     <!-- Gene - Oct 08, 2026: Updated app display name from SF Tech to SwitchFiber Tech -->
     <!--
@@ -30,12 +34,24 @@
         android:usesCleartextTraffic="true">
     -->
     <!-- Gene - Nov, 28, 2026: Prevent Android Auto Backup from restoring stale Keystore/prefs on fresh installs. -->
+    <!--
     <application
         android:label="SF Tech"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true">
+    -->
+    <!-- Gene - Dec, 10, 2026: add Android 12+ data extraction and full backup exclusion rules -->
+    <application
+        android:label="SF Tech"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="true">
         <!-- Gene - Oct 09, 2026: Explicitly set MainActivity launcher label to SF Tech -->
         <!--
