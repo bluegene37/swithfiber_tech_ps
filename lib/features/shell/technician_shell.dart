@@ -1101,6 +1101,7 @@ class _TechnicianShellState extends State<TechnicianShell>
                 : 'SO #${currentOrder.id}');
         final clientName =
             isJob ? currentJob!.customerName : currentOrder!.fullName;
+        /*
         final subtitleText = isJob
             ? [
                 currentJob!.address,
@@ -1111,6 +1112,30 @@ class _TechnicianShellState extends State<TechnicianShell>
                 currentOrder!.concern,
                 if (currentOrder.address.isNotEmpty) currentOrder.address,
               ].join(' • ');
+        */
+        // Gene - Dec, 12, 2026: omit street address from new dispatch alert banner unless started
+        final subtitleText = isJob
+            ? (currentJob!.isWorkUnlocked
+                ? [
+                    currentJob.address,
+                    if (currentJob.barangay?.isNotEmpty == true)
+                      currentJob.barangay!,
+                  ].join(', ')
+                : [
+                    if (currentJob.barangay?.trim().isNotEmpty == true)
+                      'Brgy. ${currentJob.barangay!.trim()}',
+                    'Start record to view address',
+                  ].join(' · '))
+            : (currentOrder!.isWorkUnlocked
+                ? [
+                    currentOrder.concern,
+                    if (currentOrder.address.isNotEmpty) currentOrder.address,
+                  ].join(' • ')
+                : [
+                    currentOrder.concern,
+                    if (currentOrder.barangay?.trim().isNotEmpty == true)
+                      'Brgy. ${currentOrder.barangay!.trim()}',
+                  ].where((s) => s.trim().isNotEmpty).join(' • '));
 
         return Positioned(
           top: topPadding + 10,

@@ -145,6 +145,7 @@ void main() {
     expect(find.text('DETAILS'), findsNWidgets(3));
     expect(find.byType(ElevatedButton), findsNothing,
         reason: 'no red verb on the list; the sticky verb is on the detail');
+    /*
     expect(find.text('09171234567 · 09181234567'), findsNWidgets(3));
     expect(find.text('sub1@example.com'), findsOneWidget);
     expect(find.byTooltip('Copy contact'), findsNWidgets(3));
@@ -161,6 +162,20 @@ void main() {
     expect(find.byIcon(Icons.location_on_outlined), findsNWidgets(3));
     expect(find.byIcon(Icons.call_outlined), findsNWidgets(3));
     expect(find.byIcon(Icons.alternate_email_rounded), findsNWidgets(3));
+    */
+    // Gene - Dec, 12, 2026: unstarted expanded cards hide address, phones, email, and Copy contact while keeping Barangay and plant info
+    expect(find.text('SF-2026-1 (1)'), findsOneWidget);
+    expect(find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsNothing);
+    expect(find.text('09171234567 · 09181234567'), findsNothing);
+    expect(find.text('sub1@example.com'), findsNothing);
+    expect(find.byTooltip('Copy contact'), findsNothing);
+    expect(find.byIcon(Icons.location_on_outlined), findsNothing);
+    expect(find.byIcon(Icons.call_outlined), findsNothing);
+    expect(find.byIcon(Icons.alternate_email_rounded), findsNothing);
+    expect(find.byKey(const ValueKey('job_contact_locked_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('job_contact_locked_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('job_contact_locked_3')), findsOneWidget);
+    expect(find.textContaining('Brgy.'), findsWidgets);
 
     // The others are rows with a status word, never a pill.
     expect(find.text('Rosario Villanueva'), findsOneWidget);

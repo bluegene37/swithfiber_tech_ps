@@ -1695,6 +1695,7 @@ class _JobRowState extends State<_JobRow> {
           ),
         );
       }(),
+      /*
       extra: _isExpanded
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1722,6 +1723,40 @@ class _JobRowState extends State<_JobRow> {
                   job: job,
                   enabled: !isActionLocked,
                 ),
+              ],
+            )
+          : null,
+      */
+      // Gene - Dec, 12, 2026: hide address, phone, and email until the record is started
+      extra: _isExpanded
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isActionLocked && place.isNotEmpty)
+                  _DetailLine(icon: Icons.location_on_outlined, text: place),
+                if (plant.isNotEmpty)
+                  _DetailLine(
+                      icon: Icons.hub_outlined, text: plant, mono: true),
+                if (job.planName?.isNotEmpty == true)
+                  _DetailLine(icon: Icons.wifi_rounded, text: job.planName!),
+                if (!isActionLocked)
+                  _ContactLines(
+                    phone: phone,
+                    email: email,
+                    job: job,
+                    enabled: true,
+                  )
+                else
+                  _DetailLine(
+                    key: ValueKey('job_contact_locked_${job.id}'),
+                    icon: Icons.lock_outline_rounded,
+                    text: job.isViewOnlyOrder
+                        ? 'Address & contact hidden'
+                        : job.isTimingFinished
+                            ? 'Tap Start Again to view address & contact'
+                            : 'Start record to view address & contact',
+                  ),
               ],
             )
           : null,
@@ -2008,8 +2043,13 @@ class _DetailLine extends StatelessWidget {
   final String text;
   final bool mono;
 
+/*
   const _DetailLine(
       {required this.icon, required this.text, this.mono = false});
+*/
+  // Gene - Dec, 12, 2026: accept key on _DetailLine for locked contact row assertions
+  const _DetailLine(
+      {super.key, required this.icon, required this.text, this.mono = false});
 
   @override
   Widget build(BuildContext context) {

@@ -231,6 +231,7 @@ class JobCard extends StatelessWidget {
 
                     const SizedBox(height: 8),
 
+                    /*
                     // Location Row
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -274,6 +275,74 @@ class JobCard extends StatelessWidget {
                         ],
                       ),
                     ],
+                    */
+                    // Gene - Dec, 12, 2026: hide address and phone on JobCard until record is started
+                    if (!isActionLocked) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            CupertinoIcons.location_solid,
+                            size: 20,
+                            color: AppTheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              location,
+                              style: context.text.bodySmall?.copyWith(
+                                color: AppTheme.secondaryInkOf(context),
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (job.contactNumber?.isNotEmpty == true) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Icon(CupertinoIcons.phone, size: 18, color: muted),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                job.contactNumber!,
+                                style: context.text.bodySmall?.copyWith(
+                                  color: muted,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ] else
+                      Row(
+                        key: ValueKey('job_card_contact_locked_${job.id}'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.lock_outline_rounded,
+                              size: 20, color: muted),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              job.isViewOnlyOrder
+                                  ? 'Address & contact hidden'
+                                  : job.isTimingFinished
+                                      ? 'Tap Start Again to view address & contact'
+                                      : 'Start record to view address & contact',
+                              style: context.text.bodySmall?.copyWith(
+                                color: muted,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),

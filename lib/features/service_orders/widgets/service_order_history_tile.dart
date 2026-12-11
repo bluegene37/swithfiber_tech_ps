@@ -54,8 +54,16 @@ class ServiceOrderHistoryTile extends StatelessWidget {
     ].join(' · ');
     */
     // Gene - Dec, 2, 2026: deduplicate address segments and hide legacy numeric repairCategory IDs
+    /*
     final place = LocationService.formatDisplayPlace(
       order.address,
+      barangay: order.barangay,
+      city: order.city,
+    );
+    */
+    // Gene - Dec, 12, 2026: omit street address on service history tile so only barangay and city show
+    final place = LocationService.formatDisplayPlace(
+      null,
       barangay: order.barangay,
       city: order.city,
     );

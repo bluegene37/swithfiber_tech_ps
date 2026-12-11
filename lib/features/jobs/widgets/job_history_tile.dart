@@ -65,8 +65,16 @@ class JobHistoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, rail, ink) = historyStatusWord(context, job);
+    /*
     final place = LocationService.formatDisplayPlace(
       job.address,
+      barangay: job.barangay,
+      city: job.city,
+    );
+    */
+    // Gene - Dec, 12, 2026: omit street address on history tile so only barangay and city show
+    final place = LocationService.formatDisplayPlace(
+      null,
       barangay: job.barangay,
       city: job.city,
     );

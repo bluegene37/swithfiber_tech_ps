@@ -1002,6 +1002,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
           ),
         );
       }(),
+      /*
       extra: _isExpanded
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1036,6 +1037,52 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                     phone: order.contactNumber.trim(),
                     email: order.emailAddress.trim(),
                     enabled: !isActionLocked,
+                  ),
+              ],
+            )
+          : null,
+      */
+      // Gene - Dec, 12, 2026: hide address, phone, and email until the ticket is started
+      extra: _isExpanded
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isActionLocked && place.isNotEmpty)
+                  _ServiceDetailLine(
+                    icon: Icons.location_on_outlined,
+                    text: place,
+                  ),
+                if (plant.isNotEmpty)
+                  _ServiceDetailLine(
+                    icon: Icons.hub_outlined,
+                    text: plant,
+                    mono: true,
+                  ),
+                if (planOrProvider.isNotEmpty)
+                  _ServiceDetailLine(
+                    icon: Icons.wifi_rounded,
+                    text: planOrProvider,
+                  ),
+                if (!isActionLocked &&
+                    (order.contactNumber.trim().isNotEmpty ||
+                        order.emailAddress.trim().isNotEmpty))
+                  _ServiceContactLines(
+                    phone: order.contactNumber.trim(),
+                    email: order.emailAddress.trim(),
+                    enabled: true,
+                  )
+                else if (isActionLocked)
+                  _ServiceDetailLine(
+                    key: ValueKey('service_order_contact_locked_${order.id}'),
+                    icon: Icons.lock_outline_rounded,
+                    text: (widget.readOnly ||
+                            order.isHistory ||
+                            order.isRescheduled)
+                        ? 'Address & contact hidden'
+                        : order.isTimingFinished
+                            ? 'Tap Start Again to view address & contact'
+                            : 'Start record to view address & contact',
                   ),
               ],
             )
@@ -1311,7 +1358,16 @@ class _ServiceDetailLine extends StatelessWidget {
   final String text;
   final bool mono;
 
+/*
   const _ServiceDetailLine({
+    required this.icon,
+    required this.text,
+    this.mono = false,
+  });
+*/
+  // Gene - Dec, 12, 2026: accept key on _ServiceDetailLine for locked contact row assertions
+  const _ServiceDetailLine({
+    super.key,
     required this.icon,
     required this.text,
     this.mono = false,

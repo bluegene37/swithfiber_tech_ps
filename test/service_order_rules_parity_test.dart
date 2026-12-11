@@ -589,15 +589,25 @@ void main() {
         isNull,
       );
 
-      // Expanding Rescheduled SO 402 reveals inline details without opening detail screen.
+      // Expanding Rescheduled SO 402 reveals inline plant specs while keeping address and contact hidden.
       await tester.ensureVisible(
           find.byKey(const ValueKey('service_order_expand_toggle_402')));
       await tester
           .tap(find.byKey(const ValueKey('service_order_expand_toggle_402')));
       await tester.pumpAndSettle();
       expect(find.byType(ServiceOrderDetailScreen), findsNothing);
+      /*
       expect(find.textContaining('123 Fiber St'), findsWidgets);
       expect(find.text('09170000101'), findsOneWidget);
+      */
+      // Gene - Dec, 12, 2026: rescheduled SO hides street address, phone, and email until started
+      expect(find.textContaining('123 Fiber St'), findsNothing);
+      expect(find.text('09170000101'), findsNothing);
+      expect(find.text('subscriber@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('service_order_contact_locked_402')),
+        findsOneWidget,
+      );
 
       // Toggle "Show finished service orders" flag.
       final finishedSwitch =
@@ -753,6 +763,14 @@ void main() {
       expect(find.byKey(const ValueKey('service_order_status_change')),
           findsNothing);
       expect(find.text('Complete service order'), findsNothing);
+      // Gene - Dec, 12, 2026: rescheduling hides address, phone, and email immediately
+      expect(find.textContaining('123 Fiber St'), findsNothing);
+      expect(find.text('09170000101'), findsNothing);
+      expect(find.text('subscriber@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('service_order_detail_contact_locked')),
+        findsOneWidget,
+      );
     });
   });
 

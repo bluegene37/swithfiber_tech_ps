@@ -2062,6 +2062,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               const SizedBox(height: 6),
             */
             // Gene - Nov, 29, 2026: Render full address row and Wrap of phone & email lines for compact initial viewport height without compact density.
+            /*
             if (order.address.trim().isNotEmpty ||
                 order.barangay?.trim().isNotEmpty == true ||
                 order.city?.trim().isNotEmpty == true) ...[
@@ -2139,6 +2140,114 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               const SizedBox(height: 10),
             ] else
               const SizedBox(height: 6),
+            */
+            // Gene - Dec, 12, 2026: hide address, phone, and email on ServiceOrderDetailScreen until ticket is started
+            if (canAct) ...[
+              if (order.address.trim().isNotEmpty ||
+                  order.barangay?.trim().isNotEmpty == true ||
+                  order.city?.trim().isNotEmpty == true) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(CupertinoIcons.location_solid,
+                          size: 20, color: AppTheme.primary),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        [
+                          if (order.address.trim().isNotEmpty)
+                            order.address.trim(),
+                          if (order.barangay?.trim().isNotEmpty == true &&
+                              !order.address.toLowerCase().contains(
+                                  order.barangay!.trim().toLowerCase()))
+                            order.barangay!.trim(),
+                          if (order.city?.trim().isNotEmpty == true &&
+                              !order.address
+                                  .toLowerCase()
+                                  .contains(order.city!.trim().toLowerCase()))
+                            order.city!.trim(),
+                        ].join(', '),
+                        style: context.text.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+              ],
+              if (order.contactNumber.trim().isNotEmpty ||
+                  order.emailAddress.trim().isNotEmpty) ...[
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (order.contactNumber.trim().isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.call_rounded,
+                              size: 20, color: AppTheme.primary),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              order.contactNumber.trim(),
+                              style: context.text.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (order.emailAddress.trim().isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.alternate_email_rounded,
+                              size: 20, color: AppTheme.primary),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              order.emailAddress.trim(),
+                              style: context.text.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ] else
+                const SizedBox(height: 6),
+            ] else ...[
+              Row(
+                key: const ValueKey('service_order_detail_contact_locked'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 20,
+                    color: AppTheme.secondaryInkOf(context),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      (widget.readOnly ||
+                              order.isHistory ||
+                              order.isRescheduled)
+                          ? 'Address and contact details are hidden for this record.'
+                          : order.isTimingFinished
+                              ? 'Tap Start Again on the list to view address and contact details.'
+                              : 'Start this record on the list to view address and contact details.',
+                      style: context.text.bodySmall!.copyWith(
+                        color: AppTheme.secondaryInkOf(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
 
             // Gene - Oct 12, 2026: Added House Front Picture preview matching AppSheet blue annotation ("ADD FRONT HOUSE PIC").
             /*

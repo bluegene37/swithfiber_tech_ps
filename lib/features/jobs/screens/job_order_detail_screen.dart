@@ -337,7 +337,11 @@ class JobOrderDetailScreen extends StatelessWidget {
                 ),
               // Read first: who and where, then the two actions the thumb
               // needs on arrival.
+              /*
               _buildHeader(context, job, isDark),
+              */
+              // Gene - Dec, 12, 2026: hide header address until record is started
+              _buildHeader(context, job, isDark, canAct: _canActOnJob(job)),
               const SizedBox(height: 14),
 
               // What the technician reads on the ladder.
@@ -461,7 +465,12 @@ class JobOrderDetailScreen extends StatelessWidget {
 
   /// Name, where, how far, and the Navigate | Call pair (DESIGN.md, job
   /// detail). Navigate is ink so the sticky verb stays the screen's one red.
+  /*
   Widget _buildHeader(BuildContext context, JobOrderDto job, bool isDark) {
+  */
+  // Gene - Dec, 12, 2026: accept canAct so header address stays hidden until record is started
+  Widget _buildHeader(BuildContext context, JobOrderDto job, bool isDark,
+      {required bool canAct}) {
     /*
     final place = [
       if (job.barangay?.isNotEmpty == true) job.barangay!,
@@ -485,12 +494,23 @@ class JobOrderDetailScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(job.customerName, style: context.text.headlineMedium),
+        /*
         const SizedBox(height: 4),
         Text(
           address,
           style: context.text.bodyMedium!
               .copyWith(color: AppTheme.secondaryInkOf(context)),
         ),
+        */
+        // Gene - Dec, 12, 2026: show header address only when record is started
+        if (canAct && address.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            address,
+            style: context.text.bodyMedium!
+                .copyWith(color: AppTheme.secondaryInkOf(context)),
+          ),
+        ],
         if (distance != null) ...[
           const SizedBox(height: 4),
           Text(
@@ -1224,6 +1244,7 @@ class JobOrderDetailScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
+            /*
             // Address Detail
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1300,6 +1321,106 @@ class JobOrderDetailScreen extends StatelessWidget {
                 ],
               ),
             ],
+            */
+            // Gene - Dec, 12, 2026: hide subscriber address, phone numbers, email, and landmarks until record is started
+            if (canAct) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.location_on_rounded,
+                    size: 20,
+                    color: AppTheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${job.address}${job.barangay != null ? ', ${job.barangay}' : ''}${job.city != null ? ', ${job.city}' : ''}',
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+              if (job.contactNumber?.trim().isNotEmpty == true) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.call_rounded,
+                        size: 20, color: AppTheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        [
+                          job.contactNumber!.trim(),
+                          if (job.secondContactNumber != null)
+                            job.secondContactNumber!,
+                        ].join(' · '),
+                        style: context.text.bodyLarge,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (job.subscriberEmail != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.alternate_email_rounded,
+                        size: 20, color: AppTheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(job.subscriberEmail!,
+                          style: context.text.bodyMedium),
+                    ),
+                  ],
+                ),
+              ],
+              if (job.landmarkRemarks != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.assistant_direction_rounded,
+                        size: 20, color: AppTheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Landmark: ${job.landmarkRemarks}',
+                        style: context.text.bodyMedium!.copyWith(
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ] else
+              Row(
+                key: const ValueKey('job_detail_contact_locked'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 20,
+                    color: AppTheme.secondaryInkOf(context),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      (readOnly || job.isViewOnlyOrder)
+                          ? 'Address and contact details are hidden for this record.'
+                          : job.isTimingFinished
+                              ? 'Tap Start Again on the list to view address and contact details.'
+                              : 'Start this record on the list to view address and contact details.',
+                      style: context.text.bodySmall!.copyWith(
+                        color: AppTheme.secondaryInkOf(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             /*
             if (job.installationLandmark != null &&
                 job.installationLandmark!.trim().isNotEmpty) ...[

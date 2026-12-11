@@ -788,8 +788,20 @@ class _JobsMapViewState extends State<JobsMapView> {
             style: context.text.titleMedium,
           ),
           const SizedBox(height: 2),
+          /*
           Text(
             '${job.planName ?? "Fiber Plan"} • ${job.address}',
+            style: context.text.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          */
+          // Gene - Dec, 12, 2026: hide job address on map popup until record is started
+          Text(
+            isActionLocked
+                ? '${job.planName ?? "Fiber Plan"} • ${job.isViewOnlyOrder ? "Address hidden" : "Start record to view address"}'
+                : '${job.planName ?? "Fiber Plan"} • ${job.address}',
+            key: ValueKey('jobs_map_subtitle_${job.id}'),
             style: context.text.bodySmall,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

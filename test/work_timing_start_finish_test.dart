@@ -1502,6 +1502,7 @@ void main() {
       expect(find.text('SMS'), findsOneWidget);
       expect(find.text('DETAILS'), findsOneWidget);
 
+      /*
       // Expand chevron reveals address & plant specs.
       await tester
           .tap(find.byKey(const ValueKey('service_order_expand_toggle_305')));
@@ -1526,6 +1527,48 @@ void main() {
       await tester.tap(soStopBtn);
       await tester.pumpAndSettle();
       expect(find.text('Start Again'), findsOneWidget);
+      */
+      // Gene - Dec, 12, 2026: expand before Start hides address/phone/email, Start reveals them, Finish hides them again
+      await tester
+          .tap(find.byKey(const ValueKey('service_order_expand_toggle_305')));
+      await tester.pumpAndSettle();
+      expect(find.text('305 Rizal Blvd'), findsNothing);
+      expect(find.text('09173053050'), findsNothing);
+      expect(find.text('carlos@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('service_order_contact_locked_305')),
+        findsOneWidget,
+      );
+      expect(
+          find.text('LCP LCP-10 · NAP NAP-04 · PORT Port 2'), findsOneWidget);
+
+      // Start -> reveals address, phone, email and shows Finish label.
+      final soStartBtn =
+          find.byKey(const ValueKey('service_order_start_button_305'));
+      await tester.ensureVisible(soStartBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(soStartBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Finish'), findsOneWidget);
+      expect(find.text('305 Rizal Blvd'), findsOneWidget);
+      expect(find.text('09173053050'), findsOneWidget);
+      expect(find.text('carlos@example.com'), findsOneWidget);
+
+      // Finish -> hides address, phone, email again and shows Start Again label.
+      final soStopBtn =
+          find.byKey(const ValueKey('service_order_finish_button_305'));
+      await tester.ensureVisible(soStopBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(soStopBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Start Again'), findsOneWidget);
+      expect(find.text('305 Rizal Blvd'), findsNothing);
+      expect(find.text('09173053050'), findsNothing);
+      expect(find.text('carlos@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('service_order_contact_locked_305')),
+        findsOneWidget,
+      );
       expect(overflows, isEmpty, reason: overflows.join('\n'));
     });
 

@@ -43,9 +43,11 @@ import 'package:swithfiber_tech_ps/features/reports/signals/report_signals.dart'
 import 'package:swithfiber_tech_ps/features/reports/widgets/photo_capture_tile.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/models/service_order_model.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/screens/service_order_detail_screen.dart';
+import 'package:swithfiber_tech_ps/features/service_orders/screens/service_orders_screen.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/services/service_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/signals/service_orders_signals.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_orders_map_view.dart';
+import 'package:swithfiber_tech_ps/features/shell/technician_shell.dart';
 
 class _RecordingJobsApi extends JobOrdersApi {
   final List<Map<String, dynamic>> updates = [];
@@ -300,12 +302,13 @@ void main() {
           reason: 'Trailing chevron must stay locked for JO $id',
         );
 
-        // Expand card to verify read-only detail inspection works and Copy stays disabled.
+        // Expand card to verify plant info shows while address, phone, email, and Copy stay hidden.
         await tester.ensureVisible(find.byKey(ValueKey('job_expand_toggle_$id')));
         await tester.tap(find.byKey(ValueKey('job_expand_toggle_$id')));
         await tester.pumpAndSettle();
 
         expect(find.byType(JobOrderDetailScreen), findsNothing);
+        /*
         expect(find.text('09171110$id'), findsOneWidget);
         expect(find.text('sub$id@example.com'), findsOneWidget);
 
@@ -313,6 +316,13 @@ void main() {
             .widget<IconButton>(find.byKey(ValueKey('job_copy_contact_$id')));
         expect(copyButton.onPressed, isNull,
             reason: 'Copy contact button must be disabled on JO $id');
+        */
+        // Gene - Dec, 12, 2026: rescheduled JOs hide address, phone, email, and Copy button even when expanded
+        expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+        expect(find.text('09171110$id'), findsNothing);
+        expect(find.text('sub$id@example.com'), findsNothing);
+        expect(find.byKey(ValueKey('job_copy_contact_$id')), findsNothing);
+        expect(find.byKey(ValueKey('job_contact_locked_$id')), findsOneWidget);
       }
 
       // Tapping disabled Details and trailing chevron must not invoke navigation.
@@ -383,6 +393,14 @@ void main() {
 
       await tester.tap(find.text('Card Rescheduled'), warnIfMissed: false);
       expect(tapped, isFalse);
+
+      // Gene - Dec, 12, 2026: JobCard hides street address and phone on rescheduled and completed jobs
+      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      expect(find.text('09171234567'), findsNothing);
+      expect(find.byKey(const ValueKey('job_card_contact_locked_503')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('job_card_contact_locked_504')),
+          findsOneWidget);
     });
   });
 
@@ -435,12 +453,23 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
+      // Gene - Dec, 12, 2026: JobHistoryTile omits street address while keeping barangay/city
+      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+
       await tester.tap(find.byType(JobHistoryTile));
       await tester.pumpAndSettle();
 
       expect(find.byType(JobOrderDetailScreen), findsOneWidget);
       expect(find.byKey(const ValueKey('job_detail_locked_banner')),
           findsOneWidget);
+      // Gene - Dec, 12, 2026: completed JO detail hides address, phone, and email
+      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      expect(find.textContaining('09171234567'), findsNothing);
+      expect(find.text('ana@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('job_detail_contact_locked')),
+        findsOneWidget,
+      );
 
       for (final hiddenKey in const [
         'appbar_edit_report_button',
@@ -519,6 +548,25 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      // Gene - Dec, 12, 2026: readOnly completed JO detail hides address, phone, and email at 200% text scale
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('job_detail_contact_locked')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(JobOrderDetailScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      expect(find.textContaining('09171234567'), findsNothing);
+      expect(find.text('ana@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('job_detail_contact_locked')),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(MediaQuery(
         data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
@@ -535,6 +583,14 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      // Gene - Dec, 12, 2026: readOnly finished SO detail hides address, phone, and email
+      expect(find.textContaining('Lot 511, Fiber St'), findsNothing);
+      expect(find.text('09171230511'), findsNothing);
+      expect(find.text('fin511@example.com'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('service_order_detail_contact_locked')),
+        findsOneWidget,
+      );
       final soDetailScroll = find
           .descendant(
             of: find.byType(ServiceOrderDetailScreen),
@@ -622,6 +678,9 @@ void main() {
       await tester.pump();
 
       expect(find.text('Rescheduled (locked)'), findsOneWidget);
+      // Gene - Dec, 12, 2026: JobsMapView popup hides street address on locked jobs
+      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      expect(find.textContaining('Address hidden'), findsOneWidget);
       final joOpenBtn = tester.widget<CupertinoButton>(find.ancestor(
         of: find.text('Rescheduled (locked)'),
         matching: find.byType(CupertinoButton),
@@ -648,6 +707,10 @@ void main() {
       await tester.pump();
 
       expect(find.text('Rescheduled (locked)'), findsOneWidget);
+      // Gene - Dec, 12, 2026: ServiceOrdersMapView popup hides street address on locked tickets
+      expect(find.text('Lot 521, Fiber St'), findsNothing);
+      expect(find.byKey(const ValueKey('repairs_map_address_locked')),
+          findsOneWidget);
       final soNavBtn = tester.widget<ButtonStyleButton>(
           find.byKey(const ValueKey('repairs_map_navigate_button')));
       final soOpenBtn = tester.widget<ButtonStyleButton>(
@@ -1123,6 +1186,563 @@ void main() {
         (await PhotoStorageService.instance.pendingMediaDirectory).listSync(),
         isEmpty,
       );
+    });
+  });
+
+  // Gene - Dec, 12, 2026: regression checks for unstarted -> started -> finished PII visibility across JO and SO surfaces
+  group('6. Unstarted / Finished address & contact hiding lifecycle', () {
+    testWidgets(
+        'Job Order hides address, primary/alt phone, email, and landmarks until Start and re-hides on Finish',
+        (tester) async {
+      final db = AppDatabase.forTesting();
+      final repo = JobRepository(
+        db.jobOrdersDao,
+        api: _RecordingJobsApi(),
+        timingHistory: db.workTimingHistoryDao,
+      );
+      final jobsSignals = JobsSignals(repo);
+      final soSignals = ServiceOrdersSignals(
+        api: _RecordingServiceApi(),
+        dao: db.serviceOrdersDao,
+        timingHistory: db.workTimingHistoryDao,
+        isReplicatedMode: () => false,
+      );
+      jobsSignals.setTechnicianEmail('tech@example.com');
+      soSignals.setTechnicianEmail('tech@example.com');
+
+      addTearDown(() async {
+        await jobsSignals.dispose();
+        soSignals.dispose();
+        await db.close();
+      });
+
+      final unstartedJob = _makeJob(
+        id: 801,
+        ticketNumber: 'SF-2026-0801',
+        customerName: 'Lifecycle Jo Sub',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        contactNumber: '09171110801',
+        subscriberEmail: 'jo801@example.com',
+        address: '801 Secret Ave',
+        rawJson:
+            '{"id":801,"status":"Scheduled","onsite_status":"Scheduled","coordinates":"14.4700, 121.1950","secondContactNumber":"09181110801","landmark":"Blue Gate"}',
+      );
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(unstartedJob, synced: true);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(402, 1000);
+      addTearDown(tester.view.reset);
+
+      // 1. JobOrdersScreen list + expand (unstarted -> started -> finished)
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: JobOrdersScreen(
+          jobsSignals: jobsSignals,
+          serviceOrdersSignals: soSignals,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Brgy. San Roque'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('job_expand_toggle_801')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('09171110801'), findsNothing);
+      expect(find.textContaining('09181110801'), findsNothing);
+      expect(find.text('jo801@example.com'), findsNothing);
+      expect(find.byKey(const ValueKey('job_contact_locked_801')),
+          findsOneWidget);
+
+      // Tap Start -> reveals street address, both numbers, and email.
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('job_start_button_801')));
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          if (!jobsSignals.busyTimingJobIds.value.contains(801) &&
+              jobsSignals.activeStartedJob.value?.id == 801) {
+            break;
+          }
+        }
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('801 Secret Ave'), findsOneWidget);
+      expect(find.text('09171110801 · 09181110801'), findsOneWidget);
+      expect(find.text('jo801@example.com'), findsOneWidget);
+      expect(find.byKey(const ValueKey('job_contact_locked_801')),
+          findsNothing);
+
+      // Tap Finish -> hides them again.
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('job_finish_button_801')));
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          if (!jobsSignals.busyTimingJobIds.value.contains(801) &&
+              jobsSignals.activeStartedJob.value == null) {
+            break;
+          }
+        }
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('09171110801'), findsNothing);
+      expect(find.textContaining('09181110801'), findsNothing);
+      expect(find.text('jo801@example.com'), findsNothing);
+      expect(find.byKey(const ValueKey('job_contact_locked_801')),
+          findsOneWidget);
+
+      // 2. JobCard & JobOrderDetailScreen (unstarted vs started vs finished at 200% scale)
+      final startedJob = _makeJob(
+        id: 801,
+        ticketNumber: 'SF-2026-0801',
+        customerName: 'Lifecycle Jo Sub',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        contactNumber: '09171110801',
+        subscriberEmail: 'jo801@example.com',
+        address: '801 Secret Ave',
+        startTimeStamp: DateTime.utc(2026, 12, 12, 8, 0),
+        rawJson:
+            '{"id":801,"status":"Scheduled","onsite_status":"Scheduled","coordinates":"14.4700, 121.1950","secondContactNumber":"09181110801","landmark":"Blue Gate"}',
+      );
+      final finishedJob = _makeJob(
+        id: 801,
+        ticketNumber: 'SF-2026-0801',
+        customerName: 'Lifecycle Jo Sub',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        contactNumber: '09171110801',
+        subscriberEmail: 'jo801@example.com',
+        address: '801 Secret Ave',
+        startTimeStamp: DateTime.utc(2026, 12, 12, 8, 0),
+        endTimeStamp: DateTime.utc(2026, 12, 12, 8, 30),
+        rawJson:
+            '{"id":801,"status":"Scheduled","onsite_status":"Scheduled","coordinates":"14.4700, 121.1950","secondContactNumber":"09181110801","landmark":"Blue Gate"}',
+      );
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              JobCard(job: unstartedJob),
+              JobCard(job: finishedJob),
+            ],
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('09171110801'), findsNothing);
+      expect(find.byKey(const ValueKey('job_card_contact_locked_801')),
+          findsNWidgets(2));
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: JobCard(job: startedJob)),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('801 Secret Ave'), findsOneWidget);
+      expect(find.text('09171110801'), findsOneWidget);
+
+      // Detail screen unstarted at 200% text scale.
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(unstartedJob, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current =
+              jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
+          if (current != null && !current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: JobOrderDetailScreen(
+            key: const ValueKey('unstarted_jo_detail_801'),
+            jobId: 801,
+            jobsSignals: jobsSignals,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('09171110801'), findsNothing);
+      expect(find.textContaining('09181110801'), findsNothing);
+      expect(find.text('jo801@example.com'), findsNothing);
+      expect(find.textContaining('Blue Gate'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('job_detail_contact_locked')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(JobOrderDetailScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('job_detail_contact_locked')),
+          findsOneWidget);
+
+      // Detail screen started at 200% text scale.
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(startedJob, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current =
+              jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
+          if (current != null && current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: JobOrderDetailScreen(
+            key: const ValueKey('started_jo_detail_801'),
+            jobId: 801,
+            jobsSignals: jobsSignals,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('801 Secret Ave'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('09171110801 · 09181110801'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(JobOrderDetailScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pump();
+      expect(find.text('09171110801 · 09181110801'), findsOneWidget);
+      expect(find.text('jo801@example.com'), findsOneWidget);
+      expect(find.text('Landmark: Blue Gate'), findsOneWidget);
+
+      // 3. JobsMapView popup hides address on unstarted job and shows it when started.
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(unstartedJob, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current =
+              jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
+          if (current != null && !current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: JobsMapView(
+            key: const ValueKey('unstarted_jobs_map'),
+            jobsSignals: jobsSignals,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('SF-2026-0801').first);
+      await tester.pump();
+      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('Start record to view address'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(startedJob, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current =
+              jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
+          if (current != null && current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: JobsMapView(
+            key: const ValueKey('started_jobs_map'),
+            jobsSignals: jobsSignals,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('SF-2026-0801').first);
+      await tester.pump();
+      expect(find.textContaining('801 Secret Ave'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Service Order hides address, phone, and email across card, detail, map, and alerts until Start and re-hides on Finish',
+        (tester) async {
+      final db = AppDatabase.forTesting();
+      final repo = JobRepository(
+        db.jobOrdersDao,
+        api: _RecordingJobsApi(),
+        timingHistory: db.workTimingHistoryDao,
+      );
+      final jobsSignals = JobsSignals(repo);
+      final lcpSignals =
+          LcpNapSignals(LcpNapRepository(db.lcpNapLocationsDao, null, () => false));
+      final soSignals = ServiceOrdersSignals(
+        api: _RecordingServiceApi(),
+        dao: db.serviceOrdersDao,
+        timingHistory: db.workTimingHistoryDao,
+        isReplicatedMode: () => false,
+      );
+      jobsSignals.setTechnicianEmail('tech@example.com');
+      soSignals.setTechnicianEmail('tech@example.com');
+
+      final authSignals = AuthSignals.instance;
+      authSignals.currentUser.value = UserModel(
+        id: 1,
+        username: 'tech1',
+        email: 'tech@example.com',
+      );
+
+      addTearDown(() async {
+        authSignals.currentUser.value = null;
+        await jobsSignals.dispose();
+        await lcpSignals.dispose();
+        soSignals.dispose();
+        await db.close();
+      });
+
+      const unstartedSo = ServiceOrderDto(
+        id: 802,
+        accountNumber: 'ACC-802',
+        fullName: 'Lifecycle So Sub',
+        contactNumber: '09172220802',
+        emailAddress: 'so802@example.com',
+        address: '802 Hidden Alley',
+        barangay: 'San Isidro',
+        city: 'Antipolo',
+        concern: 'Slow Speed',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        assignedEmail: 'tech@example.com',
+        addressCoordinates: '14.4700, 121.1950',
+      );
+      final startedSo = ServiceOrderDto(
+        id: 802,
+        accountNumber: 'ACC-802',
+        fullName: 'Lifecycle So Sub',
+        contactNumber: '09172220802',
+        emailAddress: 'so802@example.com',
+        address: '802 Hidden Alley',
+        barangay: 'San Isidro',
+        city: 'Antipolo',
+        concern: 'Slow Speed',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        assignedEmail: 'tech@example.com',
+        addressCoordinates: '14.4700, 121.1950',
+        startTimestamp: DateTime.utc(2026, 12, 12, 8, 0),
+      );
+
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(unstartedSo, synced: true);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(402, 1000);
+      addTearDown(tester.view.reset);
+
+      // 1. ServiceOrdersScreen expand -> Start -> Finish
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: ServiceOrdersScreen(
+          signals: soSignals,
+          jobsSignals: jobsSignals,
+          lcpNapSignals: lcpSignals,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester
+          .tap(find.byKey(const ValueKey('service_order_expand_toggle_802')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.text('09172220802'), findsNothing);
+      expect(find.text('so802@example.com'), findsNothing);
+      expect(find.byKey(const ValueKey('service_order_contact_locked_802')),
+          findsOneWidget);
+
+      await tester.runAsync(() async {
+        await tester
+            .tap(find.byKey(const ValueKey('service_order_start_button_802')));
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          if (!soSignals.busyTimingOrderIds.value.contains(802) &&
+              soSignals.activeStartedOrder.value?.id == 802) {
+            break;
+          }
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
+      expect(find.text('09172220802'), findsOneWidget);
+      expect(find.text('so802@example.com'), findsOneWidget);
+
+      ScaffoldMessenger.of(tester.element(find.byType(ServiceOrdersScreen)))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('service_order_finish_button_802')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester
+            .tap(find.byKey(const ValueKey('service_order_finish_button_802')));
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          if (!soSignals.busyTimingOrderIds.value.contains(802) &&
+              soSignals.activeStartedOrder.value == null) {
+            break;
+          }
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.text('09172220802'), findsNothing);
+      expect(find.text('so802@example.com'), findsNothing);
+      expect(find.byKey(const ValueKey('service_order_contact_locked_802')),
+          findsOneWidget);
+
+      // 2. ServiceOrderDetailScreen unstarted vs started at 200% text scale
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(unstartedSo, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current = soSignals.allOrders.value
+              .where((o) => o.id == 802)
+              .firstOrNull;
+          if (current != null && !current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            key: const ValueKey('unstarted_so_detail_802'),
+            orderId: 802,
+            signals: soSignals,
+            lcpNapSignals: lcpSignals,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.text('09172220802'), findsNothing);
+      expect(find.text('so802@example.com'), findsNothing);
+      expect(find.byKey(const ValueKey('service_order_detail_contact_locked')),
+          findsOneWidget);
+
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(startedSo, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current = soSignals.allOrders.value
+              .where((o) => o.id == 802)
+              .firstOrNull;
+          if (current != null && current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            key: const ValueKey('started_so_detail_802'),
+            orderId: 802,
+            signals: soSignals,
+            lcpNapSignals: lcpSignals,
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
+      expect(find.text('09172220802'), findsOneWidget);
+      expect(find.text('so802@example.com'), findsOneWidget);
+
+      // 3. ServiceOrdersMapView popup hides address on unstarted order
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(unstartedSo, synced: true);
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          final current = soSignals.allOrders.value
+              .where((o) => o.id == 802)
+              .firstOrNull;
+          if (current != null && !current.isWorkUnlocked) break;
+        }
+      });
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: ServiceOrdersMapView(signals: soSignals)),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const ValueKey('repair_map_pin_802')));
+      await tester.pump();
+      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.byKey(const ValueKey('repairs_map_address_locked')),
+          findsOneWidget);
+
+      // 4. TechnicianShell alert banners omit street address for unstarted JO and SO
+      tester.view.reset();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: TechnicianShell(
+          authSignals: authSignals,
+          jobsSignals: jobsSignals,
+          lcpNapSignals: lcpSignals,
+          serviceOrdersSignals: soSignals,
+          enableAutoSync: false,
+        ),
+      ));
+      await tester.pump();
+
+      jobsSignals.newJobAlert.value = _makeJob(
+        id: 803,
+        ticketNumber: 'SF-2026-0803',
+        customerName: 'Alert Job User',
+        address: '803 Alert St',
+      );
+      await tester.pump();
+      expect(find.text('NEW DISPATCH'), findsOneWidget);
+      expect(find.textContaining('803 Alert St'), findsNothing);
+      expect(find.textContaining('Brgy. San Roque'), findsOneWidget);
+      jobsSignals.dismissAlert();
+      await tester.pump();
+
+      soSignals.newOrderAlert.value = unstartedSo;
+      await tester.pump();
+      expect(find.text('NEW SERVICE ORDER'), findsOneWidget);
+      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.textContaining('Brgy. San Isidro'), findsOneWidget);
+      soSignals.dismissAlert();
+      await tester.pump();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
     });
   });
 }
