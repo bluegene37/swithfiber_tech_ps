@@ -61,6 +61,10 @@ class AppTheme {
   // Status subtle backgrounds (banners, tiles).
   static const Color successSubtle = Color(0xFFE6F2E9);
   static const Color warningSubtle = Color(0xFFFFF3D6);
+  // Gene - Dec, 11, 2026: dark-safe amber banner surface and border tokens for staging notices
+  static const Color warningSubtleBorder = Color(0xFFE6C88A);
+  static const Color warningSubtleBgDark = Color(0xFF2B200B);
+  static const Color warningSubtleBorderDark = Color(0xFF5C4312);
   static const Color dangerSubtle = Color(0xFFFBEAE8);
   static const Color infoSubtle = Color(0xFFE8EEFB);
 
@@ -117,6 +121,11 @@ class AppTheme {
   static Color serviceOrderSubtleBorderOf(BuildContext c) =>
       _isDark(c) ? serviceOrderSubtleBorderDark : serviceOrderSubtleBorder;
   static Color serviceOrderInkOf(BuildContext c) => violetInkOf(c);
+  // Gene - Dec, 11, 2026: theme-aware subtle warning background and border helpers
+  static Color warningSubtleBgOf(BuildContext c) =>
+      _isDark(c) ? warningSubtleBgDark : warningSubtle;
+  static Color warningSubtleBorderOf(BuildContext c) =>
+      _isDark(c) ? warningSubtleBorderDark : warningSubtleBorder;
   static Color fillOf(BuildContext c) => _isDark(c) ? fillDark : fillLight;
 
   /// Primary text ("ink") and page surface for the active theme.

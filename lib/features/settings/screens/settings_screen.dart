@@ -14,6 +14,8 @@ import '../../../core/services/location_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+// Gene - Dec, 11, 2026: import environment detector to show staging status in Settings
+import '../../../core/utils/app_environment.dart';
 import '../../../core/utils/server_display.dart';
 import '../../../core/widgets/adaptive_dialogs.dart';
 import '../../../core/sync/lookups_sync_service.dart';
@@ -168,8 +170,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /*
   Future<void> _loadUrl() async {
     final url = await _storage.getBaseUrl();
+    if (mounted) setState(() => _baseUrl = url);
+  }
+  */
+  // Gene - Dec, 11, 2026: refresh AppEnvironment from storage when loading Settings server URL
+  Future<void> _loadUrl() async {
+    final url = await _storage.getBaseUrl();
+    await AppEnvironment.instance.refreshFromStorage();
     if (mounted) setState(() => _baseUrl = url);
   }
 
@@ -1140,6 +1150,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   final statusStream = PowerSyncService.instance.isInitialized
                       ? PowerSyncService.instance.statusStream
                       : null;
+                  // Gene - Dec, 11, 2026: read staging environment state for PowerSync diagnostics
+                  final env = AppEnvironment.instance.status.value;
 
                   return StreamBuilder<SyncStatus>(
                     stream: statusStream,
@@ -1214,6 +1226,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             CupertinoIcons.layers_alt,
                             badgeColor: engineColor,
                           ),
+                          // Gene - Dec, 11, 2026: flag non-production PowerSync server in offline storage diagnostics
+                          if (env.powerSyncIsStaging) ...[
+                            const SizedBox(height: 8),
+                            _buildMetricRow(
+                              'Sync Environment',
+                              'Staging (non-production)',
+                              CupertinoIcons.exclamationmark_triangle,
+                              badgeColor: AppTheme.warning,
+                            ),
+                          ],
                           // Gene - Dec, 5, 2026: show short sync error cause in Me diagnostics without exposing URLs or tokens
                           if (isReplicated && syncStatus?.anyError != null) ...[
                             const SizedBox(height: 8),
@@ -1311,6 +1333,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           // Section 5: Backend Connection & SSL Pinning
           _buildIosSectionHeader('Backend Connection & Diagnostics'),
+          /*
           _buildIosGroupedCard(
             isDark: isDark,
             padding: const EdgeInsets.all(14),
@@ -1433,6 +1456,200 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
+          ),
+          */
+          // Gene - Dec, 11, 2026: show staging environment notice and masked PowerSync host in Backend Connection
+          SignalBuilder(
+            builder: (context) {
+              final env = AppEnvironment.instance.status.value;
+              final displayApiUrl =
+                  env.apiUrl.isNotEmpty ? env.apiUrl : _baseUrl;
+              return _buildIosGroupedCard(
+                isDark: isDark,
+                padding: const EdgeInsets.all(14),
+                children: [
+                  if (env.isNonProduction) ...[
+                    Container(
+                      key: const ValueKey('settings_staging_notice'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.warningSubtleBgOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppTheme.warningSubtleBorderOf(context),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            CupertinoIcons.exclamationmark_triangle_fill,
+                            size: 20,
+                            color: AppTheme.warningInkOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  env.bannerTitle,
+                                  style: context.text.labelMedium!.copyWith(
+                                    color: AppTheme.warningInkOf(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  env.settingsNoticeText,
+                                  style: context.text.bodySmall!.copyWith(
+                                    color: AppTheme.warningInkOf(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(CupertinoIcons.shield_lefthalf_fill,
+                                size: 17, color: AppTheme.primary),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'SSL Pinned Channel',
+                                style: context.text.titleSmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                        _buildPinningBadge(isDark),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Direct communication channel with Switch Fiber dispatch server.',
+                    style: context.text.bodyMedium!
+                        .copyWith(color: AppTheme.secondaryInkOf(context)),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppTheme.darkInput : AppTheme.lightBg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color:
+                            isDark ? AppTheme.borderDark : AppTheme.borderLight,
+                        width: 0.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            ServerDisplay.mask(displayApiUrl),
+                            style: context.text.bodyMedium!.copyWith(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (_lastPingMs != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: _pingSuccess == true
+                                  ? (isDark
+                                      ? const Color(0xFF34C759)
+                                          .withValues(alpha: 0.2)
+                                      : AppTheme.successSubtle)
+                                  : (isDark
+                                      ? const Color(0xFFFF3B30)
+                                          .withValues(alpha: 0.2)
+                                      : AppTheme.dangerSubtle),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${_lastPingMs}ms',
+                              style: context.text.labelMedium!.copyWith(
+                                color: _pingSuccess == true
+                                    ? AppTheme.successInkOf(context)
+                                    : AppTheme.dangerInkOf(context),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (env.powerSyncIsStaging &&
+                      env.displayPowerSyncUrl.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      key: const ValueKey('settings_powersync_masked_host'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.warningSubtleBgOf(context),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppTheme.warningSubtleBorderOf(context),
+                          width: 0.5,
+                        ),
+                      ),
+                      child: Text(
+                        'PowerSync: ${ServerDisplay.mask(env.displayPowerSyncUrl)}',
+                        style: context.text.bodySmall!.copyWith(
+                          fontFamily: 'monospace',
+                          color: AppTheme.warningInkOf(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _isTestingPing ? null : _testConnection,
+                      icon: _isTestingPing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(CupertinoIcons.waveform_path_ecg,
+                              size: 24),
+                      label: Text(_isTestingPing
+                          ? 'Testing latency...'
+                          : 'Test Connection Latency'),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
 
           // Gene - Dec, 8, 2026: show developer website links in settings

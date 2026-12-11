@@ -8,6 +8,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+// Gene - Dec, 11, 2026: show staging environment details on the login status pill
+import '../../../core/utils/app_environment.dart';
 import '../../../core/utils/server_display.dart';
 import '../services/auth_service.dart';
 import '../signals/auth_signals.dart';
@@ -82,8 +84,16 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  /*
   Future<void> _loadEndpoint() async {
     final url = await SecureStorageService.instance.getBaseUrl();
+    if (mounted) setState(() => _baseUrl = url);
+  }
+  */
+  // Gene - Dec, 11, 2026: refresh AppEnvironment from storage alongside loading the login endpoint
+  Future<void> _loadEndpoint() async {
+    final url = await SecureStorageService.instance.getBaseUrl();
+    await AppEnvironment.instance.refreshFromStorage();
     if (mounted) setState(() => _baseUrl = url);
   }
 
@@ -479,6 +489,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               // Remember Me
                               SignalBuilder(
                                 builder: (context) {
+                                  /*
                                   return Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -505,6 +516,36 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ],
                                   );
+                                  */
+                                  // Gene - Dec, 11, 2026: wrap Remember me label so it does not overflow at 200% text scale
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        height: 24,
+                                        width: 24,
+                                        child: Checkbox(
+                                          value: authSignals.rememberMe.value,
+                                          activeColor: AppTheme.primary,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          onChanged: (val) {
+                                            authSignals.rememberMe.value =
+                                                val ?? true;
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          'Remember me',
+                                          style: context.text.bodySmall,
+                                        ),
+                                      ),
+                                    ],
+                                  );
                                 },
                               ),
                               const SizedBox(height: 22),
@@ -528,6 +569,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                               color: Colors.white,
                                             ),
                                           )
+                                        /*
                                         : Row(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
@@ -539,6 +581,25 @@ class _LoginScreenState extends State<LoginScreen> {
                                                 coolingDown
                                                     ? 'Wait ${_cooldownRemainingSeconds}s'
                                                     : 'Sign In to Terminal',
+                                              ),
+                                            ],
+                                          ),
+                                        */
+                                        // Gene - Dec, 11, 2026: wrap sign-in button label so narrow screens and large text do not overflow
+                                        : Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              const Icon(Icons.login_rounded,
+                                                  size: 18),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  coolingDown
+                                                      ? 'Wait ${_cooldownRemainingSeconds}s'
+                                                      : 'Sign In to Terminal',
+                                                  textAlign: TextAlign.center,
+                                                ),
                                               ),
                                             ],
                                           ),
@@ -565,6 +626,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     const SizedBox(height: 20),
 
+                    /*
                     // Backend Connection Status Indicator Pill
                     Center(
                       child: Container(
@@ -599,6 +661,119 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                         ),
                       ),
+                    ),
+                    */
+                    // Gene - Dec, 11, 2026: show staging server and PowerSync details on the login pill when non-production
+                    SignalBuilder(
+                      builder: (context) {
+                        final env = AppEnvironment.instance.status.value;
+                        final displayApiUrl =
+                            env.apiUrl.isNotEmpty ? env.apiUrl : _baseUrl;
+                        if (env.isProduction) {
+                          return Center(
+                            child: Container(
+                              key: const ValueKey('login_environment_pill'),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color:
+                                    isDark ? AppTheme.darkCard : Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppTheme.borderDark
+                                      : AppTheme.borderLight,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: const BoxDecoration(
+                                      color: AppTheme.success,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Server: ${ServerDisplay.mask(displayApiUrl)}',
+                                      style: context.text.labelSmall!
+                                          .copyWith(fontFamily: 'monospace'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        return Center(
+                          child: Container(
+                            key: const ValueKey('login_environment_pill'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.warningSubtleBgOf(context),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppTheme.warningSubtleBorderOf(context),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  CupertinoIcons.exclamationmark_triangle_fill,
+                                  size: 20,
+                                  color: AppTheme.warningInkOf(context),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        env.bannerTitle,
+                                        style:
+                                            context.text.labelMedium!.copyWith(
+                                          color: AppTheme.warningInkOf(context),
+                                        ),
+                                      ),
+                                      Text(
+                                        'Server: ${ServerDisplay.mask(displayApiUrl)}',
+                                        style:
+                                            context.text.labelSmall!.copyWith(
+                                          fontFamily: 'monospace',
+                                          color: AppTheme.warningInkOf(context),
+                                        ),
+                                      ),
+                                      if (env.powerSyncIsStaging &&
+                                          env.displayPowerSyncUrl.isNotEmpty)
+                                        Text(
+                                          'PowerSync: ${ServerDisplay.mask(env.displayPowerSyncUrl)}',
+                                          style:
+                                              context.text.labelSmall!.copyWith(
+                                            fontFamily: 'monospace',
+                                            color:
+                                                AppTheme.warningInkOf(context),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 16),

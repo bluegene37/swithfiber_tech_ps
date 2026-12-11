@@ -15,6 +15,9 @@ import 'core/sync/background_sync_service.dart';
 import 'core/sync/lookups_sync_service.dart';
 import 'core/sync/powersync_service.dart';
 import 'core/theme/app_theme.dart';
+// Gene - Dec, 11, 2026: import environment detector and staging banner widget
+import 'core/utils/app_environment.dart';
+import 'core/widgets/staging_environment_banner.dart';
 import 'features/auth/screens/login_screen.dart';
 // Gene - Dec, 6, 2026: import post-switch sync gate screen and user model for per-account keys
 import 'features/auth/models/user_model.dart';
@@ -146,6 +149,8 @@ void main() async {
   //    restart and the app falls back to the compiled-in default.
   ApiClient.instance
       .setBaseUrl(await SecureStorageService.instance.getBaseUrl());
+  // Gene - Dec, 11, 2026: load saved PowerSync endpoint and gateway overrides for the staging banner
+  await AppEnvironment.instance.refreshFromStorage();
 
   // 4. Connect API client 401 callback to non-destructive in-place reauth (never wipe SQLite on 401).
   ApiClient.instance.onUnauthorized = () {
@@ -218,6 +223,7 @@ class SwitchFiberTechApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return SignalBuilder(
       builder: (context) {
+        /*
         return MaterialApp(
           // Gene - Oct 08, 2026: Updated MaterialApp title from 'Switch Fiber Tech' to 'SwitchFiber Tech'
           // title: 'Switch Fiber Tech',
@@ -228,6 +234,30 @@ class SwitchFiberTechApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: SettingsSignals.instance.themeMode.value,
+          home: _RootView(
+            authSignals: authSignals,
+            jobsSignals: jobsSignals,
+            lcpNapSignals: lcpNapSignals,
+            serviceOrdersSignals: serviceOrdersSignals,
+            syncConflictsSignals: syncConflictsSignals,
+            lookupsSyncService: lookupsSyncService,
+            pendingAttachmentsDao: pendingAttachmentsDao,
+            showSplash: showSplash,
+            initialSyncSoftTimeout: initialSyncSoftTimeout,
+          ),
+        );
+        */
+        // Gene - Dec, 11, 2026: wrap MaterialApp routes with StagingEnvironmentBanner when pointing at non-production hosts
+        return MaterialApp(
+          title: 'SF Tech',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: SettingsSignals.instance.themeMode.value,
+          builder: (context, child) {
+            if (child == null) return const SizedBox.shrink();
+            return StagingEnvironmentBanner(child: child);
+          },
           home: _RootView(
             authSignals: authSignals,
             jobsSignals: jobsSignals,

@@ -238,4 +238,52 @@ void main() {
     expect(violetLight, AppTheme.violetInk);
     expect(violetDark, AppTheme.violetInkDark);
   });
+
+  // Gene - Dec, 11, 2026: verify staging warning ink contrast on light and dark subtle warning surfaces
+  group('staging warning surfaces pass WCAG body-text contrast', () {
+    test('warningInk on warningSubtle passes >= 4.5:1', () {
+      expect(
+        contrast(AppTheme.warningInk, AppTheme.warningSubtle),
+        greaterThanOrEqualTo(_bodyBar),
+      );
+    });
+
+    test('warningInkDark on warningSubtleBgDark passes >= 4.5:1', () {
+      expect(
+        contrast(AppTheme.warningInkDark, AppTheme.warningSubtleBgDark),
+        greaterThanOrEqualTo(_bodyBar),
+      );
+    });
+
+    testWidgets('warning subtle surface helpers select light/dark variants',
+        (tester) async {
+      late Color bgLight, bgDark, borderLight, borderDark;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Builder(builder: (c) {
+          bgLight = AppTheme.warningSubtleBgOf(c);
+          borderLight = AppTheme.warningSubtleBorderOf(c);
+          return const SizedBox();
+        }),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: ThemeMode.dark,
+        home: Builder(builder: (c) {
+          bgDark = AppTheme.warningSubtleBgOf(c);
+          borderDark = AppTheme.warningSubtleBorderOf(c);
+          return const SizedBox();
+        }),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(bgLight, AppTheme.warningSubtle);
+      expect(bgDark, AppTheme.warningSubtleBgDark);
+      expect(borderLight, AppTheme.warningSubtleBorder);
+      expect(borderDark, AppTheme.warningSubtleBorderDark);
+    });
+  });
 }

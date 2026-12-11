@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../constants/app_constants.dart';
+// Gene - Dec, 11, 2026: keep AppEnvironment synced when stored server URLs change
+import '../utils/app_environment.dart';
 
 /// Secure key-value storage service using platform Keychain / Keystore.
 class SecureStorageService {
@@ -55,8 +57,17 @@ class SecureStorageService {
   }
 
   /// Save customized Base URL
+  /*
   Future<void> saveBaseUrl(String url) async {
     await _storage.write(key: AppConstants.keyApiBaseUrl, value: url);
+  }
+  */
+  // Gene - Dec, 11, 2026: update AppEnvironment when saving a custom API base URL
+  Future<void> saveBaseUrl(String url) async {
+    await _storage.write(key: AppConstants.keyApiBaseUrl, value: url);
+    if (identical(this, SecureStorageService.instance)) {
+      AppEnvironment.instance.setApiUrl(url);
+    }
   }
 
   /// Read an arbitrary preference key.
@@ -146,6 +157,7 @@ class SecureStorageService {
     await delete(AppConstants.keyPowerSyncTokenExpiresAt);
   }
 
+  /*
   Future<void> clearCredentials() async {
     await clearTokensOnly();
     await deleteUserSession();
@@ -173,5 +185,46 @@ class SecureStorageService {
   /// Clear everything, including device configuration. Full factory reset.
   Future<void> clearAll() async {
     await _storage.deleteAll();
+  }
+  */
+  // Gene - Dec, 11, 2026: keep AppEnvironment synced on credential clear, gateway override, and full reset
+  Future<void> clearCredentials() async {
+    await clearTokensOnly();
+    await deleteUserSession();
+    await delete(AppConstants.keyPowerSyncUserId);
+    await delete(AppConstants.keyPowerSyncEndpoint);
+    await delete(AppConstants.keyLookupsEtag);
+    if (identical(this, SecureStorageService.instance)) {
+      AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
+    }
+  }
+
+  Future<String> getPowerSyncGatewayUrl() async {
+    final override =
+        (await read(AppConstants.keyPowerSyncGatewayUrlOverride))?.trim();
+    if (override != null && override.isNotEmpty) return override;
+    return AppConstants.defaultPowerSyncGatewayUrl.trim();
+  }
+
+  Future<void> savePowerSyncGatewayUrl(String url) async {
+    final clean = url.trim();
+    if (clean.isEmpty) {
+      await delete(AppConstants.keyPowerSyncGatewayUrlOverride);
+    } else {
+      await write(AppConstants.keyPowerSyncGatewayUrlOverride, clean);
+    }
+    if (identical(this, SecureStorageService.instance)) {
+      AppEnvironment.instance.setStoredPowerSyncGatewayUrl(clean);
+    }
+  }
+
+  /// Clear everything, including device configuration. Full factory reset.
+  Future<void> clearAll() async {
+    await _storage.deleteAll();
+    if (identical(this, SecureStorageService.instance)) {
+      AppEnvironment.instance.setApiUrl(AppConstants.defaultBaseUrl);
+      AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
+      AppEnvironment.instance.setStoredPowerSyncGatewayUrl(null);
+    }
   }
 }

@@ -6,6 +6,8 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../constants/app_constants.dart';
 import '../storage/secure_storage_service.dart';
+// Gene - Dec, 11, 2026: track active API URL in AppEnvironment
+import '../utils/app_environment.dart';
 import 'network_exceptions.dart';
 
 /// Centralized HTTP client configured with Bearer token authentication and error interceptors.
@@ -95,8 +97,15 @@ class ApiClient {
       .toUpperCase();
 
   /// Update base URL dynamically (e.g., from technician settings)
+  /*
   void setBaseUrl(String newUrl) {
     dio.options.baseUrl = newUrl;
+  }
+  */
+  // Gene - Dec, 11, 2026: sync active API URL changes with AppEnvironment
+  void setBaseUrl(String newUrl) {
+    dio.options.baseUrl = newUrl;
+    AppEnvironment.instance.setApiUrl(newUrl);
   }
 
   void _setupInterceptors() {

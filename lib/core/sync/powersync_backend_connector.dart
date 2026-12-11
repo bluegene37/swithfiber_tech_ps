@@ -18,6 +18,8 @@ import 'package:swithfiber_tech_ps/core/network/request_snapshot.dart';
 import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_gateway_client.dart';
+// Gene - Dec, 11, 2026: notify AppEnvironment when gateway token responses update the PowerSync endpoint
+import 'package:swithfiber_tech_ps/core/utils/app_environment.dart';
 import 'package:swithfiber_tech_ps/core/utils/data_url.dart';
 import 'package:swithfiber_tech_ps/core/widgets/work_timing_bar.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
@@ -705,11 +707,24 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         result.userId.trim().toLowerCase(),
       );
     }
+    /*
     if (result.endpoint.trim().isNotEmpty) {
       await _storage.write(
         AppConstants.keyPowerSyncEndpoint,
         result.endpoint.trim(),
       );
+    }
+    */
+    // Gene - Dec, 11, 2026: sync stored PowerSync endpoint to AppEnvironment when refreshed
+    if (result.endpoint.trim().isNotEmpty) {
+      final cleanEndpoint = result.endpoint.trim();
+      await _storage.write(
+        AppConstants.keyPowerSyncEndpoint,
+        cleanEndpoint,
+      );
+      if (identical(_storage, SecureStorageService.instance)) {
+        AppEnvironment.instance.setStoredPowerSyncEndpoint(cleanEndpoint);
+      }
     }
   }
 

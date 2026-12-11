@@ -94,6 +94,13 @@ class AppConstants {
       defaultPowerSyncGatewayUrl.trim().isNotEmpty;
   static const String devSecretKey =
       String.fromEnvironment('POWERSYNC_DEV_KEY', defaultValue: '');
+  // Gene - Dec, 11, 2026: production host defaults and optional env defines for staging banner detection
+  static const String productionApiHost = 'admin.switchfiber.ph';
+  static const String productionRootDomain = 'switchfiber.ph';
+  static const String appEnv =
+      String.fromEnvironment('APP_ENV', defaultValue: '');
+  static const String productionPowerSyncHosts =
+      String.fromEnvironment('PRODUCTION_POWERSYNC_HOSTS', defaultValue: '');
 
   // Optical Power dBm Standards (GPON standard)
   static const double opticalMinOptimal = -24.0;

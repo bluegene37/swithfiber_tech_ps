@@ -2,6 +2,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/sync/powersync_gateway_client.dart';
+// Gene - Dec, 11, 2026: sync dynamic PowerSync endpoint updates into AppEnvironment
+import '../../../core/utils/app_environment.dart';
 import '../models/user_model.dart';
 
 /// Raised when `POST /api/Auth/login` answers HTTP 429 (`RATE_LIMITED`).
@@ -235,10 +237,21 @@ class AuthService {
   }
   */
   // Gene - Dec, 5, 2026: wipe stale tokens before saving new login and avoid silent tokenless fallback in Gateway mode
+  /*
   Future<void> _clearStaleSyncTokens() async {
     await _storage.clearTokensOnly();
     await _storage.delete(AppConstants.keyPowerSyncUserId);
     await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+  }
+  */
+  // Gene - Dec, 11, 2026: clear dynamic PowerSync endpoint from AppEnvironment on token wipe
+  Future<void> _clearStaleSyncTokens() async {
+    await _storage.clearTokensOnly();
+    await _storage.delete(AppConstants.keyPowerSyncUserId);
+    await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+    if (identical(_storage, SecureStorageService.instance)) {
+      AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
+    }
   }
 
   UserModel _withResolvedEmail(UserModel user, String? resolvedEmail) {
@@ -281,12 +294,26 @@ class AuthService {
     } else {
       await _storage.delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
     }
+    /*
     final ps = gwResult.powerSync;
     if (ps == null) {
       await _storage.delete(AppConstants.keyPowerSyncToken);
       await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
       await _storage.delete(AppConstants.keyPowerSyncUserId);
       await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+      return;
+    }
+    */
+    // Gene - Dec, 11, 2026: clear AppEnvironment PowerSync endpoint when login omits powersync payload
+    final ps = gwResult.powerSync;
+    if (ps == null) {
+      await _storage.delete(AppConstants.keyPowerSyncToken);
+      await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
+      await _storage.delete(AppConstants.keyPowerSyncUserId);
+      await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+      if (identical(_storage, SecureStorageService.instance)) {
+        AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
+      }
       return;
     }
     if (ps.token.isNotEmpty) {
@@ -310,6 +337,7 @@ class AuthService {
     } else {
       await _storage.delete(AppConstants.keyPowerSyncUserId);
     }
+    /*
     if (ps.endpoint.isNotEmpty) {
       await _storage.write(
         AppConstants.keyPowerSyncEndpoint,
@@ -317,6 +345,23 @@ class AuthService {
       );
     } else {
       await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+    }
+    */
+    // Gene - Dec, 11, 2026: update AppEnvironment with the PowerSync endpoint returned at login
+    if (ps.endpoint.trim().isNotEmpty) {
+      final cleanEndpoint = ps.endpoint.trim();
+      await _storage.write(
+        AppConstants.keyPowerSyncEndpoint,
+        cleanEndpoint,
+      );
+      if (identical(_storage, SecureStorageService.instance)) {
+        AppEnvironment.instance.setStoredPowerSyncEndpoint(cleanEndpoint);
+      }
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncEndpoint);
+      if (identical(_storage, SecureStorageService.instance)) {
+        AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
+      }
     }
   }
 
