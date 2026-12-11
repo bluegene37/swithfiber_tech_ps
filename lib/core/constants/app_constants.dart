@@ -71,6 +71,8 @@ class AppConstants {
   static const String keyPreferredNavApp = 'preferred_nav_app';
   static const String keyLastVisitWith = 'last_visit_with';
   static const String keyLastVisitWithDate = 'last_visit_with_date';
+  // Gene - Dec, 11, 2026: persist chosen staging/live environment mode across restarts
+  static const String keyAppEnvironmentMode = 'app_environment_mode';
 
   // PowerSync Self-Hosted Server Config
   // Gene - Nov, 23, 2026: Moved PowerSync endpoint and dev signing key to compile-time --dart-define environment variables so no server IP or secret is hardcoded in source.
@@ -90,10 +92,25 @@ class AppConstants {
       defaultPowerSyncGatewayUrl.trim().isNotEmpty;
   */
   // Gene - Nov, 28, 2026: Gateway login/refresh dynamically returns powersync.endpoint, so configuring POWERSYNC_GATEWAY_URL activates replicated PowerSync mode.
+  /*
   static bool get isPowerSyncConfigured =>
       defaultPowerSyncGatewayUrl.trim().isNotEmpty;
+  */
+  // Gene - Dec, 11, 2026: enable replicated PowerSync schema if either live or staging gateway is configured
+  static bool get isPowerSyncConfigured =>
+      defaultPowerSyncGatewayUrl.trim().isNotEmpty ||
+      stagingPowerSyncGatewayUrl.trim().isNotEmpty;
   static const String devSecretKey =
       String.fromEnvironment('POWERSYNC_DEV_KEY', defaultValue: '');
+  // Gene - Dec, 11, 2026: staging API and PowerSync compile-time defines (no IPs in source)
+  static const String stagingBaseUrl = String.fromEnvironment(
+    'STAGING_API_BASE_URL',
+    defaultValue: 'https://staging-api.switchfiber.ph/api',
+  );
+  static const String stagingPowerSyncEndpoint =
+      String.fromEnvironment('STAGING_POWERSYNC_ENDPOINT', defaultValue: '');
+  static const String stagingPowerSyncGatewayUrl =
+      String.fromEnvironment('STAGING_POWERSYNC_GATEWAY_URL', defaultValue: '');
   // Gene - Dec, 11, 2026: production host defaults and optional env defines for staging banner detection
   static const String productionApiHost = 'admin.switchfiber.ph';
   static const String productionRootDomain = 'switchfiber.ph';

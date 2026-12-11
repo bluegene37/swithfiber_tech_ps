@@ -19,6 +19,8 @@ import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_backend_connector.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_schema.dart';
+// Gene - Dec, 11, 2026: keep selected environment mode in SQLite across local-only clears
+import 'package:swithfiber_tech_ps/core/utils/app_environment.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 
@@ -819,6 +821,10 @@ class PowerSyncService {
             }
           }
         });
+        // Gene - Dec, 11, 2026: restore Staging/Live preference row if local-only wipe cleared all tables
+        if (!_replicatedMode) {
+          await AppEnvironment.instance.persistModeToLocalDb();
+        }
       }
       try {
         final secureStorage = storage ?? SecureStorageService.instance;
@@ -850,6 +856,10 @@ class PowerSyncService {
             }
           }
         });
+        // Gene - Dec, 11, 2026: restore Staging/Live preference row if local-only wipe cleared all tables
+        if (!_replicatedMode) {
+          await AppEnvironment.instance.persistModeToLocalDb();
+        }
       }
       _unsubscribeSessionStreams();
       try {
@@ -891,6 +901,10 @@ class PowerSyncService {
             }
           }
         });
+        // Gene - Dec, 11, 2026: restore Staging/Live preference row if local-only wipe cleared all tables
+        if (!_replicatedMode) {
+          await AppEnvironment.instance.persistModeToLocalDb();
+        }
       }
       _unsubscribeSessionStreams();
       try {

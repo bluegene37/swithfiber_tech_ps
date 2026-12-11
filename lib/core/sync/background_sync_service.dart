@@ -8,7 +8,10 @@ import 'package:workmanager/workmanager.dart';
 import '../../features/auth/services/auth_service.dart';
 import '../constants/app_constants.dart';
 import '../database/app_database.dart';
+// Gene - Dec, 11, 2026: sync active Staging/Live URLs in background workmanager sync
+import '../network/api_client.dart';
 import '../storage/secure_storage_service.dart';
+import '../utils/app_environment.dart';
 import 'lookups_sync_service.dart';
 import 'powersync_backend_connector.dart';
 import 'powersync_gateway_client.dart';
@@ -102,6 +105,17 @@ class BackgroundSyncService {
       }
 
       final database = AppDatabase(powerSync.db);
+      // Gene - Dec, 11, 2026: restore Staging/Live toggle from local DB before background uploads
+      AppEnvironment.instance.attachDatabase(
+        preferencesDao: database.appPreferencesDao,
+        lookupsDao: database.lookupsDao,
+      );
+      await AppEnvironment.instance.restoreMode(storage: storage);
+      await AppEnvironment.instance.refreshFromStorage(storage: storage);
+      ApiClient.instance.setBaseUrl(
+        AppEnvironment.instance.activeApiUrl,
+        notifyEnvironment: false,
+      );
       final connector = SwitchFiberBackendConnector(
         storage: storage,
         errorLog: database.syncErrorLogsDao,

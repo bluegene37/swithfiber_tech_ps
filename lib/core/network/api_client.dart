@@ -102,10 +102,20 @@ class ApiClient {
     dio.options.baseUrl = newUrl;
   }
   */
+  /*
   // Gene - Dec, 11, 2026: sync active API URL changes with AppEnvironment
   void setBaseUrl(String newUrl) {
     dio.options.baseUrl = newUrl;
     AppEnvironment.instance.setApiUrl(newUrl);
+  }
+  */
+  // Gene - Dec, 11, 2026: normalize API base URL and allow internal mode sync without recursion
+  void setBaseUrl(String newUrl, {bool notifyEnvironment = true}) {
+    final normalized = AppEnvironment.normalizeApiBaseUrl(newUrl);
+    dio.options.baseUrl = normalized.isNotEmpty ? normalized : newUrl;
+    if (notifyEnvironment) {
+      AppEnvironment.instance.setApiUrl(newUrl);
+    }
   }
 
   void _setupInterceptors() {

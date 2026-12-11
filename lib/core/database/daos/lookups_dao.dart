@@ -317,4 +317,13 @@ class LookupsDao {
       getRawTable('inventory_categories');
   Future<List<Map<String, Object?>>> getInventoryLogs() =>
       _db.getAll('SELECT * FROM inventory_logs ORDER BY created_date DESC');
+
+  // Gene - Dec, 11, 2026: wipe cached lookup tables when switching between staging and live
+  Future<void> clearAll() async {
+    await _db.writeTransaction((tx) async {
+      for (final table in allTableNames) {
+        await tx.execute('DELETE FROM $table');
+      }
+    });
+  }
 }

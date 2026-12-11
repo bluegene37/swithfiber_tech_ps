@@ -4,8 +4,11 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signals_flutter/signals_flutter.dart';
+/*
 import '../../../core/constants/app_constants.dart';
 import '../../../core/storage/secure_storage_service.dart';
+*/
+// Gene - Dec, 11, 2026: endpoint reads moved into AppEnvironment
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 // Gene - Dec, 11, 2026: show staging environment details on the login status pill
@@ -29,7 +32,18 @@ class _LoginScreenState extends State<LoginScreen> {
   final _obscurePassword = signal<bool>(true);
 
   final authSignals = AuthSignals.instance;
+  /*
   String _baseUrl = AppConstants.defaultBaseUrl;
+  */
+  /*
+  // Gene - Dec, 11, 2026: initialize login endpoint from active Staging/Live environment and track switching state
+  String _baseUrl = AppEnvironment.instance.activeApiUrl;
+  bool _isSwitchingEnv = false;
+  */
+  // Gene - Dec, 11, 2026: track manual env toggle so startup load cannot overwrite a quick tap
+  String _baseUrl = AppEnvironment.instance.activeApiUrl;
+  bool _isSwitchingEnv = false;
+  bool _userToggledEnv = false;
   // Gene - Nov, 28, 2026: Live 1-second cooldown ticker while POST /api/Auth/login is 429 RATE_LIMITED.
   Timer? _cooldownTimer;
   void Function()? _disposeCooldownEffect;
@@ -90,11 +104,75 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) setState(() => _baseUrl = url);
   }
   */
+  /*
   // Gene - Dec, 11, 2026: refresh AppEnvironment from storage alongside loading the login endpoint
   Future<void> _loadEndpoint() async {
     final url = await SecureStorageService.instance.getBaseUrl();
     await AppEnvironment.instance.refreshFromStorage();
     if (mounted) setState(() => _baseUrl = url);
+  }
+  */
+  /*
+  // Gene - Dec, 11, 2026: restore persisted environment mode and handle Staging/Live toggle on login
+  Future<void> _loadEndpoint() async {
+    await AppEnvironment.instance.restoreMode();
+    await AppEnvironment.instance.refreshFromStorage();
+    if (mounted) {
+      setState(() => _baseUrl = AppEnvironment.instance.activeApiUrl);
+    }
+  }
+
+  Future<void> _selectEnvironment(AppEnvironmentMode target) async {
+    if (_isSwitchingEnv ||
+        authSignals.authLoading.value ||
+        AppEnvironment.instance.mode.value == target) {
+      return;
+    }
+    setState(() => _isSwitchingEnv = true);
+    authSignals.authError.value = null;
+    try {
+      await AppEnvironment.instance.switchMode(target);
+      if (mounted) {
+        setState(() => _baseUrl = AppEnvironment.instance.activeApiUrl);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSwitchingEnv = false);
+      }
+    }
+  }
+  */
+  // Gene - Dec, 11, 2026: bail out of startup load if user already tapped Staging or Live
+  Future<void> _loadEndpoint() async {
+    if (_userToggledEnv) return;
+    await AppEnvironment.instance.restoreMode();
+    if (_userToggledEnv) return;
+    await AppEnvironment.instance.refreshFromStorage();
+    if (_userToggledEnv) return;
+    if (mounted) {
+      setState(() => _baseUrl = AppEnvironment.instance.activeApiUrl);
+    }
+  }
+
+  Future<void> _selectEnvironment(AppEnvironmentMode target) async {
+    if (_isSwitchingEnv ||
+        authSignals.authLoading.value ||
+        AppEnvironment.instance.mode.value == target) {
+      return;
+    }
+    _userToggledEnv = true;
+    setState(() => _isSwitchingEnv = true);
+    authSignals.authError.value = null;
+    try {
+      await AppEnvironment.instance.switchMode(target);
+      if (mounted) {
+        setState(() => _baseUrl = AppEnvironment.instance.activeApiUrl);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSwitchingEnv = false);
+      }
+    }
   }
 
   @override
@@ -368,7 +446,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     // Logo & Brand Header
                     _buildBrandHeader(isDark),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 24),
+
+                    // Gene - Dec, 11, 2026: always-visible Staging | Live switcher on the login screen
+                    _buildEnvironmentToggle(context),
+                    const SizedBox(height: 16),
 
                     // Error Alert Banner (Reactive)
                     SignalBuilder(
@@ -839,6 +921,99 @@ class _LoginScreenState extends State<LoginScreen> {
           style: context.text.bodySmall,
         ),
       ],
+    );
+  }
+
+  // Gene - Dec, 11, 2026: two-segment Staging | Live switch stored locally when tapped on login
+  Widget _buildEnvironmentToggle(BuildContext context) {
+    return SignalBuilder(
+      builder: (context) {
+        final currentMode = AppEnvironment.instance.mode.value;
+        final loading = authSignals.authLoading.value || _isSwitchingEnv;
+
+        Widget buildSegment({
+          required Key segmentKey,
+          required AppEnvironmentMode target,
+          required bool selected,
+        }) {
+          final bgColor = !selected
+              ? Colors.transparent
+              : target == AppEnvironmentMode.staging
+                  ? AppTheme.warningSubtleBgOf(context)
+                  : AppTheme.cardOf(context);
+          final borderColor = !selected
+              ? Colors.transparent
+              : target == AppEnvironmentMode.staging
+                  ? AppTheme.warningSubtleBorderOf(context)
+                  : AppTheme.hairlineOf(context);
+          final textColor = !selected
+              ? AppTheme.secondaryInkOf(context)
+              : target == AppEnvironmentMode.staging
+                  ? AppTheme.warningInkOf(context)
+                  : AppTheme.inkOf(context);
+
+          return Expanded(
+            child: Semantics(
+              button: true,
+              selected: selected,
+              label: '${target.label} server environment',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: segmentKey,
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: loading ? null : () => _selectEnvironment(target),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: bgColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Text(
+                      target.label,
+                      textAlign: TextAlign.center,
+                      style: context.text.labelLarge!.copyWith(
+                        color: textColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Container(
+          key: const ValueKey('login_environment_toggle'),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: AppTheme.fillOf(context),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.hairlineOf(context)),
+          ),
+          child: Row(
+            children: [
+              buildSegment(
+                segmentKey: const ValueKey('env_toggle_staging'),
+                target: AppEnvironmentMode.staging,
+                selected: currentMode == AppEnvironmentMode.staging,
+              ),
+              const SizedBox(width: 4),
+              buildSegment(
+                segmentKey: const ValueKey('env_toggle_live'),
+                target: AppEnvironmentMode.live,
+                selected: currentMode == AppEnvironmentMode.live,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

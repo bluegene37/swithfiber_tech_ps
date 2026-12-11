@@ -29,7 +29,11 @@ import 'package:swithfiber_tech_ps/features/auth/signals/auth_signals.dart';
 /// and handles outbound local CRUD mutations.
 class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
   final SecureStorageService _storage;
+  /*
   final String _endpoint;
+  */
+  // Gene - Dec, 11, 2026: resolve active PowerSync endpoint dynamically unless fixed for a test
+  final String? _explicitEndpoint;
   /*
   // Gene - Nov, 23, 2026: Accept configurable devSecretKey and expose hasEndpoint for clean local-only fallback.
   final String _devSecretKey;
@@ -71,6 +75,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     this.onUnauthorized,
     this.onUpload,
     this.onEntryUpload,
+  /*
   })  : _storage = storage ?? SecureStorageService(),
         _endpoint = endpoint ?? AppConstants.defaultPowerSyncEndpoint,
         _gatewayClient = _resolveGatewayClient(gatewayClient, gatewayUrl);
@@ -89,6 +94,31 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
   }
 
   bool get hasEndpoint => _endpoint.trim().isNotEmpty;
+  */
+  // Gene - Dec, 11, 2026: read Staging/Live PowerSync endpoint and gateway dynamically from AppEnvironment
+  })  : _storage = storage ?? SecureStorageService(),
+        _explicitEndpoint = endpoint?.trim(),
+        _gatewayClient = _resolveGatewayClient(gatewayClient, gatewayUrl);
+
+  static PowerSyncGatewayClient? _resolveGatewayClient(
+    PowerSyncGatewayClient? provided,
+    String? gatewayUrl,
+  ) {
+    if (provided != null) {
+      return provided.hasBaseUrl ? provided : null;
+    }
+    if (gatewayUrl != null) {
+      final resolvedUrl = gatewayUrl.trim();
+      if (resolvedUrl.isEmpty) return null;
+      return PowerSyncGatewayClient(baseUrl: resolvedUrl);
+    }
+    return PowerSyncGatewayClient();
+  }
+
+  String get _activeEndpoint =>
+      _explicitEndpoint ?? AppEnvironment.instance.activePowerSyncEndpoint;
+
+  bool get hasEndpoint => _activeEndpoint.trim().isNotEmpty;
 
   bool get hasGateway => _gatewayClient?.hasBaseUrl ?? false;
 
@@ -175,8 +205,14 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
   Future<PowerSyncCredentials?> fetchCredentials() async {
     final storedEndpoint =
         (await _storage.read(AppConstants.keyPowerSyncEndpoint))?.trim() ?? '';
+    /*
     final effectiveEndpoint =
         _endpoint.trim().isNotEmpty ? _endpoint.trim() : storedEndpoint;
+    */
+    // Gene - Dec, 11, 2026: use active Staging/Live endpoint when no test endpoint override was passed
+    final activeEndpoint = _activeEndpoint.trim();
+    final effectiveEndpoint =
+        activeEndpoint.isNotEmpty ? activeEndpoint : storedEndpoint;
     if (effectiveEndpoint.isEmpty && !hasGateway) {
       return null;
     }
@@ -667,9 +703,19 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     return null;
   }
 
+  /*
   String _resolveTargetEndpoint(String? dynamicEndpoint, String fallback) {
     final dyn = dynamicEndpoint?.trim() ?? '';
     if (_endpoint.trim().isNotEmpty) return _endpoint.trim();
+    if (dyn.isNotEmpty) return dyn;
+    return fallback;
+  }
+  */
+  // Gene - Dec, 11, 2026: resolve active Staging/Live endpoint before dynamic fallback
+  String _resolveTargetEndpoint(String? dynamicEndpoint, String fallback) {
+    final dyn = dynamicEndpoint?.trim() ?? '';
+    final active = _activeEndpoint.trim();
+    if (active.isNotEmpty) return active;
     if (dyn.isNotEmpty) return dyn;
     return fallback;
   }

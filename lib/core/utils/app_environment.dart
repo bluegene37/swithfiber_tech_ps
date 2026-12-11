@@ -1,12 +1,37 @@
-// Gene - Dec, 11, 2026: detect staging vs production API and PowerSync endpoints for the app banner
+// Gene - Dec, 11, 2026: detect staging vs production API and PowerSync endpoints and manage Staging/Live switching
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:signals_flutter/signals_flutter.dart';
 
+import '../../features/catalogs/services/catalog_service.dart';
 import '../constants/app_constants.dart';
+import '../database/daos/app_preferences_dao.dart';
+import '../database/daos/lookups_dao.dart';
+import '../network/api_client.dart';
 import '../storage/secure_storage_service.dart';
+import '../sync/powersync_service.dart';
+
+// Gene - Dec, 11, 2026: selectable environment preset persisted locally (defaults to staging)
+enum AppEnvironmentMode {
+  staging('staging', 'Staging'),
+  live('live', 'Live');
+
+  final String storageValue;
+  final String label;
+
+  const AppEnvironmentMode(this.storageValue, this.label);
+
+  static AppEnvironmentMode parse(String? raw) {
+    final norm = raw?.trim().toLowerCase();
+    if (norm == 'live' || norm == 'prod' || norm == 'production') {
+      return AppEnvironmentMode.live;
+    }
+    return AppEnvironmentMode.staging;
+  }
+}
 
 /// Snapshot of whether the app is pointing at production or staging servers.
 class AppEnvironmentStatus {
+  final AppEnvironmentMode mode;
   final bool apiIsStaging;
   final bool powerSyncIsStaging;
   final bool forcedNonProduction;
@@ -17,6 +42,7 @@ class AppEnvironmentStatus {
   final String productionPowerSyncHosts;
 
   const AppEnvironmentStatus({
+    this.mode = AppEnvironmentMode.live,
     required this.apiIsStaging,
     required this.powerSyncIsStaging,
     required this.forcedNonProduction,
@@ -75,18 +101,20 @@ class AppEnvironmentStatus {
         AppEnvironment.parseProductionHosts(productionPowerSyncHosts);
     final cleanEndpoint = powerSyncEndpoint.trim();
     if (cleanEndpoint.isNotEmpty &&
-        !AppEnvironment.isProductionPowerSyncUrl(
-          cleanEndpoint,
-          extraProductionHosts: extraHosts,
-        )) {
+        (mode == AppEnvironmentMode.staging ||
+            !AppEnvironment.isProductionPowerSyncUrl(
+              cleanEndpoint,
+              extraProductionHosts: extraHosts,
+            ))) {
       return cleanEndpoint;
     }
     final cleanGateway = powerSyncGatewayUrl.trim();
     if (cleanGateway.isNotEmpty &&
-        !AppEnvironment.isProductionPowerSyncUrl(
-          cleanGateway,
-          extraProductionHosts: extraHosts,
-        )) {
+        (mode == AppEnvironmentMode.staging ||
+            !AppEnvironment.isProductionPowerSyncUrl(
+              cleanGateway,
+              extraProductionHosts: extraHosts,
+            ))) {
       return cleanGateway;
     }
     if (cleanEndpoint.isNotEmpty) return cleanEndpoint;
@@ -98,6 +126,7 @@ class AppEnvironmentStatus {
       identical(this, other) ||
       other is AppEnvironmentStatus &&
           runtimeType == other.runtimeType &&
+          mode == other.mode &&
           apiIsStaging == other.apiIsStaging &&
           powerSyncIsStaging == other.powerSyncIsStaging &&
           forcedNonProduction == other.forcedNonProduction &&
@@ -109,6 +138,7 @@ class AppEnvironmentStatus {
 
   @override
   int get hashCode => Object.hash(
+        mode,
         apiIsStaging,
         powerSyncIsStaging,
         forcedNonProduction,
@@ -120,7 +150,8 @@ class AppEnvironmentStatus {
       );
 }
 
-/// Classifies configured endpoints and exposes a reactive [status] signal.
+/// Classifies configured endpoints, persists the Staging/Live toggle, and
+/// exposes reactive [mode] and [status] signals.
 class AppEnvironment {
   AppEnvironment._();
   static final AppEnvironment instance = AppEnvironment._();
@@ -153,13 +184,40 @@ class AppEnvironment {
     'localhost',
   ];
 
-  String _apiUrl = AppConstants.defaultBaseUrl;
+  // Gene - Dec, 11, 2026: always default to staging on fresh install
+  final Signal<AppEnvironmentMode> mode =
+      signal<AppEnvironmentMode>(AppEnvironmentMode.staging);
+
+  String _liveApiUrl = AppConstants.defaultBaseUrl;
+  String _livePowerSyncEndpoint = AppConstants.defaultPowerSyncEndpoint;
+  String _livePowerSyncGatewayUrl = AppConstants.defaultPowerSyncGatewayUrl;
+  String _stagingApiUrl = AppConstants.stagingBaseUrl;
+  String _stagingPowerSyncEndpoint = AppConstants.stagingPowerSyncEndpoint;
+  String _stagingPowerSyncGatewayUrl = AppConstants.stagingPowerSyncGatewayUrl;
+
+  String? _customApiUrl;
   String _storedPowerSyncEndpoint = '';
   String _storedPowerSyncGatewayUrl = '';
   AppEnvironmentStatus? _testingOverride;
 
+  AppPreferencesDao? _preferencesDao;
+  LookupsDao? _lookupsDao;
+
   late final Signal<AppEnvironmentStatus> status =
       signal<AppEnvironmentStatus>(_compute());
+
+  static String normalizeApiBaseUrl(String raw) {
+    var clean = raw.trim();
+    if (clean.isEmpty) return '';
+    while (clean.endsWith('/')) {
+      clean = clean.substring(0, clean.length - 1);
+    }
+    if (clean.isEmpty) return '';
+    if (!clean.toLowerCase().endsWith('/api')) {
+      clean = '$clean/api';
+    }
+    return clean;
+  }
 
   static Uri? _parseUrl(String raw) {
     final trimmed = raw.trim();
@@ -177,6 +235,37 @@ class AppEnvironment {
       }
     }
     return null;
+  }
+
+  static String? _hostPortOf(String raw) {
+    final uri = _parseUrl(raw);
+    if (uri == null) return null;
+    final host = uri.host.trim().toLowerCase();
+    if (host.isEmpty) return null;
+    return uri.hasPort ? '$host:${uri.port}' : host;
+  }
+
+  static String? _hostOf(String raw) {
+    final uri = _parseUrl(raw);
+    if (uri == null) return null;
+    final host = uri.host.trim().toLowerCase();
+    return host.isEmpty ? null : host;
+  }
+
+  static bool _hasNonProdHostMarkers(String host) {
+    final clean = host.trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    for (final sub in _nonProdSubstrings) {
+      if (clean.contains(sub)) return true;
+    }
+    for (final token in clean.split(RegExp(r'[._-]+'))) {
+      if (token.isEmpty) continue;
+      final base = token.replaceFirst(RegExp(r'\d+$'), '');
+      if (_nonProdTokens.contains(base)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static Set<String> parseProductionHosts(String raw) {
@@ -247,18 +336,7 @@ class AppEnvironment {
     if (!host.endsWith('.$root')) return false;
 
     final prefix = host.substring(0, host.length - root.length - 1);
-    for (final sub in _nonProdSubstrings) {
-      if (prefix.contains(sub)) return false;
-    }
-    final tokens = prefix.split(RegExp(r'[._-]+'));
-    for (final token in tokens) {
-      if (token.isEmpty) continue;
-      final base = token.replaceFirst(RegExp(r'\d+$'), '');
-      if (_nonProdTokens.contains(base)) {
-        return false;
-      }
-    }
-    return true;
+    return !_hasNonProdHostMarkers(prefix);
   }
 
   static bool isForcedNonProductionEnv(String rawEnv) {
@@ -267,32 +345,80 @@ class AppEnvironment {
   }
 
   static AppEnvironmentStatus evaluate({
+    AppEnvironmentMode? mode,
     required String apiUrl,
     String powerSyncEndpoint = '',
     String powerSyncGatewayUrl = '',
     String appEnv = '',
     String productionPowerSyncHosts = '',
+    String productionApiUrl = '',
+    String stagingApiUrl = '',
+    String stagingPowerSyncEndpoint = '',
+    String stagingPowerSyncGatewayUrl = '',
   }) {
     final cleanApi = apiUrl.trim();
     final cleanEndpoint = powerSyncEndpoint.trim();
     final cleanGateway = powerSyncGatewayUrl.trim();
     final extraHosts = parseProductionHosts(productionPowerSyncHosts);
 
-    final apiIsStaging = !isProductionApiUrl(cleanApi);
-    final endpointIsStaging = cleanEndpoint.isNotEmpty &&
-        !isProductionPowerSyncUrl(
-          cleanEndpoint,
-          extraProductionHosts: extraHosts,
-        );
-    final gatewayIsStaging = cleanGateway.isNotEmpty &&
-        !isProductionPowerSyncUrl(
-          cleanGateway,
-          extraProductionHosts: extraHosts,
-        );
+    if (mode == AppEnvironmentMode.staging) {
+      final hasPowerSync = cleanEndpoint.isNotEmpty || cleanGateway.isNotEmpty;
+      return AppEnvironmentStatus(
+        mode: AppEnvironmentMode.staging,
+        apiIsStaging: true,
+        powerSyncIsStaging: hasPowerSync,
+        forcedNonProduction: isForcedNonProductionEnv(appEnv),
+        apiUrl: cleanApi,
+        powerSyncEndpoint: cleanEndpoint,
+        powerSyncGatewayUrl: cleanGateway,
+        appEnv: appEnv.trim(),
+        productionPowerSyncHosts: productionPowerSyncHosts.trim(),
+      );
+    }
+
+    bool apiIsStaging = !isProductionApiUrl(cleanApi);
+    if (mode == AppEnvironmentMode.live && apiIsStaging) {
+      final normApi = normalizeApiBaseUrl(cleanApi).toLowerCase();
+      final normProdApi = normalizeApiBaseUrl(productionApiUrl).toLowerCase();
+      final normStagingApi = normalizeApiBaseUrl(stagingApiUrl).toLowerCase();
+      final apiHost = _hostOf(cleanApi) ?? '';
+      if (normProdApi.isNotEmpty &&
+          normApi == normProdApi &&
+          normApi != normStagingApi &&
+          !_hasNonProdHostMarkers(apiHost)) {
+        apiIsStaging = false;
+      }
+    }
+
+    final stagingHosts = mode == AppEnvironmentMode.live
+        ? <String>{
+            ...parseProductionHosts(stagingPowerSyncEndpoint),
+            ...parseProductionHosts(stagingPowerSyncGatewayUrl),
+          }
+        : const <String>{};
+
+    bool isStagingPsUrl(String url) {
+      if (url.isEmpty) return false;
+      final hp = _hostPortOf(url);
+      final h = _hostOf(url);
+      if (mode == AppEnvironmentMode.live &&
+          ((hp != null && stagingHosts.contains(hp)) ||
+              (h != null && stagingHosts.contains(h)))) {
+        return true;
+      }
+      return !isProductionPowerSyncUrl(
+        url,
+        extraProductionHosts: extraHosts,
+      );
+    }
+
+    final endpointIsStaging = isStagingPsUrl(cleanEndpoint);
+    final gatewayIsStaging = isStagingPsUrl(cleanGateway);
     final powerSyncIsStaging = endpointIsStaging || gatewayIsStaging;
     final forcedNonProduction = isForcedNonProductionEnv(appEnv);
 
     return AppEnvironmentStatus(
+      mode: mode ?? AppEnvironmentMode.live,
       apiIsStaging: apiIsStaging,
       powerSyncIsStaging: powerSyncIsStaging,
       forcedNonProduction: forcedNonProduction,
@@ -304,21 +430,95 @@ class AppEnvironment {
     );
   }
 
+  String get activeApiUrl {
+    final custom = _customApiUrl?.trim() ?? '';
+    if (custom.isNotEmpty) {
+      return normalizeApiBaseUrl(custom);
+    }
+    final raw = mode.value == AppEnvironmentMode.staging
+        ? _stagingApiUrl
+        : _liveApiUrl;
+    final normalized = normalizeApiBaseUrl(raw);
+    return normalized.isNotEmpty ? normalized : raw.trim();
+  }
+
+  String get activePowerSyncGatewayUrl {
+    final storedGw = _storedPowerSyncGatewayUrl.trim();
+    if (storedGw.isNotEmpty) return storedGw;
+    return mode.value == AppEnvironmentMode.staging
+        ? _stagingPowerSyncGatewayUrl.trim()
+        : _livePowerSyncGatewayUrl.trim();
+  }
+
+  String get activePowerSyncEndpoint {
+    final compiled = mode.value == AppEnvironmentMode.staging
+        ? _stagingPowerSyncEndpoint.trim()
+        : _livePowerSyncEndpoint.trim();
+    if (compiled.isNotEmpty) return compiled;
+    return _storedPowerSyncEndpoint.trim();
+  }
+
+  void attachDatabase({
+    AppPreferencesDao? preferencesDao,
+    LookupsDao? lookupsDao,
+  }) {
+    if (preferencesDao != null) _preferencesDao = preferencesDao;
+    if (lookupsDao != null) _lookupsDao = lookupsDao;
+  }
+
+  String _effectiveLiveAllowedHosts() {
+    final entries = <String>[
+      if (AppConstants.productionPowerSyncHosts.trim().isNotEmpty)
+        AppConstants.productionPowerSyncHosts.trim(),
+    ];
+    final stagingBlocked = <String>{
+      ...parseProductionHosts(_stagingPowerSyncEndpoint),
+      ...parseProductionHosts(_stagingPowerSyncGatewayUrl),
+    };
+
+    void addIfNotStaging(String url) {
+      final hp = _hostPortOf(url);
+      if (hp == null || stagingBlocked.contains(hp)) return;
+      entries.add(hp);
+    }
+
+    addIfNotStaging(_livePowerSyncEndpoint);
+    addIfNotStaging(_livePowerSyncGatewayUrl);
+
+    // Allow dynamic powersync.endpoint returned by Live /api/Auth/login when
+    // it shares the Live gateway's host and does not match Staging's ports.
+    final storedEp = _storedPowerSyncEndpoint.trim();
+    final storedHost = _hostOf(storedEp);
+    final storedHostPort = _hostPortOf(storedEp);
+    final liveGwHost = _hostOf(_livePowerSyncGatewayUrl);
+    if (storedHost != null &&
+        storedHostPort != null &&
+        liveGwHost != null &&
+        storedHost == liveGwHost &&
+        !stagingBlocked.contains(storedHostPort) &&
+        !_hasNonProdHostMarkers(storedHost)) {
+      entries.add(storedHostPort);
+    }
+
+    return entries.join(',');
+  }
+
   AppEnvironmentStatus _compute() {
-    final compiledEndpoint = AppConstants.defaultPowerSyncEndpoint.trim();
-    final effectiveEndpoint = compiledEndpoint.isNotEmpty
-        ? compiledEndpoint
-        : _storedPowerSyncEndpoint.trim();
-    final storedGateway = _storedPowerSyncGatewayUrl.trim();
-    final effectiveGateway = storedGateway.isNotEmpty
-        ? storedGateway
-        : AppConstants.defaultPowerSyncGatewayUrl.trim();
+    final currentMode = mode.value;
+    final allowedPsHosts = currentMode == AppEnvironmentMode.live
+        ? _effectiveLiveAllowedHosts()
+        : AppConstants.productionPowerSyncHosts;
     return evaluate(
-      apiUrl: _apiUrl,
-      powerSyncEndpoint: effectiveEndpoint,
-      powerSyncGatewayUrl: effectiveGateway,
+      mode: currentMode,
+      apiUrl: activeApiUrl,
+      powerSyncEndpoint: activePowerSyncEndpoint,
+      powerSyncGatewayUrl: activePowerSyncGatewayUrl,
       appEnv: AppConstants.appEnv,
-      productionPowerSyncHosts: AppConstants.productionPowerSyncHosts,
+      productionPowerSyncHosts: allowedPsHosts,
+      productionApiUrl: _liveApiUrl,
+      stagingApiUrl: _stagingApiUrl,
+      stagingPowerSyncEndpoint: _stagingPowerSyncEndpoint,
+      stagingPowerSyncGatewayUrl: _stagingPowerSyncGatewayUrl,
     );
   }
 
@@ -330,9 +530,119 @@ class AppEnvironment {
     }
   }
 
+  Future<AppEnvironmentMode> restoreMode({
+    SecureStorageService? storage,
+    AppPreferencesDao? preferencesDao,
+  }) async {
+    if (_testingOverride != null) return mode.value;
+    final store = storage ?? SecureStorageService.instance;
+    final dao = preferencesDao ?? _preferencesDao;
+
+    AppEnvironmentMode? dbMode;
+    try {
+      dbMode = await dao?.readEnvironmentMode();
+    } catch (_) {}
+
+    AppEnvironmentMode? storageMode;
+    try {
+      final raw = await store.read(AppConstants.keyAppEnvironmentMode);
+      if (raw != null && raw.trim().isNotEmpty) {
+        storageMode = AppEnvironmentMode.parse(raw);
+      }
+    } catch (_) {}
+
+    final resolved = dbMode ?? storageMode ?? AppEnvironmentMode.staging;
+    mode.value = resolved;
+
+    if (dao != null && dbMode != resolved) {
+      try {
+        await dao.writeEnvironmentMode(resolved);
+      } catch (_) {}
+    }
+    if (storageMode != resolved) {
+      try {
+        await store.write(
+          AppConstants.keyAppEnvironmentMode,
+          resolved.storageValue,
+        );
+      } catch (_) {}
+    }
+
+    ApiClient.instance.setBaseUrl(activeApiUrl, notifyEnvironment: false);
+    _recompute();
+    return resolved;
+  }
+
+  Future<void> persistModeToLocalDb({AppPreferencesDao? preferencesDao}) async {
+    final dao = preferencesDao ?? _preferencesDao;
+    if (dao == null) return;
+    try {
+      await dao.writeEnvironmentMode(mode.value);
+    } catch (_) {}
+  }
+
+  Future<void> switchMode(
+    AppEnvironmentMode next, {
+    SecureStorageService? storage,
+    AppPreferencesDao? preferencesDao,
+    LookupsDao? lookupsDao,
+    bool disconnectPowerSync = true,
+  }) async {
+    final store = storage ?? SecureStorageService.instance;
+    final dao = preferencesDao ?? _preferencesDao;
+    final lookups = lookupsDao ?? _lookupsDao;
+
+    _testingOverride = null;
+    mode.value = next;
+    _customApiUrl = null;
+    _storedPowerSyncEndpoint = '';
+    _storedPowerSyncGatewayUrl = '';
+    ApiClient.instance.setBaseUrl(activeApiUrl, notifyEnvironment: false);
+    _recompute();
+
+    try {
+      await dao?.writeEnvironmentMode(next);
+    } catch (_) {}
+    try {
+      await store.write(AppConstants.keyAppEnvironmentMode, next.storageValue);
+    } catch (_) {}
+
+    for (final key in const [
+      AppConstants.keyApiBaseUrl,
+      AppConstants.keyPowerSyncGatewayUrlOverride,
+      AppConstants.keyPowerSyncEndpoint,
+      AppConstants.keyPowerSyncToken,
+      AppConstants.keyPowerSyncTokenExpiresAt,
+      AppConstants.keyPowerSyncGatewayToken,
+      AppConstants.keyPowerSyncGatewayTokenExpiresAt,
+      AppConstants.keyPowerSyncUserId,
+      AppConstants.keyJwtToken,
+      AppConstants.keyLegacySessionActive,
+      AppConstants.keyLookupsEtag,
+    ]) {
+      try {
+        await store.delete(key);
+      } catch (_) {}
+    }
+
+    try {
+      await lookups?.clearAll();
+    } catch (_) {}
+    CatalogService.instance.invalidateCache();
+
+    if (disconnectPowerSync && PowerSyncService.instance.isInitialized) {
+      try {
+        await PowerSyncService.instance.disconnect();
+      } catch (_) {}
+    }
+
+    ApiClient.instance.setBaseUrl(activeApiUrl, notifyEnvironment: false);
+    _recompute();
+  }
+
   void setApiUrl(String url) {
     final clean = url.trim();
-    _apiUrl = clean.isNotEmpty ? clean : AppConstants.defaultBaseUrl;
+    _customApiUrl = clean.isNotEmpty ? clean : null;
     _recompute();
   }
 
@@ -347,11 +657,18 @@ class AppEnvironment {
   }
 
   Future<void> refreshFromStorage({SecureStorageService? storage}) async {
+    if (_testingOverride != null) return;
     final store = storage ?? SecureStorageService.instance;
     try {
-      final baseUrl = await store.getBaseUrl();
-      _apiUrl =
-          baseUrl.trim().isNotEmpty ? baseUrl.trim() : AppConstants.defaultBaseUrl;
+      final rawMode = await store.read(AppConstants.keyAppEnvironmentMode);
+      if (rawMode != null && rawMode.trim().isNotEmpty) {
+        mode.value = AppEnvironmentMode.parse(rawMode);
+      }
+    } catch (_) {}
+    try {
+      final customUrl = await store.read(AppConstants.keyApiBaseUrl);
+      final clean = customUrl?.trim() ?? '';
+      _customApiUrl = clean.isNotEmpty ? clean : null;
     } catch (_) {}
     try {
       final endpoint = await store.read(AppConstants.keyPowerSyncEndpoint);
@@ -366,17 +683,57 @@ class AppEnvironment {
   }
 
   @visibleForTesting
+  void configurePresetsForTesting({
+    String? liveApiUrl,
+    String? livePowerSyncEndpoint,
+    String? livePowerSyncGatewayUrl,
+    String? stagingApiUrl,
+    String? stagingPowerSyncEndpoint,
+    String? stagingPowerSyncGatewayUrl,
+  }) {
+    if (liveApiUrl != null) _liveApiUrl = liveApiUrl;
+    if (livePowerSyncEndpoint != null) {
+      _livePowerSyncEndpoint = livePowerSyncEndpoint;
+    }
+    if (livePowerSyncGatewayUrl != null) {
+      _livePowerSyncGatewayUrl = livePowerSyncGatewayUrl;
+    }
+    if (stagingApiUrl != null) _stagingApiUrl = stagingApiUrl;
+    if (stagingPowerSyncEndpoint != null) {
+      _stagingPowerSyncEndpoint = stagingPowerSyncEndpoint;
+    }
+    if (stagingPowerSyncGatewayUrl != null) {
+      _stagingPowerSyncGatewayUrl = stagingPowerSyncGatewayUrl;
+    }
+    _recompute();
+  }
+
+  @visibleForTesting
   void setStatusForTesting(AppEnvironmentStatus override) {
     _testingOverride = override;
+    mode.value = override.mode;
     status.value = override;
   }
 
   @visibleForTesting
   void resetForTesting() {
     _testingOverride = null;
-    _apiUrl = AppConstants.defaultBaseUrl;
+    _preferencesDao = null;
+    _lookupsDao = null;
+    _liveApiUrl = AppConstants.defaultBaseUrl;
+    _livePowerSyncEndpoint = AppConstants.defaultPowerSyncEndpoint;
+    _livePowerSyncGatewayUrl = AppConstants.defaultPowerSyncGatewayUrl;
+    _stagingApiUrl = AppConstants.stagingBaseUrl;
+    _stagingPowerSyncEndpoint = AppConstants.stagingPowerSyncEndpoint;
+    _stagingPowerSyncGatewayUrl = AppConstants.stagingPowerSyncGatewayUrl;
+    mode.value = AppEnvironmentMode.staging;
+    _customApiUrl = null;
     _storedPowerSyncEndpoint = '';
     _storedPowerSyncGatewayUrl = '';
+    ApiClient.instance.setBaseUrl(
+      AppConstants.defaultBaseUrl,
+      notifyEnvironment: false,
+    );
     status.value = _compute();
   }
 }

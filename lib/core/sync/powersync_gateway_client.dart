@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import '../constants/app_constants.dart';
 import '../database/sql_values.dart';
 import '../network/api_client.dart';
+// Gene - Dec, 11, 2026: resolve active Staging/Live gateway URL dynamically from AppEnvironment
+import '../utils/app_environment.dart';
 // Gene - Nov, 28, 2026: Added dio validateStatus support and PowerSync v12 lookups/refresh/conflict/timing contracts.
 
 /// Response payload from `GET /api/sync/lookups`.
@@ -216,6 +218,7 @@ class PowerSyncUploadException implements Exception {
 }
 
 /// Client communicating with the self-hosted PowerSync Gateway (`:8081`).
+/*
 class PowerSyncGatewayClient {
   final String _baseUrl;
   final Dio _dio;
@@ -271,6 +274,65 @@ class PowerSyncGatewayClient {
         ? cleanPath
         : '/api$cleanPath';
     return '$_baseUrl$apiPath';
+  }
+*/
+// Gene - Dec, 11, 2026: resolve gateway base URL dynamically from AppEnvironment unless overridden in tests
+class PowerSyncGatewayClient {
+  final String? _explicitBaseUrl;
+  final Dio _dio;
+  final bool _customDio;
+
+  PowerSyncGatewayClient({
+    String? baseUrl,
+    Dio? dio,
+  })  : _explicitBaseUrl = baseUrl != null ? _normalizeBaseUrl(baseUrl) : null,
+        _customDio = dio != null,
+        _dio = dio ??
+            Dio(
+              BaseOptions(
+                connectTimeout:
+                    const Duration(milliseconds: AppConstants.connectTimeout),
+                receiveTimeout:
+                    const Duration(milliseconds: AppConstants.receiveTimeout),
+                headers: const {'Accept': 'application/json'},
+              ),
+            );
+
+  static String _normalizeBaseUrl(String raw) {
+    var s = raw.trim();
+    while (s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
+    if (s.toLowerCase().endsWith('/api')) {
+      s = s.substring(0, s.length - 4);
+      while (s.endsWith('/')) {
+        s = s.substring(0, s.length - 1);
+      }
+    }
+    return s;
+  }
+
+  /// Normalized base origin without trailing `/` or `/api`.
+  String get baseUrl =>
+      _explicitBaseUrl ??
+      _normalizeBaseUrl(AppEnvironment.instance.activePowerSyncGatewayUrl);
+
+  /// Whether a PowerSync Gateway URL is configured.
+  bool get hasBaseUrl => baseUrl.isNotEmpty;
+
+  String _endpoint(String path) {
+    final currentBase = baseUrl;
+    if (currentBase.isEmpty) {
+      throw const PowerSyncUploadException(
+        message: 'PowerSync Gateway URL is not configured.',
+      );
+    }
+    final cleanPath = path.startsWith('/') ? path : '/$path';
+    final apiPath = cleanPath.toLowerCase().startsWith('/api/') ||
+            cleanPath.toLowerCase() == '/api'
+        ? cleanPath
+        : '/api$cleanPath';
+    return '$currentBase$apiPath';
   }
 
   void _guardNetwork(String method, String url) {

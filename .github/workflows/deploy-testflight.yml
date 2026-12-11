@@ -115,8 +115,36 @@ jobs:
           echo "Generated ios/ExportOptions.plist:"
           cat ios/ExportOptions.plist
 
+      # - name: Build iOS Archive (unsigned)
+      #   run: |
+      #     ...
+      #     for attempt in 1 2 3; do
+      #       if flutter build ipa "${BUILD_ARGS[@]}"; then
+      #         break
+      #       fi
+      #       if [ "$attempt" -eq 3 ]; then
+      #         exit 1
+      #       fi
+      #       echo "flutter build ipa failed on attempt $attempt; retrying in 10s..."
+      #       sleep 10
+      #     done
+      # Gene - Dec, 11, 2026: pass live and staging API/PowerSync dart-defines into TestFlight build
       - name: Build iOS Archive (unsigned)
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL || secrets.API_BASE_URL }}
+          POWERSYNC_ENDPOINT: ${{ vars.POWERSYNC_ENDPOINT || secrets.POWERSYNC_ENDPOINT }}
+          POWERSYNC_GATEWAY_URL: ${{ vars.POWERSYNC_GATEWAY_URL || secrets.POWERSYNC_GATEWAY_URL }}
+          STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL || secrets.STAGING_API_BASE_URL }}
+          STAGING_POWERSYNC_ENDPOINT: ${{ vars.STAGING_POWERSYNC_ENDPOINT || secrets.STAGING_POWERSYNC_ENDPOINT }}
+          STAGING_POWERSYNC_GATEWAY_URL: ${{ vars.STAGING_POWERSYNC_GATEWAY_URL || secrets.STAGING_POWERSYNC_GATEWAY_URL }}
         run: |
+          DART_DEFINES=()
+          for var_name in API_BASE_URL POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_API_BASE_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
+            val="${!var_name:-}"
+            if [ -n "$val" ]; then
+              DART_DEFINES+=("--dart-define=${var_name}=${val}")
+            fi
+          done
           if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.auto_increment_build }}" != "false" ]; then
             VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
             # Gene - Nov, 11, 2026: Derive BASE_BUILD from pubspec.yaml (minimum 25) + github.run_number to match release.yml and prevent duplicate CFBundleVersion errors on TestFlight.
@@ -133,25 +161,20 @@ jobs:
             fi
             BUILD_NUMBER=$(( BASE_BUILD + ${{ github.run_number }} ))
             echo "Building $VERSION_NAME+$BUILD_NUMBER"
-            # Gene - Dec, 1, 2026: Retry iOS archive build up to 3 times to survive transient GitHub Releases 618 jwt:expired glitches in sqlite3 native-assets downloads.
-            # flutter build ipa --release --no-codesign \
-            #   --build-name="$VERSION_NAME" \
-            #   --build-number="$BUILD_NUMBER" \
-            #   --obfuscate --split-debug-info=build/symbols/ios
             BUILD_ARGS=(
               --release
               --no-codesign
               --build-name="$VERSION_NAME"
               --build-number="$BUILD_NUMBER"
+              ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
               --obfuscate
               --split-debug-info=build/symbols/ios
             )
           else
-            # flutter build ipa --release --no-codesign \
-            #   --obfuscate --split-debug-info=build/symbols/ios
             BUILD_ARGS=(
               --release
               --no-codesign
+              ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
               --obfuscate
               --split-debug-info=build/symbols/ios
             )

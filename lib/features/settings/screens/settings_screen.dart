@@ -11,7 +11,10 @@ import '../../../core/database/models/sync_error_log.dart';
 import '../../../core/network/api_client.dart';
 // Gene - Nov, 23, 2026: Added LocationService and MapTiles imports for offline map tile cache management.
 import '../../../core/services/location_service.dart';
+/*
 import '../../../core/storage/secure_storage_service.dart';
+*/
+// Gene - Dec, 11, 2026: Settings now reads active API URL through AppEnvironment
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 // Gene - Dec, 11, 2026: import environment detector to show staging status in Settings
@@ -58,8 +61,12 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  /*
   String _baseUrl = AppConstants.defaultBaseUrl;
   final _storage = SecureStorageService.instance;
+  */
+  // Gene - Dec, 11, 2026: seed initial Settings display URL from AppEnvironment
+  String _baseUrl = AppEnvironment.instance.activeApiUrl;
 
   bool _isTestingPing = false;
   int? _lastPingMs;
@@ -176,11 +183,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _baseUrl = url);
   }
   */
+  /*
   // Gene - Dec, 11, 2026: refresh AppEnvironment from storage when loading Settings server URL
   Future<void> _loadUrl() async {
     final url = await _storage.getBaseUrl();
     await AppEnvironment.instance.refreshFromStorage();
     if (mounted) setState(() => _baseUrl = url);
+  }
+  */
+  // Gene - Dec, 11, 2026: refresh AppEnvironment from storage and read active Staging/Live API URL
+  Future<void> _loadUrl() async {
+    await AppEnvironment.instance.refreshFromStorage();
+    if (mounted) {
+      setState(() => _baseUrl = AppEnvironment.instance.activeApiUrl);
+    }
   }
 
   Future<void> _testConnection() async {
@@ -1548,6 +1564,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'Direct communication channel with Switch Fiber dispatch server.',
                     style: context.text.bodyMedium!
                         .copyWith(color: AppTheme.secondaryInkOf(context)),
+                  ),
+                  // Gene - Dec, 11, 2026: show active mode and tell user to sign out to toggle Staging vs Live
+                  const SizedBox(height: 4),
+                  Text(
+                    'Environment: ${env.mode.label} · Sign out to switch between Staging and Live.',
+                    key: const ValueKey('settings_environment_hint'),
+                    style: context.text.bodySmall,
                   ),
                   const SizedBox(height: 12),
                   Container(

@@ -10,7 +10,10 @@ import 'core/database/app_database.dart';
 import 'core/database/daos/pending_attachments_dao.dart';
 import 'core/network/api_client.dart';
 import 'core/network/network_connectivity_service.dart';
+/*
 import 'core/storage/secure_storage_service.dart';
+*/
+// Gene - Dec, 11, 2026: API base URL is now restored through AppEnvironment
 import 'core/sync/background_sync_service.dart';
 import 'core/sync/lookups_sync_service.dart';
 import 'core/sync/powersync_service.dart';
@@ -63,6 +66,12 @@ void main() async {
   */
   // Gene - Nov, 28, 2026: Attach SQLite LookupsDao for offline-first catalog reads and wire v12 transactional photo/conflict/ID-map dependencies.
   CatalogService.instance.attachLookupsDao(database.lookupsDao);
+  // Gene - Dec, 11, 2026: attach local preferences/lookups DAOs and restore Staging/Live toggle from SQLite
+  AppEnvironment.instance.attachDatabase(
+    preferencesDao: database.appPreferencesDao,
+    lookupsDao: database.lookupsDao,
+  );
+  await AppEnvironment.instance.restoreMode();
   final authSignals = AuthSignals.instance;
   final lookupsSyncService = LookupsSyncService(
     lookupsDao: database.lookupsDao,
@@ -147,10 +156,18 @@ void main() async {
   // 3. Apply the technician's configured API base URL before any request is
   //    made, otherwise a URL saved in Settings is silently ignored after a
   //    restart and the app falls back to the compiled-in default.
+  /*
   ApiClient.instance
       .setBaseUrl(await SecureStorageService.instance.getBaseUrl());
   // Gene - Dec, 11, 2026: load saved PowerSync endpoint and gateway overrides for the staging banner
   await AppEnvironment.instance.refreshFromStorage();
+  */
+  // Gene - Dec, 11, 2026: load saved environment overrides and apply active Staging/Live API URL
+  await AppEnvironment.instance.refreshFromStorage();
+  ApiClient.instance.setBaseUrl(
+    AppEnvironment.instance.activeApiUrl,
+    notifyEnvironment: false,
+  );
 
   // 4. Connect API client 401 callback to non-destructive in-place reauth (never wipe SQLite on 401).
   ApiClient.instance.onUnauthorized = () {

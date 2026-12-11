@@ -113,24 +113,48 @@ jobs:
       #     tracks: internal
       #     status: completed
       # Gene - Dec, 10, 2026: match release.yml PowerSync defines, build retries, and Play notes/name
+      # - name: Build Android App Bundle (.aab)
+      #   id: build
+      #   env:
+      #     GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false"
+      #     POWERSYNC_ENDPOINT: ${{ vars.POWERSYNC_ENDPOINT || secrets.POWERSYNC_ENDPOINT }}
+      #     POWERSYNC_GATEWAY_URL: ${{ vars.POWERSYNC_GATEWAY_URL || secrets.POWERSYNC_GATEWAY_URL }}
+      #   run: |
+      #     DART_DEFINES=()
+      #     if [ -n "${POWERSYNC_ENDPOINT:-}" ]; then
+      #       DART_DEFINES+=("--dart-define=POWERSYNC_ENDPOINT=${POWERSYNC_ENDPOINT}")
+      #     fi
+      #     if [ -n "${POWERSYNC_GATEWAY_URL:-}" ]; then
+      #       DART_DEFINES+=("--dart-define=POWERSYNC_GATEWAY_URL=${POWERSYNC_GATEWAY_URL}")
+      #     fi
+      #     if [ "${#DART_DEFINES[@]}" -eq 2 ]; then
+      #       echo "PowerSync replicated mode enabled for this build."
+      #     else
+      #       echo "PowerSync endpoints not both configured; building in local-only REST fallback mode."
+      #     fi
+      # Gene - Dec, 11, 2026: pass live and staging API/PowerSync dart-defines into Play internal build
       - name: Build Android App Bundle (.aab)
         id: build
         env:
           GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false"
+          API_BASE_URL: ${{ vars.API_BASE_URL || secrets.API_BASE_URL }}
           POWERSYNC_ENDPOINT: ${{ vars.POWERSYNC_ENDPOINT || secrets.POWERSYNC_ENDPOINT }}
           POWERSYNC_GATEWAY_URL: ${{ vars.POWERSYNC_GATEWAY_URL || secrets.POWERSYNC_GATEWAY_URL }}
+          STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL || secrets.STAGING_API_BASE_URL }}
+          STAGING_POWERSYNC_ENDPOINT: ${{ vars.STAGING_POWERSYNC_ENDPOINT || secrets.STAGING_POWERSYNC_ENDPOINT }}
+          STAGING_POWERSYNC_GATEWAY_URL: ${{ vars.STAGING_POWERSYNC_GATEWAY_URL || secrets.STAGING_POWERSYNC_GATEWAY_URL }}
         run: |
           DART_DEFINES=()
-          if [ -n "${POWERSYNC_ENDPOINT:-}" ]; then
-            DART_DEFINES+=("--dart-define=POWERSYNC_ENDPOINT=${POWERSYNC_ENDPOINT}")
-          fi
-          if [ -n "${POWERSYNC_GATEWAY_URL:-}" ]; then
-            DART_DEFINES+=("--dart-define=POWERSYNC_GATEWAY_URL=${POWERSYNC_GATEWAY_URL}")
-          fi
-          if [ "${#DART_DEFINES[@]}" -eq 2 ]; then
+          for var_name in API_BASE_URL POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_API_BASE_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
+            val="${!var_name:-}"
+            if [ -n "$val" ]; then
+              DART_DEFINES+=("--dart-define=${var_name}=${val}")
+            fi
+          done
+          if [ -n "${POWERSYNC_GATEWAY_URL:-}" ] || [ -n "${STAGING_POWERSYNC_GATEWAY_URL:-}" ]; then
             echo "PowerSync replicated mode enabled for this build."
           else
-            echo "PowerSync endpoints not both configured; building in local-only REST fallback mode."
+            echo "PowerSync gateway URLs not configured; building in local-only REST fallback mode."
           fi
 
           VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)

@@ -238,7 +238,11 @@ void main() {
         'powerSyncReplicatedSchema validates and marks synced vs localOnly tables',
         () {
       expect(() => powerSyncReplicatedSchema.validate(), returnsNormally);
+      /*
       expect(powerSyncReplicatedSchema.tables.length, 19);
+      */
+      // Gene - Dec, 11, 2026: count includes local-only app_preferences table
+      expect(powerSyncReplicatedSchema.tables.length, 20);
 
       final jobs = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'job_orders');
@@ -250,12 +254,15 @@ void main() {
           .firstWhere((t) => t.name == 'sync_error_logs');
       final timingHistory = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'work_timing_history');
+      final appPrefs = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'app_preferences');
 
       expect(jobs.localOnly, isFalse);
       expect(repairs.localOnly, isFalse);
       expect(plant.localOnly, isFalse);
       expect(errorLogs.localOnly, isTrue);
       expect(timingHistory.localOnly, isTrue);
+      expect(appPrefs.localOnly, isTrue);
 
       final jobCols = jobs.columns.map((c) => c.name).toSet();
       expect(

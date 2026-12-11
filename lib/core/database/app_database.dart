@@ -18,6 +18,8 @@ import 'daos/local_id_map_dao.dart';
 import 'daos/lookups_dao.dart';
 import 'daos/pending_attachments_dao.dart';
 import 'daos/sync_conflicts_dao.dart';
+// Gene - Dec, 11, 2026: expose AppPreferencesDao for local DB storage of staging/live mode
+import 'daos/app_preferences_dao.dart';
 
 /// The app's local database: a [PowerSyncDatabase] opened on
 /// [powerSyncSchema], with one DAO per table.
@@ -67,6 +69,8 @@ class AppDatabase {
   late final SyncConflictsDao syncConflictsDao = SyncConflictsDao(this);
   late final LocalIdMapDao localIdMapDao = LocalIdMapDao(this);
   late final LookupsDao lookupsDao = LookupsDao(this);
+  // Gene - Dec, 11, 2026: local preferences DAO for staging/live toggle persistence
+  late final AppPreferencesDao appPreferencesDao = AppPreferencesDao(this);
 
   // Every query goes through these so nothing runs before PowerSync has
   // finished applying the schema. Writes and reads await that on their own

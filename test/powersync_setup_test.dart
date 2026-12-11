@@ -24,7 +24,11 @@ void main() {
     test('PowerSync schema v13 defines core, lookup, and operational tables',
         () {
       // Gene - Nov, 28, 2026: Schema v13 enforces MSSQL-aligned TEXT/INTEGER column types across job_orders, service_orders, lcp_nap_locations, lookups, and operational tables.
+      /*
       expect(powerSyncSchema.tables.length, 19);
+      */
+      // Gene - Dec, 11, 2026: count includes local-only app_preferences table
+      expect(powerSyncSchema.tables.length, 20);
 
       final tableNames = powerSyncSchema.tables.map((t) => t.name).toList();
       expect(tableNames, contains('job_orders'));
@@ -46,6 +50,7 @@ void main() {
       expect(tableNames, contains('pending_attachments'));
       expect(tableNames, contains('sync_conflicts'));
       expect(tableNames, contains('local_id_map'));
+      expect(tableNames, contains('app_preferences'));
 
       // Verify PowerSync v13 column types
       final jobOrders =
@@ -91,9 +96,12 @@ void main() {
 
       final timingHistory = powerSyncSchema.tables
           .firstWhere((t) => t.name == 'work_timing_history');
+      final appPrefs = powerSyncSchema.tables
+          .firstWhere((t) => t.name == 'app_preferences');
       expect(jobOrders.localOnly, isTrue);
       expect(serviceOrders.localOnly, isTrue);
       expect(timingHistory.localOnly, isTrue);
+      expect(appPrefs.localOnly, isTrue);
 
       expect(() => powerSyncSchema.validate(), returnsNormally);
     });

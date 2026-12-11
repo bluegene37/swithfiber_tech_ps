@@ -218,13 +218,36 @@ class SecureStorageService {
     }
   }
 
+  // Gene - Dec, 11, 2026: read and write the persisted Staging/Live mode in secure storage
+  Future<AppEnvironmentMode?> getEnvironmentMode() async {
+    final raw = await read(AppConstants.keyAppEnvironmentMode);
+    if (raw == null || raw.trim().isEmpty) return null;
+    return AppEnvironmentMode.parse(raw);
+  }
+
+  Future<void> saveEnvironmentMode(AppEnvironmentMode mode) async {
+    await write(AppConstants.keyAppEnvironmentMode, mode.storageValue);
+  }
+
   /// Clear everything, including device configuration. Full factory reset.
+  /*
   Future<void> clearAll() async {
     await _storage.deleteAll();
     if (identical(this, SecureStorageService.instance)) {
       AppEnvironment.instance.setApiUrl(AppConstants.defaultBaseUrl);
       AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
       AppEnvironment.instance.setStoredPowerSyncGatewayUrl(null);
+    }
+  }
+  */
+  // Gene - Dec, 11, 2026: reset AppEnvironment back to default staging mode on factory reset
+  Future<void> clearAll() async {
+    await _storage.deleteAll();
+    if (identical(this, SecureStorageService.instance)) {
+      AppEnvironment.instance.setApiUrl('');
+      AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
+      AppEnvironment.instance.setStoredPowerSyncGatewayUrl(null);
+      await AppEnvironment.instance.restoreMode(storage: this);
     }
   }
 }

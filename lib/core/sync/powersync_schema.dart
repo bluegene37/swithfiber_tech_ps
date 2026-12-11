@@ -356,6 +356,7 @@ const Schema powerSyncReplicatedSchema = Schema([
   workTimingHistoryTable,
 ]);
 */
+/*
 // Gene - Nov, 28, 2026: PowerSync v12 schemas include the 11 cached lookup tables and 3 local-only operational tables in both local-only and replicated modes.
 const Schema powerSyncSchema = Schema([
   jobOrdersTable,
@@ -399,6 +400,53 @@ const Schema powerSyncReplicatedSchema = Schema([
   pendingAttachmentsTable,
   syncConflictsTable,
   localIdMapTable,
+]);
+*/
+// Gene - Dec, 11, 2026: include local-only app_preferences table in both local-only and replicated schemas
+const Schema powerSyncSchema = Schema([
+  jobOrdersTable,
+  serviceOrdersTable,
+  lcpNapLocationsTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+]);
+
+const Schema powerSyncReplicatedSchema = Schema([
+  jobOrdersReplicatedTable,
+  serviceOrdersReplicatedTable,
+  lcpNapLocationsReplicatedTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
 ]);
 
 /// Returns [powerSyncReplicatedSchema] when PowerSync cloud sync is active,
@@ -642,5 +690,14 @@ const Table localIdMapTable = Table.localOnly(
       IndexedColumn('entity_type'),
       IndexedColumn('local_id'),
     ]),
+  ],
+);
+
+// Gene - Dec, 11, 2026: local-only key/value table for device settings like staging vs live mode
+const Table appPreferencesTable = Table.localOnly(
+  'app_preferences',
+  [
+    Column.text('value'),
+    Column.text('updated_at'),
   ],
 );

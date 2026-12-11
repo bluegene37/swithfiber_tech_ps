@@ -510,11 +510,26 @@ void main() {
       await tester
           .ensureVisible(find.byKey(const ValueKey('btnTakePhoto_enc1')));
       await tester.pump();
+      /*
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('btnTakePhoto_enc1')));
         await Future<void>.delayed(const Duration(milliseconds: 250));
       });
       await tester.pump();
+      */
+      // Gene - Dec, 11, 2026: tap inside runAsync and poll up to 5s for async SQLite and upload work
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('btnTakePhoto_enc1')));
+      });
+      await tester.pump();
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (find.text('1 of 3 photos').evaluate().isEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('1 of 3 photos'), findsOneWidget);
