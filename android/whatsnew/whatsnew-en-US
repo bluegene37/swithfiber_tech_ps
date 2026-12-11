@@ -1,7 +1,7 @@
 Closed testing update:
+- Added a top staging banner plus Login and Me indicators whenever connected to non-production API or PowerSync servers.
 - View-only locks on rescheduled, completed, and unstarted orders.
-- Live sync for Scheduled and Rescheduled tickets across views.
-- Cleaner sign-out and account switching with local cache and photo wipe.
+- Live sync for Scheduled and Rescheduled tickets and full cache cleanup on sign-out.
 - Android 12+ backup exclusions and dark-mode splash fix.
 
-Testers: please test login, opening job/repair tickets, syncing updates, and switching accounts, then share feedback via Google Play or Dispatch.
+Testers: please verify the staging indicator, login, job/repair tickets, sync, and account switching.
