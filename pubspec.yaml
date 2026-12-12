@@ -2,34 +2,7 @@ name: swithfiber_tech_ps
 description: "Native mobile application for Switch Fiber Field Technicians (PowerSync Architecture)."
 publish_to: 'none'
 
-# Gene - Nov, 28, 2026: Bumped build number to 73 for Apple TestFlight and Google Play Closed Testing release (Release run #22 -> build 95, above store build 93).
-# version: 1.0.3+73
-# Gene - Nov, 28, 2026: Bumped build number to 74 for Apple TestFlight and Google Play Closed Testing release (Release run #23 -> build 97, above store build 95).
-# version: 1.0.3+74
-# Gene - Nov, 28, 2026: Bumped build number to 75 for Apple TestFlight and Google Play Closed Testing release (Release run #24 -> build 99, above store build 97).
-# version: 1.0.3+75
-# Gene - Nov, 29, 2026: Bumped build number to 76 for Apple TestFlight and Google Play Closed Testing release (Release run #25 -> build 101, above store build 99).
-# version: 1.0.3+76
-# Gene - Nov, 29, 2026: Bumped build number to 77 for Apple TestFlight and Google Play Closed Testing release (Release run #26 -> build 103, above store build 99).
-# version: 1.0.3+77
-# Gene - Dec, 1, 2026: Bumped build number to 78 for Apple TestFlight and Google Play Closed Testing release (Release run #27 -> build 105, above store build 103).
-# version: 1.0.3+78
-# Gene - Dec, 2, 2026: bump build to 79 for TestFlight and Closed Testing (Release run #28 -> build 107, above store build 105)
-# version: 1.0.3+79
-# Gene - Dec, 6, 2026: bump build to 80 for TestFlight and Closed Testing (Release run #29 -> build 109, above store build 107)
-# version: 1.0.3+80
-# Gene - Dec, 6, 2026: bump build to 81 for TestFlight and Closed Testing (Release run #30 -> build 111, above store build 109)
-# version: 1.0.3+81
-# Gene - Dec, 6, 2026: bump build to 82 for TestFlight and Closed Testing (Release run #31 -> build 113, above store build 111)
-# version: 1.0.3+82
-# Gene - Dec, 9, 2026: bump build to 83 for Google Play Closed Testing (Release run #32 -> build 115, above store build 113)
-# version: 1.0.3+83
-# Gene - Dec, 10, 2026: bump build to 84 for Android Closed Testing release (Release run #33 -> build 117, above store build 115)
-# version: 1.0.3+84
-# Gene - Dec, 11, 2026: bump build to 85 for TestFlight and Closed Testing (Release run #34 -> build 119, above store build 117)
-# version: 1.0.3+85
-# Gene - Dec, 12, 2026: bump to 1.0.4+86 for TestFlight (1.0.3 train closed) and Closed Testing (Release run #35 -> build 121)
-version: 1.0.4+86
+version: 1.0.4+87
 
 environment:
   sdk: ^3.5.0
