@@ -27,7 +27,9 @@ publish_to: 'none'
 # Gene - Dec, 10, 2026: bump build to 84 for Android Closed Testing release (Release run #33 -> build 117, above store build 115)
 # version: 1.0.3+84
 # Gene - Dec, 11, 2026: bump build to 85 for TestFlight and Closed Testing (Release run #34 -> build 119, above store build 117)
-version: 1.0.3+85
+# version: 1.0.3+85
+# Gene - Dec, 12, 2026: bump to 1.0.4+86 for TestFlight (1.0.3 train closed) and Closed Testing (Release run #35 -> build 121)
+version: 1.0.4+86
 
 environment:
   sdk: ^3.5.0

@@ -6,6 +6,8 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-12
+
 ### Added
 - **PowerSync v11 & RS256 Gateway Integration (Dual-Mode).** Connects to self-hosted PowerSync streaming and authenticated Gateway uploads when `POWERSYNC_ENDPOINT` and `POWERSYNC_GATEWAY_URL` are supplied via `--dart-define`, while remaining in local-only REST fallback mode when unset.
 - **Job & Service Order Work Timing Controls.** Start, Finish/Stop, and restartable work timing with pre-Start editing lock, single-active-order enforcement, and a local technician timing history log.
@@ -14,6 +16,7 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 - **Service Order Parity with Job Order Rules.** Added Start/Finish timing locks across Repair cards, map pins, alerts, and details; grouped active tickets under a *Scheduled* header with *Rescheduled* tickets at the bottom; added a *Show finished service orders* toggle switching to the searchable/filterable read-only history view; and added the in-ticket *Workflow & Status* change sheet (`Scheduled` / `In Progress` / `Rescheduled` + reasons) with view-only banners for Rescheduled and Finished tickets.
 - **Settings Developer Section.** Added a Developer section in Settings with links to Genexis (`genexis.dev`) and Harmony IT Consultancy (`harmonyitc.dev`).
 - **Staging Environment Banner & Server Indicators.** Added a persistent top warning strip across all routes, an amber Login server pill, and Settings diagnostics whenever connected to a non-production API or PowerSync host (or forced via `APP_ENV`), staying hidden in production and REST-only production builds.
+- **Staging/Live Environment Switcher on Login.** Added a Staging/Live server toggle on the Login screen persisted in SQLite (`app_preferences`), wired to Staging and Live API/PowerSync CI `--dart-define` values.
 
 ### Changed
 - **Android Google Play Release Hardening.** Added Android 12+ backup/transfer exclusion rules (`backup_rules.xml`, `data_extraction_rules.xml`), dark-mode Android 12+ splash style (`values-night-v31`), optional camera/GPS `<uses-feature>` declarations, explicit `SYMBOL_TABLE` native debug symbol config, Play Store `whatsnew-en-US` release notes, and named CI uploads in `release.yml` and `deploy-internal.yml`.
@@ -31,6 +34,8 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 - **Post-Switch Initial Sync Gate & Switch Credential Isolation.** Added `InitialSyncScreen` right after login or account switch to wait for the first PowerSync checkpoint with live progress, catalog refresh, retry/background escape actions, and a shell background-sync banner; invalidated in-memory `PowerSyncBackendConnector` credentials on logout/switch/reconnect; stopped login-time double-connect isolate churn via `_connectionRequested` and `Zone.root` binding; guarded `AuthSignals.refreshProfile()` and `AuthService.fetchProfile()` with an `_authEpoch` check so late responses cannot overwrite a switched account; suppressed initial-sync phantom alerts; and stabilized `powersync_account_isolation_test.dart` unsynced snapshot polling on CI.
 - **Session-Wide Scheduled & Rescheduled Stream Sync.** Subscribed `assigned_job_orders_history` and `assigned_service_orders_history` automatically on `initialize()`, `connectIfConfigured()`, and `reconnect()` (preserving full cache TTL when opening/closing history views and waiting for all assigned streams in `isStatusSynced()` / `waitForFirstSync()`) so both `Scheduled` and `Rescheduled` dispatches sync live without refreshing or toggling *Show done jobs*.
 - **View-Only Order Locks & Logout PII Cleanup.** Locked editing, work timing, status changes, completion reports, RADIUS toggles, navigation, calling/SMS, and copy actions on rescheduled, completed, and unstarted Job Orders and Service Orders (with top read-only notices and in-app cloud photo viewing); cleared saved report drafts on completion or reschedule; and wiped static subscriber caches, saved drafts, cached remote site photos, and local proof photos on sign-out or account switch.
+- **Pre-Start Address, Phone & Email Privacy Lock.** Hid subscriber street address, primary/alternate phone numbers, email, and landmarks across Job Order and Service Order cards, detail screens, map popups, history tiles, and dispatch alerts until the record is actively started, while keeping Barangay headers visible.
+- **CI Image Test Stability.** Replaced the fixed 250 ms wait in `lcp_nap_images_test.dart` with bounded polling inside `runAsync` so CI Android/iOS test gates do not flake.
 
 ## [1.0.3] - 2026-11-07
 

@@ -7,7 +7,9 @@ class AppConstants {
   static const String appName = 'SF Tech';
   // Gene - Nov, 11, 2026: Updated appVersion from '1.0.0' to '1.0.3' to match pubspec.yaml store release version.
   // static const String appVersion = '1.0.0';
-  static const String appVersion = '1.0.3';
+  // Gene - Dec, 12, 2026: bump appVersion to 1.0.4 to match pubspec.yaml
+  // static const String appVersion = '1.0.3';
+  static const String appVersion = '1.0.4';
   static const String companyName = 'Switch Fiber';
   static const String appTagline = 'Distributed Fiber Network Management';
   // Gene - Dec, 8, 2026: developer names and website URLs shown in app settings
