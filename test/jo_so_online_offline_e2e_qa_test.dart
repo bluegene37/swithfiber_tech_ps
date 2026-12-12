@@ -220,13 +220,12 @@ class _QaJobOrdersApi extends JobOrdersApi {
   int _multipartCount = 0;
 
   @override
-  Future<List<Map<String, dynamic>>> fetchByStatus(String status) async =>
-      store.values
-          .where((r) =>
-              (r['status']?.toString().toLowerCase() ?? '') ==
-              status.toLowerCase())
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+  Future<List<Map<String, dynamic>>> fetchByStatus(String status) async => store
+      .values
+      .where((r) =>
+          (r['status']?.toString().toLowerCase() ?? '') == status.toLowerCase())
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
 
   @override
   Future<List<Map<String, dynamic>>> fetchByStatusAssigned({
@@ -237,12 +236,16 @@ class _QaJobOrdersApi extends JobOrdersApi {
       throw ApiException(message: 'Network unavailable');
     }
     final targetEmail = assignedEmail?.trim().toLowerCase() ?? '';
-    return store.values.where((r) {
-      final rowStatus = r['status']?.toString().toLowerCase() ?? '';
-      final rowEmail = r['assignedEmail']?.toString().trim().toLowerCase() ?? '';
-      return rowStatus == status.toLowerCase() &&
-          (targetEmail.isEmpty || rowEmail == targetEmail);
-    }).map((e) => Map<String, dynamic>.from(e)).toList();
+    return store.values
+        .where((r) {
+          final rowStatus = r['status']?.toString().toLowerCase() ?? '';
+          final rowEmail =
+              r['assignedEmail']?.toString().trim().toLowerCase() ?? '';
+          return rowStatus == status.toLowerCase() &&
+              (targetEmail.isEmpty || rowEmail == targetEmail);
+        })
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
   }
 
   @override
@@ -487,9 +490,8 @@ class _MockSoHttpAdapter implements HttpClientAdapter {
         remoteOrders[idx] = remoteOrders[idx].copyWith(
           visitStatus: options.queryParameters['VisitStatus']?.toString() ??
               remoteOrders[idx].visitStatus,
-          supportStatus:
-              options.queryParameters['SupportStatus']?.toString() ??
-                  remoteOrders[idx].supportStatus,
+          supportStatus: options.queryParameters['SupportStatus']?.toString() ??
+              remoteOrders[idx].supportStatus,
           startTimestamp: DateTime.tryParse(
                 options.queryParameters['StartTimestamp']?.toString() ?? '',
               ) ??
@@ -677,7 +679,8 @@ Future<void> _pumpUntil(
     );
     await tester.pump(const Duration(milliseconds: 20));
   }
-  expect(predicate(), isTrue, reason: reason ?? 'Timed out waiting for condition');
+  expect(predicate(), isTrue,
+      reason: reason ?? 'Timed out waiting for condition');
 }
 
 Future<void> _ensureFinderVisible(
@@ -801,7 +804,8 @@ void main() {
     final joApi = _QaJobOrdersApi()
       ..store.addAll({
         101: _joJson(101, status: 'Scheduled', assignedEmail: _techEmail),
-        102: _joJson(102, status: 'Scheduled', assignedEmail: 'TECH@EXAMPLE.COM'),
+        102: _joJson(102,
+            status: 'Scheduled', assignedEmail: 'TECH@EXAMPLE.COM'),
         103: _joJson(103, status: 'Scheduled', assignedEmail: _otherEmail),
         104: _joJson(104, status: 'Inprogress', assignedEmail: _techEmail),
         105: _joJson(
@@ -820,19 +824,42 @@ void main() {
       });
     final soApi = _DelayedSoApi()
       ..remoteOrders.addAll({
-        201: _soDto(201, supportStatus: 'Resolved', visitStatus: 'Scheduled', assignedEmail: _techEmail),
-        202: _soDto(202, supportStatus: 'For Visit', visitStatus: 'Scheduled', assignedEmail: 'TECH@EXAMPLE.COM'),
-        203: _soDto(203, supportStatus: 'For Visit', visitStatus: 'Scheduled', assignedEmail: _otherEmail),
-        204: _soDto(204, supportStatus: 'Resolved', visitStatus: 'Done', assignedEmail: _techEmail),
-        205: _soDto(205, supportStatus: 'Closed', visitStatus: 'Failed', assignedEmail: _techEmail),
-        206: _soDto(206, supportStatus: 'Open', visitStatus: 'Rescheduled', assignedEmail: _techEmail),
-        207: _soDto(207, supportStatus: 'For Visit', visitStatus: 'In Progress', assignedEmail: _techEmail),
-        208: _soDto(208, supportStatus: 'Resolved', visitStatus: 'Done', assignedEmail: ''),
+        201: _soDto(201,
+            supportStatus: 'Resolved',
+            visitStatus: 'Scheduled',
+            assignedEmail: _techEmail),
+        202: _soDto(202,
+            supportStatus: 'For Visit',
+            visitStatus: 'Scheduled',
+            assignedEmail: 'TECH@EXAMPLE.COM'),
+        203: _soDto(203,
+            supportStatus: 'For Visit',
+            visitStatus: 'Scheduled',
+            assignedEmail: _otherEmail),
+        204: _soDto(204,
+            supportStatus: 'Resolved',
+            visitStatus: 'Done',
+            assignedEmail: _techEmail),
+        205: _soDto(205,
+            supportStatus: 'Closed',
+            visitStatus: 'Failed',
+            assignedEmail: _techEmail),
+        206: _soDto(206,
+            supportStatus: 'Open',
+            visitStatus: 'Rescheduled',
+            assignedEmail: _techEmail),
+        207: _soDto(207,
+            supportStatus: 'For Visit',
+            visitStatus: 'In Progress',
+            assignedEmail: _techEmail),
+        208: _soDto(208,
+            supportStatus: 'Resolved', visitStatus: 'Done', assignedEmail: ''),
       });
 
     final repo = JobRepository(db.jobOrdersDao, api: joApi);
     final joSignals = JobsSignals(repo);
-    final soSignals = ServiceOrdersSignals(api: soApi, dao: db.serviceOrdersDao);
+    final soSignals =
+        ServiceOrdersSignals(api: soApi, dao: db.serviceOrdersDao);
 
     try {
       joSignals.setTechnicianEmail(_techEmail);
@@ -847,7 +874,8 @@ void main() {
       expect(
         joSignals.filteredJobs.value.map((j) => j.id).toSet(),
         {101, 102},
-        reason: 'Active JO queue excludes foreign emails, Inprogress, and Completed rows',
+        reason:
+            'Active JO queue excludes foreign emails, Inprogress, and Completed rows',
       );
       expect(joSignals.scheduledCount.value, 2);
       expect(
@@ -869,7 +897,8 @@ void main() {
       expect(
         soSignals.filteredOrders.value.map((o) => o.id).toSet(),
         {201, 202, 206},
-        reason: 'Active SO queue shows assigned Scheduled (even if Resolved) + Rescheduled, excluding foreign, In Progress, Done/Failed',
+        reason:
+            'Active SO queue shows assigned Scheduled (even if Resolved) + Rescheduled, excluding foreign, In Progress, Done/Failed',
       );
       expect(
         soSignals.filteredOrders.value.last.id,
@@ -880,7 +909,8 @@ void main() {
       expect(
         soSignals.allCompletedOrders.value.map((o) => o.id).toSet(),
         {204, 205},
-        reason: 'Terminal Done and Failed SOs live in Finished History (excluding In Progress #207 and Scheduled+Resolved #201)',
+        reason:
+            'Terminal Done and Failed SOs live in Finished History (excluding In Progress #207 and Scheduled+Resolved #201)',
       );
       final historyPage = await soSignals.getHistoryOrdersPage(
         technicianEmail: _techEmail,
@@ -888,7 +918,8 @@ void main() {
       expect(
         historyPage.map((o) => o.id).toSet(),
         {204, 205},
-        reason: 'SQL history query excludes visit_status=Scheduled (#201) and unassigned emails (#208)',
+        reason:
+            'SQL history query excludes visit_status=Scheduled (#201) and unassigned emails (#208)',
       );
     } finally {
       await joSignals.dispose();
@@ -902,7 +933,8 @@ void main() {
       (tester) async {
     final db = AppDatabase.forTesting();
     final joApi = _QaJobOrdersApi()
-      ..store[1001] = _joJson(1001, status: 'Scheduled', assignedEmail: _techEmail);
+      ..store[1001] =
+          _joJson(1001, status: 'Scheduled', assignedEmail: _techEmail);
     final holdUpload = Completer<void>();
     joApi.holdFirstMultipartUpload = holdUpload;
 
@@ -1018,8 +1050,7 @@ void main() {
             !repo.syncWorker.isSyncing.value &&
             joApi.store[1001]?['status'] == 'Completed' &&
             joApi.multipartUploads.length >= 2,
-        reason:
-            'Expected coalesced upload #2 to complete; done=$completeDone, '
+        reason: 'Expected coalesced upload #2 to complete; done=$completeDone, '
             'uploads=${joApi.multipartUploads.length}, '
             'storeStatus=${joApi.store[1001]?['status']}, '
             'isSyncing=${repo.syncWorker.isSyncing.value}',
@@ -1035,7 +1066,8 @@ void main() {
         'ClientSignature',
       ]) {
         expect(finalUpload.bytesLenByField[wireKey], greaterThan(0),
-            reason: '$wireKey must be present in final coalesced multipart upload');
+            reason:
+                '$wireKey must be present in final coalesced multipart upload');
       }
       expect(finalUpload.filenamesByField['ClientSignature'], endsWith('.png'));
       expect(finalUpload.fields['status'], 'Completed');
@@ -1124,7 +1156,8 @@ void main() {
       (tester) async {
     final db = AppDatabase.forTesting();
     final joApi = _QaJobOrdersApi()
-      ..store[1002] = _joJson(1002, status: 'Scheduled', assignedEmail: _techEmail);
+      ..store[1002] =
+          _joJson(1002, status: 'Scheduled', assignedEmail: _techEmail);
 
     final repo = JobRepository(
       db.jobOrdersDao,
@@ -1161,7 +1194,8 @@ void main() {
           joSignals.allJobs.value.single,
           techId: 'tech-1',
         );
-        await _waitUntil(() => joSignals.allJobs.value.single.isTimingInProgress);
+        await _waitUntil(
+            () => joSignals.allJobs.value.single.isTimingInProgress);
 
         await repo.saveCompletionReport(
           id: 1002,
@@ -1181,6 +1215,11 @@ void main() {
         final current = (await db.jobOrdersDao.getJobById(1002))!;
         final res = await joSignals.completeJob(current);
         expect(res?.success, isFalse);
+        /*
+        expect(joSignals.unsyncedCount.value, 1);
+        */
+        // Gene - Dec, 12, 2026: wait for PowerSync watch throttle to push the unsynced row before checking unsyncedCount
+        await _waitUntil(() => joSignals.unsyncedCount.value == 1);
         expect(joSignals.unsyncedCount.value, 1);
 
         final staleDisk = await RemotePhotoCacheService.instance
@@ -1202,13 +1241,15 @@ void main() {
       final uploaded = joApi.multipartUploads.last;
       expect(uploaded.fields['status'], 'Completed');
       expect(uploaded.filenamesByField['ClientSignature'], endsWith('.png'));
-      expect(uploaded.bytesLenByField.keys, containsAll([
-        'SignedContractImage',
-        'SetupImage',
-        'BoxReadingImage',
-        'RouterReadingImage',
-        'ClientSignature',
-      ]));
+      expect(
+          uploaded.bytesLenByField.keys,
+          containsAll([
+            'SignedContractImage',
+            'SetupImage',
+            'BoxReadingImage',
+            'RouterReadingImage',
+            'ClientSignature',
+          ]));
 
       final syncedJob =
           (await tester.runAsync(() => db.jobOrdersDao.getJobById(1002)))!;
@@ -1337,7 +1378,8 @@ void main() {
         lockKey: const ValueKey('service_order_lock_signature_button'),
       );
 
-      final doneChip = find.byKey(const ValueKey('service_order_visit_status_done'));
+      final doneChip =
+          find.byKey(const ValueKey('service_order_visit_status_done'));
       await _ensureFinderVisible(tester, doneChip, alignment: 0.4);
       await tester.tap(doneChip);
       await _pumpFrames(tester, count: 4);
@@ -1345,10 +1387,19 @@ void main() {
       final completeBtn = find.text('Complete service order');
       await tester.tap(completeBtn);
       await tester.pump();
+      /*
       for (var i = 0;
           i < 60 &&
               (mockHttp.recordedPuts.isEmpty ||
                   soSignals.unsyncedCount.value > 0);
+          i++) {
+      */
+      // Gene - Dec, 12, 2026: keep waiting until the watch stream moves order 2001 into completed orders, not just until PUT fires
+      for (var i = 0;
+          i < 60 &&
+              (mockHttp.recordedPuts.isEmpty ||
+                  soSignals.unsyncedCount.value > 0 ||
+                  !soSignals.allCompletedOrders.value.any((o) => o.id == 2001));
           i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -1363,8 +1414,7 @@ void main() {
       expect(
         mockHttp.recordedPuts.isNotEmpty && soSignals.unsyncedCount.value == 0,
         isTrue,
-        reason:
-            'Expected SO PUT; puts=${mockHttp.recordedPuts.length}, '
+        reason: 'Expected SO PUT; puts=${mockHttp.recordedPuts.length}, '
             'unsynced=${soSignals.unsyncedCount.value}, isSyncing=${soSignals.isSyncing.value}, '
             'syncError=${soSignals.syncError.value}, snacks=$soSnackTexts',
       );
@@ -1400,10 +1450,11 @@ void main() {
       expect(timingRows!.first.isSynced, isTrue);
 
       expect(soSignals.filteredOrders.value.any((o) => o.id == 2001), isFalse);
-      expect(soSignals.allCompletedOrders.value.any((o) => o.id == 2001), isTrue);
+      expect(
+          soSignals.allCompletedOrders.value.any((o) => o.id == 2001), isTrue);
 
-      final completedSo =
-          (await tester.runAsync(() => db.serviceOrdersDao.getOrderById(2001)))!;
+      final completedSo = (await tester
+          .runAsync(() => db.serviceOrdersDao.getOrderById(2001)))!;
       await tester.pumpWidget(
         _wrapScreen(
           Scaffold(
@@ -1607,12 +1658,27 @@ void main() {
       await psDb.execute(
         'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, assigned_email) '
         'VALUES (?, ?, ?, ?, ?, ?)',
-        ['3001', 'JO-3001', 'Rep JO Customer', '30 Rep St', 'Scheduled', _techEmail],
+        [
+          '3001',
+          'JO-3001',
+          'Rep JO Customer',
+          '30 Rep St',
+          'Scheduled',
+          _techEmail
+        ],
       );
       await psDb.execute(
         'INSERT INTO service_orders (id, account_number, full_name, address, support_status, visit_status, assigned_email) '
         'VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ['3002', 'SO-3002', 'Rep SO Customer', '31 Rep St', 'Open', 'Scheduled', _techEmail],
+        [
+          '3002',
+          'SO-3002',
+          'Rep SO Customer',
+          '31 Rep St',
+          'Open',
+          'Scheduled',
+          _techEmail
+        ],
       );
       await psDb.execute('DELETE FROM ps_crud');
 
@@ -1648,14 +1714,12 @@ void main() {
 
       // Immediate in-memory optimistic update in replicated mode.
       expect(
-        soSignals.allOrders.value
-            .firstWhere((o) => o.id == 3002)
-            .visitStatus,
+        soSignals.allOrders.value.firstWhere((o) => o.id == 3002).visitStatus,
         'Done',
       );
 
-      final joAtts =
-          await appDb.pendingAttachmentsDao.getAllForEntity('job_orders', '3001');
+      final joAtts = await appDb.pendingAttachmentsDao
+          .getAllForEntity('job_orders', '3001');
       final soAtts = await appDb.pendingAttachmentsDao
           .getAllForEntity('service_orders', '3002');
       expect(joAtts.length, 5);
@@ -1896,8 +1960,7 @@ void main() {
     try {
       await signals.fetchRemote();
       await _waitUntil(() => signals.allOrders.value.any((o) => o.id == 2099));
-      final loaded =
-          signals.allOrders.value.firstWhere((o) => o.id == 2099);
+      final loaded = signals.allOrders.value.firstWhere((o) => o.id == 2099);
       final ok = await signals.changeOrderStatus(
         loaded,
         visitStatus: 'Reschedule',
@@ -1924,10 +1987,13 @@ void main() {
       '(j) PhotoStorageService classifies Windows server image paths as remote refs on non-Windows hosts',
       () {
     if (!Platform.isWindows) {
-      const remoteWinPath = r'D:\Switch\Images\JobOrder\4999\4999-SetupImage..jpg';
-      expect(PhotoStorageService.instance.isCapturedImage(remoteWinPath), isFalse);
+      const remoteWinPath =
+          r'D:\Switch\Images\JobOrder\4999\4999-SetupImage..jpg';
+      expect(
+          PhotoStorageService.instance.isCapturedImage(remoteWinPath), isFalse);
       expect(JobOrderDto.isRemoteServerImageRef(remoteWinPath), isTrue);
-      expect(PhotoStorageService.instance.isCapturedImage('/tmp/local.jpg'), isTrue);
+      expect(PhotoStorageService.instance.isCapturedImage('/tmp/local.jpg'),
+          isTrue);
       expect(JobOrderDto.isRemoteServerImageRef('/tmp/local.jpg'), isFalse);
     }
   });
@@ -2020,7 +2086,8 @@ void main() {
         supportStatus: 'Pending',
         visitStatus: 'Scheduled',
         assignedEmail: _techEmail,
-        startTimestamp: DateTime.now().toUtc().subtract(const Duration(minutes: 5)),
+        startTimestamp:
+            DateTime.now().toUtc().subtract(const Duration(minutes: 5)),
       ),
     );
     final soSignals = ServiceOrdersSignals(
@@ -2031,7 +2098,8 @@ void main() {
 
     try {
       await soSignals.fetchRemote();
-      await _waitUntil(() => soSignals.allOrders.value.any((o) => o.id == 5999));
+      await _waitUntil(
+          () => soSignals.allOrders.value.any((o) => o.id == 5999));
 
       /*
       // PUT #1: Upload all 4 photos + PNG signature while Done.
@@ -2100,13 +2168,15 @@ void main() {
       await _waitUntil(
         () => strictSoApi.putCount == 1 && soSignals.unsyncedCount.value == 0,
       );
-      expect(strictSoApi.serverImages.keys, containsAll([
-        'clientSignature',
-        'image1',
-        'image2',
-        'image3',
-        'houseFrontPicture',
-      ]));
+      expect(
+          strictSoApi.serverImages.keys,
+          containsAll([
+            'clientSignature',
+            'image1',
+            'image2',
+            'image3',
+            'houseFrontPicture',
+          ]));
 
       // PUT #2: Finalize completion on the synced order holding D:\Switch\Images\ServiceOrder\5999\... strings.
       final synced = (await db.serviceOrdersDao.getOrderById(5999))!;
@@ -2124,13 +2194,17 @@ void main() {
       );
 
       expect(strictSoApi.fetchImagesCalls, greaterThanOrEqualTo(1));
-      expect(strictSoApi.serverImages.keys, containsAll([
-        'clientSignature',
-        'image1',
-        'image2',
-        'image3',
-        'houseFrontPicture',
-      ]), reason: 'Second SO PUT must preserve all 5 images via GetServiceOrderImage hydration');
+      expect(
+          strictSoApi.serverImages.keys,
+          containsAll([
+            'clientSignature',
+            'image1',
+            'image2',
+            'image3',
+            'houseFrontPicture',
+          ]),
+          reason:
+              'Second SO PUT must preserve all 5 images via GetServiceOrderImage hydration');
       expect(strictSoApi.serverOrder.visitRemarks, 'Follow-up note');
 
       // PUT #3: Further mutations once Done/Resolved are blocked.
@@ -2408,6 +2482,15 @@ void main() {
       expect(strictApi.job['status'], 'Completed');
       expect(strictApi.job['onsiteStatus'], 'Done');
       expect(strictApi.job['modemRouterSN'], 'ONT-COLD-4888');
+      /*
+      expect(joSignals.unsyncedCount.value, 0);
+      */
+      // Gene - Dec, 12, 2026: wait for the watch stream to deliver the synced row after cold-start flush
+      await _waitUntil(
+        () =>
+            joSignals.allJobs.value.any((j) => j.id == 4888 && j.isSynced) &&
+            joSignals.unsyncedCount.value == 0,
+      );
       expect(joSignals.unsyncedCount.value, 0);
     } finally {
       await joSignals.dispose();
@@ -2633,7 +2716,8 @@ class _StrictAspNetServiceOrdersApi extends ServiceOrdersApi {
       ..addAll(nextImages);
 
     serverOrder = serverOrder.copyWith(
-      visitStatus: payload['visitStatus']?.toString() ?? serverOrder.visitStatus,
+      visitStatus:
+          payload['visitStatus']?.toString() ?? serverOrder.visitStatus,
       supportStatus:
           payload['supportStatus']?.toString() ?? serverOrder.supportStatus,
       visitRemarks:
