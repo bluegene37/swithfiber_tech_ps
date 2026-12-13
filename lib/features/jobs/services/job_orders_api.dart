@@ -254,6 +254,10 @@ class DioJobOrdersApi implements JobOrdersApi {
     DateTime? endTime,
     String? idempotencyKey,
   }) async {
+    // Gene - Dec, 13, 2026: reject invalid or non-positive order IDs before hitting timing API
+    if (joId <= 0) {
+      throw ArgumentError.value(joId, 'joId', 'Must be a positive integer');
+    }
     final startIso = startTime.toUtc().toIso8601String();
     final endIso = (endTime ?? startTime).toUtc().toIso8601String();
     final key = (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
@@ -279,6 +283,10 @@ class DioJobOrdersApi implements JobOrdersApi {
     required DateTime endTime,
     String? idempotencyKey,
   }) async {
+    // Gene - Dec, 13, 2026: reject invalid or non-positive order IDs before hitting timing API
+    if (joId <= 0) {
+      throw ArgumentError.value(joId, 'joId', 'Must be a positive integer');
+    }
     final startIso = startTime.toUtc().toIso8601String();
     final endIso = endTime.toUtc().toIso8601String();
     final key = (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)

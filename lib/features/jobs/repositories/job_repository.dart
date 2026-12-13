@@ -194,6 +194,15 @@ class JobRepository {
     return merged;
   }
 
+  // Gene - Dec, 13, 2026: mark job as reassigned on 403 NOT_ASSIGNED without triggering logout or DB clear
+  void _handleBestEffortTimingError(int jobId, ApiException e) {
+    if (e.isNotAssigned) {
+      _notAssignedJobIds.add(jobId);
+      clearImagesCache(jobId);
+      onJobNotAssigned?.call(jobId);
+    }
+  }
+
   Future<JobOrderImagesDto?> _overlayPendingJobImages(
     int jobId,
     JobOrderImagesDto? baseDto,
@@ -533,6 +542,14 @@ class JobRepository {
         if (timingEntryId != null) {
           await timingHistory?.markSynced(timingEntryId, isSynced: true);
         }
+      /*
+      } catch (_) {
+        // Offline or server unavailable: timing stays saved on the local row & history.
+      }
+      */
+      // Gene - Dec, 13, 2026: record 403 NOT_ASSIGNED ownership rejections on best-effort timing update without logout
+      } on ApiException catch (e) {
+        _handleBestEffortTimingError(id, e);
       } catch (_) {
         // Offline or server unavailable: timing stays saved on the local row & history.
       }
@@ -662,6 +679,14 @@ class JobRepository {
         if (timingEntryId != null) {
           await timingHistory?.markSynced(timingEntryId, isSynced: true);
         }
+      /*
+      } catch (_) {
+        // Offline or server unavailable: timing stays saved on the local row and history.
+      }
+      */
+      // Gene - Dec, 13, 2026: record 403 NOT_ASSIGNED ownership rejections on best-effort timing update without logout
+      } on ApiException catch (e) {
+        _handleBestEffortTimingError(id, e);
       } catch (_) {
         // Offline or server unavailable: timing stays saved on the local row and history.
       }
@@ -756,6 +781,10 @@ class JobRepository {
     required String techId,
     String? userName,
   }) async {
+    // Gene - Dec, 13, 2026: reject invalid or non-positive order IDs before local or API timing writes
+    if (id <= 0) {
+      throw ArgumentError.value(id, 'id', 'Must be a positive integer');
+    }
     final existing = await _dao.getJobById(id);
     // Gene - Dec, 8, 2026: block starting rescheduled or completed job orders
     if (existing != null && !existing.canActivate) {
@@ -791,6 +820,41 @@ class JobRepository {
       if (entryId != null) {
         await timingHistory?.markSynced(entryId, isSynced: true);
       }
+    /*
+    } catch (_) {
+      if (_isReplicatedMode()) {
+        // start_timestamp is queued via PowerSync ps_crud on job_orders.
+        return now;
+      }
+      // Keep local unlock and queue via syncPendingJobs on failure.
+      await _dao.updateJobTiming(
+        id,
+        startTimeStamp: now,
+        endTimeStamp: now,
+        isSynced: false,
+      );
+      await syncWorker.refreshPendingCount();
+      rethrow;
+    }
+    */
+    // Gene - Dec, 13, 2026: handle 400, 403 NOT_ASSIGNED, and 404 timing errors without wiping DB or queueing endless retries
+    } on ApiException catch (e) {
+      if (e.isNotAssigned || e.statusCode == 400 || e.statusCode == 404) {
+        _handleBestEffortTimingError(id, e);
+        rethrow;
+      }
+      if (_isReplicatedMode()) {
+        // start_timestamp is queued via PowerSync ps_crud on job_orders.
+        return now;
+      }
+      await _dao.updateJobTiming(
+        id,
+        startTimeStamp: now,
+        endTimeStamp: now,
+        isSynced: false,
+      );
+      await syncWorker.refreshPendingCount();
+      rethrow;
     } catch (_) {
       if (_isReplicatedMode()) {
         // start_timestamp is queued via PowerSync ps_crud on job_orders.
@@ -814,6 +878,10 @@ class JobRepository {
     required String techId,
     String? userName,
   }) async {
+    // Gene - Dec, 13, 2026: reject invalid or non-positive order IDs before local or API timing writes
+    if (job.id <= 0) {
+      throw ArgumentError.value(job.id, 'job.id', 'Must be a positive integer');
+    }
     final start = normalizeTimingTimestamp(job.startTimeStamp) ??
         DateTime.now().toUtc().subtract(const Duration(seconds: 1));
     var end = DateTime.now().toUtc();
@@ -848,6 +916,40 @@ class JobRepository {
       if (entryId != null) {
         await timingHistory?.markSynced(entryId, isSynced: true);
       }
+    /*
+    } catch (_) {
+      if (_isReplicatedMode()) {
+        // end_timestamp is queued via PowerSync ps_crud on job_orders.
+        return end;
+      }
+      await _dao.updateJobTiming(
+        job.id,
+        startTimeStamp: start,
+        endTimeStamp: end,
+        isSynced: false,
+      );
+      await syncWorker.refreshPendingCount();
+      rethrow;
+    }
+    */
+    // Gene - Dec, 13, 2026: handle 400, 403 NOT_ASSIGNED, and 404 timing errors without wiping DB or queueing endless retries
+    } on ApiException catch (e) {
+      if (e.isNotAssigned || e.statusCode == 400 || e.statusCode == 404) {
+        _handleBestEffortTimingError(job.id, e);
+        rethrow;
+      }
+      if (_isReplicatedMode()) {
+        // end_timestamp is queued via PowerSync ps_crud on job_orders.
+        return end;
+      }
+      await _dao.updateJobTiming(
+        job.id,
+        startTimeStamp: start,
+        endTimeStamp: end,
+        isSynced: false,
+      );
+      await syncWorker.refreshPendingCount();
+      rethrow;
     } catch (_) {
       if (_isReplicatedMode()) {
         // end_timestamp is queued via PowerSync ps_crud on job_orders.

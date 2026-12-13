@@ -1,5 +1,7 @@
 import '../../../core/constants/app_constants.dart';
 import '../../../core/network/api_client.dart';
+// Gene - Dec, 13, 2026: import ApiException for 429 rate-limit handling on legacy login
+import '../../../core/network/network_exceptions.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/sync/powersync_gateway_client.dart';
 // Gene - Dec, 11, 2026: sync dynamic PowerSync endpoint updates into AppEnvironment
@@ -51,6 +53,8 @@ class AuthService {
     GatewayLoginResult gwResult, {
     bool alsoSaveAsJwt = false,
   }) async {
+    // Gene - Dec, 13, 2026: clear pending reauth flag once fresh gateway tokens are saved
+    await _storage.delete(AppConstants.keyReauthPending);
     if (gwResult.sessionToken.isNotEmpty) {
       await _storage.write(
         AppConstants.keyPowerSyncGatewayToken,
@@ -246,7 +250,8 @@ class AuthService {
   */
   // Gene - Dec, 11, 2026: clear dynamic PowerSync endpoint from AppEnvironment on token wipe
   Future<void> _clearStaleSyncTokens() async {
-    await _storage.clearTokensOnly();
+    await _storage.clearTokensOnly(markReauthPending: false);
+    await _storage.delete(AppConstants.keyReauthPending);
     await _storage.delete(AppConstants.keyPowerSyncUserId);
     await _storage.delete(AppConstants.keyPowerSyncEndpoint);
     if (identical(_storage, SecureStorageService.instance)) {
@@ -275,6 +280,8 @@ class AuthService {
     GatewayLoginResult gwResult, {
     bool alsoSaveAsJwt = false,
   }) async {
+    // Gene - Dec, 13, 2026: clear pending reauth flag once fresh gateway tokens are saved
+    await _storage.delete(AppConstants.keyReauthPending);
     if (gwResult.sessionToken.isNotEmpty) {
       await _storage.write(
         AppConstants.keyPowerSyncGatewayToken,
@@ -371,7 +378,10 @@ class AuthService {
   }) async {
     GatewayLoginResult? gwResult;
     Object? gatewayError;
+    // Gene - Dec, 13, 2026: track gateway login attempts so one login action never calls POST /api/Auth/login twice
+    var attemptedGatewayLogin = false;
     if (_gateway.hasBaseUrl) {
+      attemptedGatewayLogin = true;
       try {
         gwResult = await _gateway.login(
           username: username.trim(),
@@ -421,13 +431,28 @@ class AuthService {
       }
     }
 
-    final response = await _api.post(
-      '/Users/login',
-      data: {
-        'username': username.trim(),
-        'password': password,
-      },
-    );
+    // Gene - Dec, 13, 2026: convert 429 RATE_LIMITED from legacy login into RateLimitedAuthException without looping
+    late final dynamic response;
+    try {
+      response = await _api.post(
+        '/Users/login',
+        data: {
+          'username': username.trim(),
+          'password': password,
+        },
+      );
+    } on ApiException catch (e) {
+      if (e.isRateLimited) {
+        final retry = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
+        throw RateLimitedAuthException(
+          message: e.message.isNotEmpty
+              ? e.message
+              : 'Too many sign-in attempts. Please wait ${retry}s.',
+          retryAfterSeconds: retry,
+        );
+      }
+      rethrow;
+    }
 
     final data = response.data;
     if (data == null) {
@@ -455,7 +480,7 @@ class AuthService {
         .toString()
         .trim();
 
-    if (_gateway.hasBaseUrl && gwResult == null) {
+    if (_gateway.hasBaseUrl && gwResult == null && !attemptedGatewayLogin) {
       try {
         gwResult = await _gateway.login(
           username: username.trim(),
@@ -516,18 +541,69 @@ class AuthService {
     return user;
   }
 
+  Future<GatewayLoginResult?>? _refreshInFlight;
+
   /// Refreshes the Gateway session & RS256 PowerSync token via `POST /api/Auth/refresh`.
   Future<GatewayLoginResult?> refreshGatewaySession() async {
     if (!_gateway.hasBaseUrl) return null;
+    /*
     final bearer =
         (await _storage.read(AppConstants.keyPowerSyncGatewayToken))?.trim() ??
             (await _storage.getToken())?.trim() ??
             '';
+    */
+    // Gene - Dec, 13, 2026: fall back to JWT token when stored gateway token is empty
+    final gwBearer =
+        (await _storage.read(AppConstants.keyPowerSyncGatewayToken))?.trim() ??
+            '';
+    final jwtBearer = (await _storage.getToken())?.trim() ?? '';
+    final bearer = gwBearer.isNotEmpty ? gwBearer : jwtBearer;
     if (bearer.isEmpty) return null;
     final refreshed = await _gateway.refreshSession(bearerToken: bearer);
     await _persistGatewayTokens(refreshed, alsoSaveAsJwt: true);
     return refreshed;
   }
+
+  // Gene - Dec, 13, 2026: single-flight proactive POST /api/Auth/refresh when less than 15 minutes remain
+  Future<GatewayLoginResult?> refreshSessionIfExpiringSoon({
+    Duration threshold = const Duration(minutes: 15),
+    bool force = false,
+  }) {
+    if (!_gateway.hasBaseUrl) return Future.value(null);
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight;
+
+    final future = () async {
+      try {
+        if (!force) {
+          final nowUtc = DateTime.now().toUtc();
+          final gwExpStr = await _storage
+              .read(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+          final psExpStr =
+              await _storage.read(AppConstants.keyPowerSyncTokenExpiresAt);
+          final gwExp = gwExpStr == null ? null : DateTime.tryParse(gwExpStr);
+          final psExp = psExpStr == null ? null : DateTime.tryParse(psExpStr);
+          final gwSoon = gwExp != null && gwExp.isBefore(nowUtc.add(threshold));
+          final psSoon = psExp != null && psExp.isBefore(nowUtc.add(threshold));
+          if (!gwSoon && !psSoon) {
+            return null;
+          }
+        }
+        return await refreshGatewaySession();
+      } catch (_) {
+        // Offline or transient error: keep existing session and local SQLite intact.
+        return null;
+      } finally {
+        _refreshInFlight = null;
+      }
+    }();
+    _refreshInFlight = future;
+    return future;
+  }
+
+  // Gene - Dec, 13, 2026: expose whether an earlier 401 left re-auth pending across a cold restart
+  Future<bool> hasReauthPending() async =>
+      (await _storage.read(AppConstants.keyReauthPending))?.trim() == '1';
 
   /// Restore active technician session from local storage on app start
   /*
@@ -567,13 +643,16 @@ class AuthService {
           ((await _storage.read(AppConstants.keyLegacySessionActive))
                   ?.trim() ==
               '1');
+      // Gene - Dec, 13, 2026: restore cached user into reauth prompt instead of wiping credentials if 401 happened before an offline restart
+      final reauthPending = await hasReauthPending();
       /*
       if (jwt.isEmpty && gwToken.isEmpty && psToken.isEmpty) {
       */
       if (jwt.isEmpty &&
           gwToken.isEmpty &&
           psToken.isEmpty &&
-          !legacySession) {
+          !legacySession &&
+          !reauthPending) {
         await _storage.clearCredentials();
         return null;
       }

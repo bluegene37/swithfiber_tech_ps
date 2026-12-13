@@ -34,6 +34,7 @@ class SyncErrorLogScreen extends StatefulWidget {
     if (code == null) {
       return 'No internet connection — retries automatically when back online.';
     }
+    /*
     if (code == 401 || code == 403) {
       return 'Session expired — sign in again to sync.';
     }
@@ -45,6 +46,32 @@ class SyncErrorLogScreen extends StatefulWidget {
     }
     if (code >= 500) {
       return 'Server error — tap Retry in a moment.';
+    }
+    */
+    // Gene - Dec, 13, 2026: distinguish 403 NOT_ASSIGNED, 409 conflict, 429 rate limit, and 502/503 gateway errors from expired sessions
+    if (code == 401) {
+      return 'Session expired - sign in again to sync.';
+    }
+    if (code == 403) {
+      return 'Order is no longer assigned to your account.';
+    }
+    if (code == 409) {
+      return 'Order changed on the server - check Needs Review.';
+    }
+    if (code == 429) {
+      return 'Too many requests - wait a moment and retry.';
+    }
+    if (code == 413) {
+      return 'Photo payload exceeded server size limit.';
+    }
+    if (code == 400 || code == 422) {
+      return 'Server rejected a field value - expand request details to check.';
+    }
+    if (code == 502 || code == 503 || code == 504) {
+      return 'Server temporarily unavailable - will retry automatically.';
+    }
+    if (code >= 500) {
+      return 'Server error - tap Retry in a moment.';
     }
     return 'Server returned HTTP $code — expand details or tap Retry.';
   }

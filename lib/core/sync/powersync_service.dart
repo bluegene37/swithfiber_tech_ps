@@ -36,9 +36,14 @@ class PowerSyncService {
   // Gene - Nov, 27, 2026: Track replicated mode, statusStream, upload hooks, and ps_crud counts for live PowerSync sync.
   bool _replicatedMode = false;
   // Gene - Nov, 28, 2026: Serialize connect/reconnect/disconnect transitions and detect fresh installs whose OS Keychain/backup survived uninstall.
+  /*
   Future<void>? _pendingConnectionOp;
+  */
+  // Gene - Dec, 13, 2026: allow serialized connection ops to return a typed result
+  Future<dynamic>? _pendingConnectionOp;
   // Gene - Dec, 6, 2026: track active connect requests so connectIfConfigured doesn't tear down a fresh sync isolate before statusStream flips connecting=true
   bool _connectionRequested = false;
+  /*
   // Gene - Dec, 6, 2026: keep non-auto-subscribed assigned JO/SO streams open for the whole session so Rescheduled and done items sync without toggling Show done jobs
   static const List<String> assignedOrderStreams = <String>[
     'assigned_job_orders_history',
@@ -46,6 +51,12 @@ class PowerSyncService {
   ];
   final Map<String, SyncStreamSubscription> _sessionStreamSubscriptions =
       <String, SyncStreamSubscription>{};
+  */
+  // Gene - Dec, 13, 2026: restore on-demand history streams (15m TTL) instead of always-on session subscriptions
+  static const List<String> historyStreamNames = <String>[
+    'assigned_job_orders_history',
+    'assigned_service_orders_history',
+  ];
   static const String installMarkerFilename = '.switchfiber_install_marker';
 
   /// Clears orphaned iOS Keychain / Android backup credentials on a genuinely fresh install,
@@ -145,6 +156,7 @@ class PowerSyncService {
     await database.waitForFirstSync(priority: priority);
   }
   */
+  /*
   // Gene - Dec, 6, 2026: require subscribed assigned JO/SO streams to finish their first sync before marking account sync ready
   bool isStatusSynced(SyncStatus? status) {
     if (status == null || status.hasSynced != true) return false;
@@ -194,6 +206,34 @@ class PowerSyncService {
         await sub.waitForFirstSync();
       }
     }
+  }
+  */
+  // Gene - Dec, 13, 2026: check core default stream sync without waiting on on-demand history streams
+  bool isStatusSynced(SyncStatus? status) => status?.hasSynced == true;
+
+  bool get hasSynced => isStatusSynced(currentStatus);
+
+  Future<void> waitForFirstSync({StreamPriority? priority}) async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return;
+
+    bool matches(SyncStatus status) {
+      if (priority == null) {
+        return isStatusSynced(status);
+      }
+      return status.statusForPriority(priority).hasSynced == true;
+    }
+
+    final current = currentStatus;
+    if (current != null && matches(current)) return;
+
+    final overrideStream = statusStreamOverrideForTesting;
+    if (overrideStream != null) {
+      await overrideStream.firstWhere(matches);
+      return;
+    }
+
+    await database.waitForFirstSync(priority: priority);
   }
 
   /// Opens the local database. Idempotent.
@@ -302,10 +342,12 @@ class PowerSyncService {
       );
     }
     _db = database;
+    /*
     // Gene - Dec, 6, 2026: subscribe assigned JO/SO streams up front when opening a configured replicated DB
     if (useReplicated && (_connector?.canConnect ?? false)) {
       await _ensureAssignedStreamsSubscribed(database);
     }
+    */
   }
 
   /// Registers error logging, v12 DAOs, cache-invalidation, and unauthorized callbacks on the active connector.
@@ -431,6 +473,7 @@ class PowerSyncService {
     }
   }
   */
+  /*
   // Gene - Dec, 6, 2026: subscribe assigned JO/SO streams for the session and keep their default cache TTL when opening or closing history views
   Future<void> _ensureAssignedStreamsSubscribed(
     PowerSyncDatabase database,
@@ -479,7 +522,24 @@ class PowerSyncService {
       return null;
     }
   }
+  */
+  // Gene - Dec, 13, 2026: subscribe history streams on demand with TTL and unsubscribe when leaving history views
+  Future<SyncStreamSubscription?> subscribeHistoryStream(
+    String streamName, {
+    Duration ttl = const Duration(minutes: 15),
+  }) async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return null;
+    try {
+      return await Zone.root.run(
+        () => database.syncStream(streamName).subscribe(ttl: ttl),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
+  /*
   Future<void> _serializeConnectionOp(Future<void> Function() action) {
     final previous = _pendingConnectionOp;
     final completer = Completer<void>();
@@ -495,6 +555,33 @@ class PowerSyncService {
         await action();
       } finally {
         completer.complete();
+        if (identical(_pendingConnectionOp, completer.future)) {
+          _pendingConnectionOp = null;
+        }
+      }
+    }();
+
+    return completer.future;
+  }
+  */
+  // Gene - Dec, 13, 2026: support typed return values and error propagation in _serializeConnectionOp
+  Future<T> _serializeConnectionOp<T>(Future<T> Function() action) {
+    final previous = _pendingConnectionOp;
+    final completer = Completer<T>();
+    _pendingConnectionOp = completer.future;
+
+    () async {
+      if (previous != null) {
+        try {
+          await previous;
+        } catch (_) {}
+      }
+      try {
+        final result = await action();
+        completer.complete(result);
+      } catch (e, st) {
+        completer.completeError(e, st);
+      } finally {
         if (identical(_pendingConnectionOp, completer.future)) {
           _pendingConnectionOp = null;
         }
@@ -612,7 +699,9 @@ class PowerSyncService {
       if (database == null || connector == null || !connector.canConnect) {
         return;
       }
+      /*
       await _ensureAssignedStreamsSubscribed(database);
+      */
       if (database.connected ||
           database.currentStatus.connecting ||
           (_connectionRequested &&
@@ -733,7 +822,9 @@ class PowerSyncService {
           _connectionRequested = false;
         }
         connector.invalidateCredentials();
+        /*
         await _ensureAssignedStreamsSubscribed(database);
+        */
         await Zone.root.run(() => database.connect(connector: connector));
         _connectionRequested = true;
       } catch (_) {
@@ -861,7 +952,9 @@ class PowerSyncService {
           await AppEnvironment.instance.persistModeToLocalDb();
         }
       }
+      /*
       _unsubscribeSessionStreams();
+      */
       try {
         final secureStorage = storage ?? SecureStorageService.instance;
         await secureStorage.delete(AppConstants.keyLastSyncedUserEmail);
@@ -871,48 +964,92 @@ class PowerSyncService {
   */
   // Gene - Dec, 8, 2026: also wipe static subscriber PII caches, saved drafts, cached remote photos, and local photos on sign-out or account switch
   Future<void> disconnectAndClear({SecureStorageService? storage}) {
-    return _serializeConnectionOp(() async {
+    return _serializeConnectionOp<void>(
+      () => _disconnectAndClearLocked(storage: storage),
+    );
+  }
+
+  // Gene - Dec, 13, 2026: check pending uploads and clear local DB in one serialized root-zone step
+  Future<int> disconnectAndClearIfClean({SecureStorageService? storage}) {
+    return _serializeConnectionOp<int>(() async {
       final database = _db;
-      _connectionRequested = false;
-      _connector?.invalidateCredentials();
-      JobOrderDto.clearMemoryCaches();
-      try {
-        await DraftStorageService.instance.clearAllDrafts();
-      } catch (_) {}
-      try {
-        await RemotePhotoCacheService.instance.invalidateAll();
-      } catch (_) {}
-      try {
-        await PhotoStorageService.instance.clearLocalPhotos();
-      } catch (_) {}
-      if (database != null && !database.closed) {
-        await Zone.root.run(() async {
-          await database.disconnectAndClear(clearLocal: !_replicatedMode);
-          if (_replicatedMode) {
-            for (final localTable in const [
-              'pending_attachments',
-              'sync_conflicts',
-              'local_id_map',
-              'sync_error_logs',
-            ]) {
-              try {
-                await database.execute('DELETE FROM $localTable');
-              } catch (_) {}
+      var pending = 0;
+      if (_replicatedMode && database != null && !database.closed) {
+        pending = await Zone.root.run(() async {
+          if (database.closed) return 0;
+          var count = 0;
+          try {
+            final crudRow = await database.getOptional(
+              'SELECT count(*) AS c FROM ps_crud',
+            );
+            count += _readIntCount(crudRow);
+            if (count == 0) {
+              final attRow = await database.getOptional(
+                "SELECT count(*) AS c FROM pending_attachments WHERE status = 'PENDING'",
+              );
+              count += _readIntCount(attRow);
             }
-          }
+          } catch (_) {}
+          if (count > 0) return count;
+          await _wipeDatabaseLocked(database);
+          return 0;
         });
-        // Gene - Dec, 11, 2026: restore Staging/Live preference row if local-only wipe cleared all tables
-        if (!_replicatedMode) {
-          await AppEnvironment.instance.persistModeToLocalDb();
-        }
+        if (pending > 0) return pending;
+        await _wipeSideCachesAndOwner(storage: storage, wipeDbInZone: false);
+        return 0;
       }
-      _unsubscribeSessionStreams();
-      try {
-        final secureStorage = storage ?? SecureStorageService.instance;
-        await secureStorage.delete(AppConstants.keyLastSyncedUserEmail);
-      } catch (_) {}
+      await _disconnectAndClearLocked(storage: storage);
+      return 0;
     });
   }
+
+  Future<void> _wipeDatabaseLocked(PowerSyncDatabase database) async {
+    await database.disconnectAndClear(clearLocal: !_replicatedMode);
+    if (_replicatedMode) {
+      for (final localTable in const [
+        'pending_attachments',
+        'sync_conflicts',
+        'local_id_map',
+        'sync_error_logs',
+      ]) {
+        try {
+          await database.execute('DELETE FROM $localTable');
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _wipeSideCachesAndOwner({
+    SecureStorageService? storage,
+    bool wipeDbInZone = true,
+  }) async {
+    final database = _db;
+    _connectionRequested = false;
+    _connector?.invalidateCredentials();
+    JobOrderDto.clearMemoryCaches();
+    try {
+      await DraftStorageService.instance.clearAllDrafts();
+    } catch (_) {}
+    try {
+      await RemotePhotoCacheService.instance.invalidateAll();
+    } catch (_) {}
+    try {
+      await PhotoStorageService.instance.clearLocalPhotos();
+    } catch (_) {}
+    if (wipeDbInZone && database != null && !database.closed) {
+      await Zone.root.run(() => _wipeDatabaseLocked(database));
+    }
+    if (database != null && !database.closed && !_replicatedMode) {
+      await AppEnvironment.instance.persistModeToLocalDb();
+    }
+    try {
+      final secureStorage = storage ?? SecureStorageService.instance;
+      await secureStorage.delete(AppConstants.keyLastSyncedUserEmail);
+    } catch (_) {}
+  }
+
+  Future<void> _disconnectAndClearLocked({SecureStorageService? storage}) =>
+      _wipeSideCachesAndOwner(storage: storage, wipeDbInZone: true);
 
   // Gene - Dec, 5, 2026: test helpers to attach an in-memory/temp DB and reset singleton state between tests
   @visibleForTesting
@@ -921,8 +1058,10 @@ class PowerSyncService {
     SwitchFiberBackendConnector? connector,
     bool replicatedMode = false,
   }) {
+    /*
     // Gene - Dec, 6, 2026: clear leftover stream handles when reattaching a test DB
     _unsubscribeSessionStreams();
+    */
     _db = database;
     _connector = connector;
     _replicatedMode = replicatedMode;
@@ -952,8 +1091,10 @@ class PowerSyncService {
         await Zone.root.run(() => database.disconnect());
       } catch (_) {}
     }
+    /*
     // Gene - Dec, 6, 2026: release session stream handles after disconnect so closing sync isolates receive no trailing events
     _unsubscribeSessionStreams();
+    */
     if (closeDb && database != null && !database.closed) {
       await database.close();
     }

@@ -147,6 +147,7 @@ class SecureStorageService {
   }
   */
   // Gene - Nov, 28, 2026: Clear bearer/session tokens only on 401 while keeping user_session and local SQLite intact for non-destructive re-auth; reserve full clearCredentials (including ETag & expiry) for explicit sign-out.
+  /*
   Future<void> clearTokensOnly() async {
     await deleteToken();
     // Gene - Nov, 30, 2026: Clear legacy session marker alongside bearer tokens on 401/sign-out.
@@ -155,6 +156,21 @@ class SecureStorageService {
     await delete(AppConstants.keyPowerSyncGatewayToken);
     await delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
     await delete(AppConstants.keyPowerSyncTokenExpiresAt);
+  }
+  */
+  // Gene - Dec, 13, 2026: mark reauth_pending on 401 token clears so offline restarts keep SQLite intact
+  Future<void> clearTokensOnly({bool markReauthPending = true}) async {
+    await deleteToken();
+    await delete(AppConstants.keyLegacySessionActive);
+    await delete(AppConstants.keyPowerSyncToken);
+    await delete(AppConstants.keyPowerSyncGatewayToken);
+    await delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+    await delete(AppConstants.keyPowerSyncTokenExpiresAt);
+    if (markReauthPending) {
+      await write(AppConstants.keyReauthPending, '1');
+    } else {
+      await delete(AppConstants.keyReauthPending);
+    }
   }
 
   /*
@@ -189,11 +205,12 @@ class SecureStorageService {
   */
   // Gene - Dec, 11, 2026: keep AppEnvironment synced on credential clear, gateway override, and full reset
   Future<void> clearCredentials() async {
-    await clearTokensOnly();
+    await clearTokensOnly(markReauthPending: false);
     await deleteUserSession();
     await delete(AppConstants.keyPowerSyncUserId);
     await delete(AppConstants.keyPowerSyncEndpoint);
     await delete(AppConstants.keyLookupsEtag);
+    await delete(AppConstants.keyReauthPending);
     if (identical(this, SecureStorageService.instance)) {
       AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
     }

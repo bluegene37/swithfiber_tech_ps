@@ -204,6 +204,45 @@ class ServiceOrdersSignals {
     }
   }
 
+  // Gene - Dec, 13, 2026: share timing error handling across startOrder, finishOrder, and detail screen
+  void markOrderNotAssignedIfForbidden(int orderId, Object error) {
+    if (error is ApiException && error.isNotAssigned) {
+      clearImagesCache(orderId);
+      _markOrderNotAssigned(orderId);
+    }
+  }
+
+  Future<String?> _handleTimingFailure(
+    ServiceOrderDto updated,
+    Object error, {
+    required bool replicated,
+    required String fallbackPrefix,
+  }) async {
+    if (error is ApiException) {
+      if (error.isNotAssigned) {
+        clearImagesCache(updated.id);
+        _markOrderNotAssigned(updated.id);
+        return 'This service order is no longer assigned to your account.';
+      }
+      if (error.statusCode == 404) {
+        return 'Service order was not found on the server.';
+      }
+      if (error.statusCode == 400) {
+        return 'Could not sync timing: ${error.message}';
+      }
+    }
+    if (replicated) {
+      return null;
+    }
+    final unsynced = updated.copyWith(isSynced: false);
+    _upsertInMemoryOrder(unsynced);
+    if (dao != null) {
+      await dao!.insertOrUpdateOrder(unsynced, synced: false);
+      await syncWorker?.refreshPendingCount();
+    }
+    return '$fallbackPrefix · sync pending ($error)';
+  }
+
   Future<ServiceOrderDto?> fetchRemoteOrderById(int orderId) async {
     if (isOrderNotAssigned(orderId)) return null;
     try {
@@ -1680,6 +1719,10 @@ class ServiceOrdersSignals {
           ? 'Rescheduled service orders are view-only.'
           : 'Finished service orders cannot be started.';
     }
+    // Gene - Dec, 13, 2026: reject invalid or non-positive order IDs before starting timing
+    if (order.id <= 0) {
+      return 'Could not sync timing: invalid service order ID.';
+    }
     if (busyTimingOrderIds.value.contains(order.id)) return null;
     final currentActive = activeStartedOrder.value;
     /*
@@ -1744,6 +1787,7 @@ class ServiceOrdersSignals {
         await timingHistory?.markSynced(entryId, isSynced: true);
       }
       return null;
+    /*
     } catch (e) {
       if (replicated) {
         // start_timestamp & audit fields are queued via PowerSync ps_crud on service_orders.
@@ -1756,6 +1800,15 @@ class ServiceOrdersSignals {
         await syncWorker?.refreshPendingCount();
       }
       return 'Started locally · sync pending ($e)';
+    */
+    // Gene - Dec, 13, 2026: handle 400, 403 NOT_ASSIGNED, and 404 without re-queueing or wiping DB
+    } catch (e) {
+      return _handleTimingFailure(
+        updated,
+        e,
+        replicated: replicated,
+        fallbackPrefix: 'Started locally',
+      );
     } finally {
       busyTimingOrderIds.value = {...busyTimingOrderIds.value}
         ..remove(order.id);
@@ -1763,6 +1816,10 @@ class ServiceOrdersSignals {
   }
 
   Future<String?> finishOrder(ServiceOrderDto order, {String? techId}) async {
+    // Gene - Dec, 13, 2026: reject invalid or non-positive order IDs before finishing timing
+    if (order.id <= 0) {
+      return 'Could not sync timing: invalid service order ID.';
+    }
     if (busyTimingOrderIds.value.contains(order.id)) return null;
     busyTimingOrderIds.value = {...busyTimingOrderIds.value, order.id};
     final start = normalizeTimingTimestamp(order.startTimestamp) ??
@@ -1811,6 +1868,7 @@ class ServiceOrdersSignals {
         await timingHistory?.markSynced(entryId, isSynced: true);
       }
       return null;
+    /*
     } catch (e) {
       if (replicated) {
         // stop_timestamp & duration are queued via PowerSync ps_crud on service_orders.
@@ -1823,6 +1881,15 @@ class ServiceOrdersSignals {
         await syncWorker?.refreshPendingCount();
       }
       return 'Finished locally · sync pending ($e)';
+    */
+    // Gene - Dec, 13, 2026: handle 400, 403 NOT_ASSIGNED, and 404 without re-queueing or wiping DB
+    } catch (e) {
+      return _handleTimingFailure(
+        updated,
+        e,
+        replicated: replicated,
+        fallbackPrefix: 'Finished locally',
+      );
     } finally {
       busyTimingOrderIds.value = {...busyTimingOrderIds.value}
         ..remove(order.id);
@@ -1896,8 +1963,14 @@ class ServiceOrdersSignals {
         if (ok && entryId != null) {
           await timingHistory?.markSynced(entryId, isSynced: true);
         }
+      /*
       } catch (_) {
         // Best-effort timing sync; local finish entry stays recorded.
+      }
+      */
+      // Gene - Dec, 13, 2026: record 403 NOT_ASSIGNED on best-effort reschedule timing update without wiping DB
+      } catch (e) {
+        markOrderNotAssignedIfForbidden(order.id, e);
       }
     }
 

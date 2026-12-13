@@ -1,5 +1,8 @@
 // Gene - Nov, 27, 2026: Dedicated HTTP client for the PowerSync Gateway (RS256 auth, token minting, unified upload batch, and multipart photo uploads).
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 
 import '../constants/app_constants.dart';
 import '../database/sql_values.dart';
@@ -172,6 +175,15 @@ class PowerSyncUploadException implements Exception {
 
   bool get isRateLimited => statusCode == 429 || errorCode == 'RATE_LIMITED';
 
+  // Gene - Dec, 13, 2026: treat offline, timeout, and 5xx responses as transient retryable errors
+  bool get isTransient =>
+      statusCode == null ||
+      statusCode == 408 ||
+      statusCode == 500 ||
+      statusCode == 502 ||
+      statusCode == 503 ||
+      statusCode == 504;
+
   bool get isNotAssigned =>
       statusCode == 403 && (errorCode == null || errorCode == 'NOT_ASSIGNED');
 
@@ -287,6 +299,7 @@ class PowerSyncGatewayClient {
     Dio? dio,
   })  : _explicitBaseUrl = baseUrl != null ? _normalizeBaseUrl(baseUrl) : null,
         _customDio = dio != null,
+        /*
         _dio = dio ??
             Dio(
               BaseOptions(
@@ -297,6 +310,32 @@ class PowerSyncGatewayClient {
                 headers: const {'Accept': 'application/json'},
               ),
             );
+        */
+        // Gene - Dec, 13, 2026: enable gzip requests and automatic HTTP gzip decompression by default
+        _dio = dio ?? _createDefaultDio();
+
+  static Dio _createDefaultDio() {
+    final client = Dio(
+      BaseOptions(
+        connectTimeout:
+            const Duration(milliseconds: AppConstants.connectTimeout),
+        receiveTimeout:
+            const Duration(milliseconds: AppConstants.receiveTimeout),
+        headers: const {
+          'Accept': 'application/json',
+          'Accept-Encoding': 'gzip',
+        },
+      ),
+    );
+    client.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final httpClient = HttpClient();
+        httpClient.autoUncompress = true;
+        return httpClient;
+      },
+    );
+    return client;
+  }
 
   static String _normalizeBaseUrl(String raw) {
     var s = raw.trim();
@@ -484,8 +523,17 @@ class PowerSyncGatewayClient {
     final url = _endpoint('/api/sync/lookups');
     _guardNetwork('GET', url);
     try {
+      /*
       final headers = <String, String>{
         'Authorization': 'Bearer ${bearerToken.trim()}',
+        if (ifNoneMatch != null && ifNoneMatch.trim().isNotEmpty)
+          'If-None-Match': ifNoneMatch.trim(),
+      };
+      */
+      // Gene - Dec, 13, 2026: explicitly send Accept-Encoding: gzip on lookup sync
+      final headers = <String, String>{
+        'Authorization': 'Bearer ${bearerToken.trim()}',
+        'Accept-Encoding': 'gzip',
         if (ifNoneMatch != null && ifNoneMatch.trim().isNotEmpty)
           'If-None-Match': ifNoneMatch.trim(),
       };
@@ -499,9 +547,19 @@ class PowerSyncGatewayClient {
         ),
       );
       if (response.statusCode == 304) {
+        /*
         return GatewayLookupsResult(
           isNotModified: true,
           etag: ifNoneMatch?.trim(),
+        );
+        */
+        // Gene - Dec, 13, 2026: keep any refreshed ETag header returned on 304 Not Modified
+        final nextEtag = response.headers.value('etag')?.trim();
+        return GatewayLookupsResult(
+          isNotModified: true,
+          etag: (nextEtag != null && nextEtag.isNotEmpty)
+              ? nextEtag
+              : ifNoneMatch?.trim(),
         );
       }
       final map = _asMap(response.data);
@@ -521,6 +579,17 @@ class PowerSyncGatewayClient {
     }
   }
 
+  static int? _parsePositiveInt(dynamic raw) {
+    if (raw is int) return raw > 0 ? raw : null;
+    if (raw is num) {
+      final asInt = raw.toInt();
+      return (asInt > 0 && raw == asInt) ? asInt : null;
+    }
+    if (raw == null) return null;
+    final parsed = int.tryParse(raw.toString().trim());
+    return (parsed != null && parsed > 0) ? parsed : null;
+  }
+
   /// Sends an authenticated Start/Finish timing request (`createtiming` or `updatetiming`) with `Idempotency-Key`.
   Future<void> sendTiming({
     required String method,
@@ -530,6 +599,31 @@ class PowerSyncGatewayClient {
     String? idempotencyKey,
   }) async {
     final upperMethod = method.toUpperCase();
+    // Gene - Dec, 13, 2026: enforce valid positive order/timing ID, non-empty bearer token, and Idempotency-Key on timing writes
+    final orderId = _parsePositiveInt(body['joId']) ??
+        _parsePositiveInt(body['jo_id']) ??
+        _parsePositiveInt(body['soId']) ??
+        _parsePositiveInt(body['so_id']);
+    final timingRowId =
+        upperMethod == 'PUT' ? _parsePositiveInt(body['id']) : null;
+    if (orderId == null && timingRowId == null) {
+      throw ArgumentError.value(
+        body,
+        'body',
+        'Timing request requires a positive integer order ID',
+      );
+    }
+    final cleanToken = bearerToken.trim();
+    if (cleanToken.isEmpty) {
+      throw const PowerSyncUploadException(
+        statusCode: 401,
+        message: 'Missing bearer token for timing request.',
+      );
+    }
+    final resolvedKey =
+        (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
+            ? idempotencyKey.trim()
+            : 'timing_${upperMethod.toLowerCase()}_${orderId ?? timingRowId}_${body['startTime'] ?? body['endTime'] ?? ''}';
     final url = _endpoint(apiPath);
     _guardNetwork(upperMethod, url);
     try {
@@ -540,9 +634,8 @@ class PowerSyncGatewayClient {
           method: upperMethod,
           contentType: 'application/json',
           headers: {
-            'Authorization': 'Bearer ${bearerToken.trim()}',
-            if (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
-              'Idempotency-Key': idempotencyKey.trim(),
+            'Authorization': 'Bearer $cleanToken',
+            'Idempotency-Key': resolvedKey,
           },
         ),
       );
@@ -656,10 +749,28 @@ class PowerSyncGatewayClient {
         } else {
           message = 'Gateway returned HTTP ${status ?? "unknown"}.';
         }
+        /*
         if (retryAfterSeconds == null && status == 429) {
           final headerRetry = error.response?.headers.value('retry-after');
           if (headerRetry != null) {
             retryAfterSeconds = int.tryParse(headerRetry.trim());
+          }
+        }
+        */
+        // Gene - Dec, 13, 2026: support numeric and HTTP-date Retry-After headers on 429
+        if (retryAfterSeconds == null && status == 429) {
+          final headerRetry =
+              error.response?.headers.value('retry-after')?.trim();
+          if (headerRetry != null && headerRetry.isNotEmpty) {
+            retryAfterSeconds = int.tryParse(headerRetry);
+            if (retryAfterSeconds == null) {
+              try {
+                final retryAt = HttpDate.parse(headerRetry);
+                final delta =
+                    retryAt.difference(DateTime.now().toUtc()).inSeconds;
+                if (delta > 0) retryAfterSeconds = delta;
+              } catch (_) {}
+            }
           }
         }
         break;

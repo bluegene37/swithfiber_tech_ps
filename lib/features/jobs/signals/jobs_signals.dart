@@ -6,6 +6,8 @@ import 'package:signals_flutter/signals_flutter.dart';
 import '../../../core/constants/app_constants.dart';
 // Gene - Nov, 26, 2026: Added WorkTimingHistoryDao and work_timing_bar imports for timing history and user resolution.
 import '../../../core/database/daos/work_timing_history_dao.dart';
+// Gene - Dec, 13, 2026: import ApiException for 400/403/404 timing error messages
+import '../../../core/network/network_exceptions.dart';
 import '../../../core/services/sound_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 // Gene - Nov, 28, 2026: Import PowerSyncService so manual fetchRemote can trigger a live PowerSync reconnect in replicated mode.
@@ -843,6 +845,23 @@ class JobsSignals {
   String? _resolveTechName() =>
       resolveTimingUserName(fallbackEmail: technicianEmail.value);
 
+  // Gene - Dec, 13, 2026: format 400, 403 NOT_ASSIGNED, and 404 timing API errors cleanly
+  String _timingErrorMessage(
+    ApiException e, {
+    required String fallbackPrefix,
+  }) {
+    if (e.isNotAssigned) {
+      return 'This job order is no longer assigned to your account.';
+    }
+    if (e.statusCode == 404) {
+      return 'Job order was not found on the server.';
+    }
+    if (e.statusCode == 400) {
+      return 'Could not sync timing: ${e.message}';
+    }
+    return '$fallbackPrefix · sync pending ($e)';
+  }
+
   /*
   Future<String?> startJob(JobOrderDto job, {String? techId}) async {
     if (busyTimingJobIds.value.contains(job.id)) return null;
@@ -850,6 +869,8 @@ class JobsSignals {
     try {
       await repository.startJobTiming(job.id, techId: _resolveTechId(techId));
       return null;
+    } on ApiException catch (e) {
+      return _timingErrorMessage(e, fallbackPrefix: 'Started locally');
     } catch (e) {
       return 'Started locally · sync pending ($e)';
     } finally {
@@ -896,6 +917,8 @@ class JobsSignals {
         userName: _resolveTechName(),
       );
       return null;
+    } on ApiException catch (e) {
+      return _timingErrorMessage(e, fallbackPrefix: 'Started locally');
     } catch (e) {
       return 'Started locally · sync pending ($e)';
     } finally {
@@ -917,6 +940,8 @@ class JobsSignals {
         userName: _resolveTechName(),
       );
       return null;
+    } on ApiException catch (e) {
+      return _timingErrorMessage(e, fallbackPrefix: 'Finished locally');
     } catch (e) {
       return 'Finished locally · sync pending ($e)';
     } finally {

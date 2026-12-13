@@ -233,12 +233,26 @@ class AuthSignals {
           } catch (_) {}
         }
         */
+        /*
         // Gene - Dec, 8, 2026: clear local PII caches alongside PowerSync when no session is restored
         await _clearLocalPiiCaches();
         if (_powerSync.isInitialized) {
           try {
             await _powerSync.disconnectAndClear(storage: _storage);
           } catch (_) {}
+        }
+        */
+        // Gene - Dec, 13, 2026: never wipe SQLite on restoreSession when offline mutations or attachments are still queued
+        final pendingUploads = _powerSync.isInitialized
+            ? await _powerSync.countPendingUploads()
+            : 0;
+        if (pendingUploads == 0) {
+          await _clearLocalPiiCaches();
+          if (_powerSync.isInitialized) {
+            try {
+              await _powerSync.disconnectAndClear(storage: _storage);
+            } catch (_) {}
+          }
         }
         currentUser.value = null;
         return;
@@ -269,7 +283,17 @@ class AuthSignals {
       }
       await _writeLastSyncedEmail(nextEmail);
       currentUser.value = user;
+      /*
       if (_powerSync.isInitialized) {
+        unawaited(_powerSync.reconnect());
+      }
+      */
+      // Gene - Dec, 13, 2026: open reauth prompt instead of reconnecting when an earlier 401 cleared tokens
+      if (await _authService.hasReauthPending()) {
+        reauthReason.value =
+            'Your session expired. Sign in again to resume syncing.';
+        reauthRequired.value = true;
+      } else if (_powerSync.isInitialized) {
         unawaited(_powerSync.reconnect());
       }
     } catch (e) {
@@ -483,16 +507,10 @@ class AuthSignals {
 
   /// Perform technician logout
   // Gene - Nov, 28, 2026: Preserve optional reason banner message when 401 session expiry triggers automatic logout.
+  /*
   Future<void> logout({String? reason}) async {
     _authEpoch++;
     await _authService.logout();
-    /*
-    if (_powerSync.isInitialized) {
-      try {
-        await _powerSync.disconnectAndClear(storage: _storage);
-      } catch (_) {}
-    }
-    */
     // Gene - Dec, 8, 2026: wipe cached subscriber PII even if PowerSync was not initialized
     await _clearLocalPiiCaches();
     if (_powerSync.isInitialized) {
@@ -505,5 +523,37 @@ class AuthSignals {
     reauthRequired.value = false;
     reauthReason.value = null;
     rateLimitUntil.value = null;
+  }
+  */
+  // Gene - Dec, 13, 2026: refuse logout and never disconnectAndClear while ps_crud or pending_attachments has unsynced data
+  Future<bool> logout({String? reason, bool force = false}) async {
+    if (!force && _powerSync.isInitialized) {
+      final pendingUploads = await _powerSync.disconnectAndClearIfClean(
+        storage: _storage,
+      );
+      if (pendingUploads > 0) {
+        authError.value =
+            'Cannot sign out while $pendingUploads offline item(s) are waiting to sync.';
+        return false;
+      }
+      _authEpoch++;
+      await _authService.logout();
+      await _clearLocalPiiCaches();
+    } else {
+      _authEpoch++;
+      await _authService.logout();
+      await _clearLocalPiiCaches();
+      if (_powerSync.isInitialized) {
+        try {
+          await _powerSync.disconnectAndClear(storage: _storage);
+        } catch (_) {}
+      }
+    }
+    currentUser.value = null;
+    authError.value = reason;
+    reauthRequired.value = false;
+    reauthReason.value = null;
+    rateLimitUntil.value = null;
+    return true;
   }
 }

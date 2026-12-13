@@ -450,12 +450,22 @@ class AppEnvironment {
         : _livePowerSyncGatewayUrl.trim();
   }
 
+  /*
   String get activePowerSyncEndpoint {
     final compiled = mode.value == AppEnvironmentMode.staging
         ? _stagingPowerSyncEndpoint.trim()
         : _livePowerSyncEndpoint.trim();
     if (compiled.isNotEmpty) return compiled;
     return _storedPowerSyncEndpoint.trim();
+  }
+  */
+  // Gene - Dec, 13, 2026: prefer dynamic powersync.endpoint from login/refresh over compiled fallback
+  String get activePowerSyncEndpoint {
+    final stored = _storedPowerSyncEndpoint.trim();
+    if (stored.isNotEmpty) return stored;
+    return mode.value == AppEnvironmentMode.staging
+        ? _stagingPowerSyncEndpoint.trim()
+        : _livePowerSyncEndpoint.trim();
   }
 
   void attachDatabase({

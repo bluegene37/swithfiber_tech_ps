@@ -209,10 +209,18 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     final effectiveEndpoint =
         _endpoint.trim().isNotEmpty ? _endpoint.trim() : storedEndpoint;
     */
+    /*
     // Gene - Dec, 11, 2026: use active Staging/Live endpoint when no test endpoint override was passed
     final activeEndpoint = _activeEndpoint.trim();
     final effectiveEndpoint =
         activeEndpoint.isNotEmpty ? activeEndpoint : storedEndpoint;
+    */
+    // Gene - Dec, 13, 2026: prefer stored dynamic powersync.endpoint from login/refresh over compiled fallback unless explicitly overridden
+    final explicitEndpoint = _explicitEndpoint?.trim() ?? '';
+    final activeEndpoint = _activeEndpoint.trim();
+    final effectiveEndpoint = explicitEndpoint.isNotEmpty
+        ? explicitEndpoint
+        : (storedEndpoint.isNotEmpty ? storedEndpoint : activeEndpoint);
     if (effectiveEndpoint.isEmpty && !hasGateway) {
       return null;
     }
@@ -292,10 +300,18 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           !hasKnownUser ||
           cachedUser == currentUserId;
 
+      /*
       final needsSessionRefresh = gwToken != null &&
           gwToken.isNotEmpty &&
           gwExp != null &&
           gwExp.isBefore(nowUtc.add(const Duration(minutes: 15)));
+      */
+      // Gene - Dec, 13, 2026: proactively refresh via POST /api/Auth/refresh when either gateway or PowerSync token has under 15 minutes left
+      final refreshCutoff = nowUtc.add(const Duration(minutes: 15));
+      final needsSessionRefresh = gwToken != null &&
+          gwToken.isNotEmpty &&
+          ((gwExp != null && gwExp.isBefore(refreshCutoff)) ||
+              (cachedExp != null && cachedExp.isBefore(refreshCutoff)));
 
       if (needsSessionRefresh) {
         try {
@@ -493,10 +509,18 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           !hasKnownUser ||
           cachedUser == currentUserId;
 
+      /*
       final needsSessionRefresh = gwToken != null &&
           gwToken.isNotEmpty &&
           gwExp != null &&
           gwExp.isBefore(nowUtc.add(const Duration(minutes: 15)));
+      */
+      // Gene - Dec, 13, 2026: proactively refresh via POST /api/Auth/refresh when either gateway or PowerSync token has under 15 minutes left
+      final refreshCutoff = nowUtc.add(const Duration(minutes: 15));
+      final needsSessionRefresh = gwToken != null &&
+          gwToken.isNotEmpty &&
+          ((gwExp != null && gwExp.isBefore(refreshCutoff)) ||
+              (cachedExp != null && cachedExp.isBefore(refreshCutoff)));
 
       if (needsSessionRefresh) {
         try {
@@ -711,6 +735,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     return fallback;
   }
   */
+  /*
   // Gene - Dec, 11, 2026: resolve active Staging/Live endpoint before dynamic fallback
   String _resolveTargetEndpoint(String? dynamicEndpoint, String fallback) {
     final dyn = dynamicEndpoint?.trim() ?? '';
@@ -718,6 +743,16 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     if (active.isNotEmpty) return active;
     if (dyn.isNotEmpty) return dyn;
     return fallback;
+  }
+  */
+  // Gene - Dec, 13, 2026: honor dynamic powersync.endpoint from login/refresh before compiled fallback unless pinned explicitly
+  String _resolveTargetEndpoint(String? dynamicEndpoint, String fallback) {
+    final explicit = _explicitEndpoint?.trim() ?? '';
+    if (explicit.isNotEmpty) return explicit;
+    final dyn = dynamicEndpoint?.trim() ?? '';
+    if (dyn.isNotEmpty) return dyn;
+    if (fallback.trim().isNotEmpty) return fallback.trim();
+    return _activeEndpoint.trim();
   }
 
   Future<void> _persistGatewaySessionResult(GatewayLoginResult result) async {
@@ -1066,12 +1101,21 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       }
     }
 
+    /*
     await _uploadStandalonePendingAttachments(
       bearerToken: bearerToken,
       skipEntityKeys: handledAttachmentKeys,
     );
 
     await batch.complete();
+    */
+    // Gene - Dec, 13, 2026: complete ps_crud batch once all coalesced entities resolve (2xx/409/403/4xx) before draining standalone attachments
+    await batch.complete();
+
+    await _uploadStandalonePendingAttachments(
+      bearerToken: bearerToken,
+      skipEntityKeys: handledAttachmentKeys,
+    );
   }
 
   Future<void> _uploadStandalonePendingAttachments({

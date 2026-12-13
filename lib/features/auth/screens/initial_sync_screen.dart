@@ -193,11 +193,46 @@ class _InitialSyncScreenState extends State<InitialSyncScreen> {
 
   Future<void> _handleSignOut() async {
     if (_signingOut) return;
+    /*
+    // Gene - Dec, 13, 2026: block sign out on InitialSyncScreen if offline queue or attachments are not empty
+    final pending =
+        _powerSync.isInitialized ? await _powerSync.countPendingUploads() : 0;
+    if (pending > 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Cannot sign out while $pending offline item(s) are waiting to sync.',
+            ),
+            backgroundColor: AppTheme.warning,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+    */
+    // Gene - Dec, 13, 2026: let AuthSignals.logout enforce the single-step pending-upload guard before cancelling sync timers
     setState(() => _signingOut = true);
-    _softTimeoutTimer?.cancel();
-    _resetDownloadingPhases();
     try {
-      await widget.authSignals.logout();
+      final signedOut = await widget.authSignals.logout();
+      if (!signedOut) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                widget.authSignals.authError.value ??
+                    'Cannot sign out while offline data is waiting to sync.',
+              ),
+              backgroundColor: AppTheme.warning,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+      _softTimeoutTimer?.cancel();
+      _resetDownloadingPhases();
     } finally {
       if (mounted) setState(() => _signingOut = false);
     }
@@ -214,6 +249,14 @@ class _InitialSyncScreenState extends State<InitialSyncScreen> {
     }
     if (msg.contains('timeout') || msg.contains('timed out')) {
       return 'Sync server timed out. Check your signal and retry.';
+    }
+    // Gene - Dec, 13, 2026: show clear retry message for transient 502/503/504 gateway errors
+    if (msg.contains('502') ||
+        msg.contains('503') ||
+        msg.contains('504') ||
+        msg.contains('bad gateway') ||
+        msg.contains('service unavailable')) {
+      return 'Sync server is temporarily unavailable. Retry in a moment.';
     }
     if (msg.contains('handshake') ||
         msg.contains('tls') ||

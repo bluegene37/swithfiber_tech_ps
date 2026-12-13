@@ -56,7 +56,15 @@ class LookupsSyncService {
         bearerToken: initialToken,
         ifNoneMatch: savedEtag,
       );
-      if (result == null || result.isNotModified) {
+      if (result == null) {
+        return false;
+      }
+      // Gene - Dec, 13, 2026: treat 304 Not Modified as a no-op while storing any refreshed ETag header
+      if (result.isNotModified) {
+        final nextEtag = result.etag?.trim();
+        if (nextEtag != null && nextEtag.isNotEmpty && nextEtag != savedEtag) {
+          await _storage.write(AppConstants.keyLookupsEtag, nextEtag);
+        }
         return false;
       }
 

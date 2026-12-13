@@ -25,6 +25,8 @@ import 'features/auth/screens/login_screen.dart';
 // Gene - Dec, 6, 2026: import post-switch sync gate screen and user model for per-account keys
 import 'features/auth/models/user_model.dart';
 import 'features/auth/screens/initial_sync_screen.dart';
+// Gene - Dec, 13, 2026: import AuthService to wire proactive session refresh
+import 'features/auth/services/auth_service.dart';
 import 'features/auth/signals/auth_signals.dart';
 import 'features/catalogs/services/catalog_service.dart';
 import 'features/diagnostics/signals/sync_conflicts_signals.dart';
@@ -73,8 +75,11 @@ void main() async {
   );
   await AppEnvironment.instance.restoreMode();
   final authSignals = AuthSignals.instance;
+  // Gene - Dec, 13, 2026: share one AuthService instance so proactive <15m refresh stays single-flight across API, PowerSync, and lookups
+  final authService = AuthService();
   final lookupsSyncService = LookupsSyncService(
     lookupsDao: database.lookupsDao,
+    authService: authService,
     onUnauthorized: () {
       authSignals.requireReauth(
         reason: 'Your session expired. Sign in to refresh offline catalogs.',
@@ -128,6 +133,7 @@ void main() async {
     pendingAttachments: database.pendingAttachmentsDao,
     syncConflicts: database.syncConflictsDao,
     localIdMap: database.localIdMapDao,
+    authService: authService,
     onEntityUploaded: (table, entityId) {
       switch (table) {
         case 'job_orders':
@@ -169,7 +175,13 @@ void main() async {
     notifyEnvironment: false,
   );
 
-  // 4. Connect API client 401 callback to non-destructive in-place reauth (never wipe SQLite on 401).
+  // 4. Connect API client proactive refresh and 401 callback to non-destructive in-place reauth (never wipe SQLite on 401).
+  // Gene - Dec, 13, 2026: wire proactive <15m token refresh before requests and on 401 retry
+  ApiClient.instance.onRefreshToken = ({bool force = false}) async {
+    if (!authSignals.isAuthenticated.value) return false;
+    final result = await authService.refreshSessionIfExpiringSoon(force: force);
+    return result != null && result.sessionToken.trim().isNotEmpty;
+  };
   ApiClient.instance.onUnauthorized = () {
     /*
     authSignals.logout(
@@ -189,6 +201,8 @@ void main() async {
   NetworkConnectivityService.instance.initialize();
   NetworkConnectivityService.instance.addOnlineListener(() {
     if (authSignals.isAuthenticated.value) {
+      // Gene - Dec, 13, 2026: proactively refresh session on connectivity restore before syncing lookups
+      unawaited(authService.refreshSessionIfExpiringSoon());
       unawaited(lookupsSyncService.sync());
     }
   });

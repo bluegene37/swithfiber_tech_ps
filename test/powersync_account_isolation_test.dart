@@ -769,8 +769,22 @@ void main() {
         expect(await countTable('job_orders'), 1);
         expect(await countTable('ps_crud'), greaterThanOrEqualTo(1));
 
+        /*
         // Explicit logout() must await DB wipe before completing.
         await authSignals.logout();
+        expect(authSignals.currentUser.value, isNull);
+        expect(await countTable('job_orders'), 0);
+        expect(await countTable('ps_crud'), 0);
+        expect(await storage.read(AppConstants.keyLastSyncedUserEmail), isNull);
+        */
+        // Gene - Dec, 13, 2026: block logout while ps_crud has pending offline rows, then allow logout once drained
+        expect(await authSignals.logout(), isFalse);
+        expect(authSignals.currentUser.value?.email, guestEmail);
+        expect(await countTable('job_orders'), 1);
+        expect(await countTable('ps_crud'), greaterThanOrEqualTo(1));
+
+        await repDb.execute('DELETE FROM ps_crud');
+        expect(await authSignals.logout(), isTrue);
         expect(authSignals.currentUser.value, isNull);
         expect(await countTable('job_orders'), 0);
         expect(await countTable('ps_crud'), 0);

@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:powersync/powersync.dart' show SyncStatus;
 import 'package:signals_flutter/signals_flutter.dart';
 import '../../core/database/daos/pending_attachments_dao.dart';
+// Gene - Dec, 13, 2026: import ApiClient to invoke proactive token refresh on app resume and periodic sync
+import '../../core/network/api_client.dart';
 import '../../core/network/network_connectivity_service.dart';
 import '../../core/services/badge_service.dart';
 import '../../core/sync/lookups_sync_service.dart';
@@ -364,6 +366,11 @@ class _TechnicianShellState extends State<TechnicianShell>
     try {
       // Gene - Nov, 27, 2026: In replicated PowerSync mode, verify stream connection & clear image caches instead of pulling via legacy REST APIs.
       if (PowerSyncService.instance.isReplicatedMode) {
+        // Gene - Dec, 13, 2026: proactively refresh session token when <15m remain on resume/periodic sync
+        unawaited(
+          ApiClient.instance.onRefreshToken?.call(force: false) ??
+              Future<void>.value(),
+        );
         unawaited(PowerSyncService.instance.connectIfConfigured());
         unawaited(widget.lookupsSyncService?.sync());
         widget.jobsSignals.repository.clearImagesCache();

@@ -995,8 +995,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               isSynced: true,
             );
           }
+        /*
         } catch (_) {
           // Best-effort timing sync; local finish entry stays recorded.
+        }
+        */
+        // Gene - Dec, 13, 2026: record 403 NOT_ASSIGNED on best-effort finish timing update without clearing DB
+        } catch (e) {
+          widget.signals.markOrderNotAssignedIfForbidden(order.id, e);
         }
       }
     }

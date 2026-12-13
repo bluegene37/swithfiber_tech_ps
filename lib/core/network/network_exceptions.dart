@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 /// Standardized application network exception.
@@ -29,6 +31,15 @@ class ApiException implements Exception {
       statusCode == 403 && (errorCode == null || errorCode == 'NOT_ASSIGNED');
 
   bool get isRateLimited => statusCode == 429 || errorCode == 'RATE_LIMITED';
+
+  // Gene - Dec, 13, 2026: mark offline, timeout, and 5xx errors as transient so callers can retry safely
+  bool get isTransient =>
+      statusCode == null ||
+      statusCode == 408 ||
+      statusCode == 500 ||
+      statusCode == 502 ||
+      statusCode == 503 ||
+      statusCode == 504;
 
   factory ApiException.fromDioException(DioException error) {
     String message = 'An unexpected network error occurred.';
@@ -85,10 +96,27 @@ class ApiException implements Exception {
         } else {
           message = 'Server returned error ($status).';
         }
+        /*
         if (retryAfterSeconds == null && status == 429) {
           final headerRetry = error.response?.headers.value('retry-after');
           if (headerRetry != null) {
             retryAfterSeconds = int.tryParse(headerRetry.trim());
+          }
+        }
+        */
+        // Gene - Dec, 13, 2026: parse both numeric and HTTP-date Retry-After headers on 429
+        if (retryAfterSeconds == null && status == 429) {
+          final headerRetry =
+              error.response?.headers.value('retry-after')?.trim();
+          if (headerRetry != null && headerRetry.isNotEmpty) {
+            retryAfterSeconds = int.tryParse(headerRetry);
+            if (retryAfterSeconds == null) {
+              try {
+                final retryAt = HttpDate.parse(headerRetry);
+                final delta = retryAt.difference(DateTime.now().toUtc()).inSeconds;
+                if (delta > 0) retryAfterSeconds = delta;
+              } catch (_) {}
+            }
           }
         }
         break;

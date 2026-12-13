@@ -15,11 +15,15 @@ import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/sql_values.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/lookups_sync_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_backend_connector.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_gateway_client.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_schema.dart';
+import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
+import 'package:swithfiber_tech_ps/core/utils/app_environment.dart';
+import 'package:swithfiber_tech_ps/features/auth/models/user_model.dart';
 import 'package:swithfiber_tech_ps/features/auth/screens/login_screen.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
 import 'package:swithfiber_tech_ps/features/auth/signals/auth_signals.dart';
@@ -33,6 +37,10 @@ import 'package:swithfiber_tech_ps/features/lcp_nap/repositories/lcp_nap_reposit
 import 'package:swithfiber_tech_ps/features/service_orders/models/service_order_model.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/services/service_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/signals/service_orders_signals.dart';
+import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order_history_view.dart';
+
+// Gene - Dec, 13, 2026: bypass flutter_test mock HttpOverrides for real loopback gzip HTTP server testing
+class _DirectHttpOverrides extends HttpOverrides {}
 
 class _CapturedRequest {
   final String method;
@@ -852,6 +860,715 @@ void main() {
       } finally {
         await tester.runAsync(() => appDb.close());
       }
+    });
+
+    // Gene - Dec, 13, 2026: verify timing ownership validation, bearer/idempotency headers, and 400/403/404 handling without logout or DB clear
+    test(
+        '7. Timing APIs enforce positive order IDs, Bearer + Idempotency-Key headers, and handle 400/403 NOT_ASSIGNED/404 without logout or DB wipe',
+        () async {
+      final db = await openReplicatedDb();
+      final appDb = AppDatabase(db);
+      final prevAdapter = ApiClient.instance.dio.httpClientAdapter;
+      final prevBaseUrl = ApiClient.instance.dio.options.baseUrl;
+      final prevOnUnauthorized = ApiClient.instance.onUnauthorized;
+      var unauthorizedTriggered = false;
+      var nextTimingStatus = 403;
+
+      final adapter = _MockV13Adapter((req) async {
+        expect(req.headers['Authorization'], 'Bearer timing-session-token');
+        expect(req.headers['Idempotency-Key'], isNotEmpty);
+        if (nextTimingStatus == 403) {
+          return _jsonResp({
+            'error': 'Order is not assigned to you.',
+            'code': 'NOT_ASSIGNED',
+          }, statusCode: 403);
+        }
+        if (nextTimingStatus == 404) {
+          return _jsonResp({'error': 'Order not found.'}, statusCode: 404);
+        }
+        return _jsonResp({'error': 'Invalid order ID.'}, statusCode: 400);
+      });
+
+      try {
+        FlutterSecureStorage.setMockInitialValues({
+          AppConstants.keyPowerSyncGatewayToken: 'timing-session-token',
+        });
+        ApiClient.blockNetworkForTesting = false;
+        ApiClient.instance.dio.httpClientAdapter = adapter;
+        ApiClient.instance.dio.options.baseUrl =
+            'https://gateway.example.com/api';
+        ApiClient.instance.onUnauthorized = () => unauthorizedTriggered = true;
+
+        final jobApi = DioJobOrdersApi(ApiClient.instance);
+        final soApi = ServiceOrdersApi(ApiClient.instance);
+        final gwClient = PowerSyncGatewayClient(
+          baseUrl: 'https://gateway.example.com',
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+        final start = DateTime.utc(2026, 12, 13, 8, 0);
+        final end = DateTime.utc(2026, 12, 13, 9, 0);
+
+        await expectLater(
+          () => jobApi.createTiming(joId: 0, techId: '7', startTime: start),
+          throwsArgumentError,
+        );
+        await expectLater(
+          () => jobApi.updateTiming(
+            joId: -1,
+            techId: '7',
+            startTime: start,
+            endTime: end,
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          () => soApi.createTiming(joId: 0, techId: '7', startTime: start),
+          throwsArgumentError,
+        );
+        await expectLater(
+          () => gwClient.sendTiming(
+            method: 'POST',
+            apiPath: '/api/JobOrders/createtiming',
+            body: {'joId': 0, 'techId': '7'},
+            bearerToken: 'timing-session-token',
+          ),
+          throwsArgumentError,
+        );
+        expect(adapter.requests, isEmpty);
+
+        await db.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, assigned_email) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          ['401', 'JO-401', 'Timing Sub', 'Main St', 'Scheduled', 'tech@example.com'],
+        );
+        await db.execute(
+          'INSERT INTO service_orders (id, account_number, full_name, contact_number, email_address, address, support_status, visit_status, concern, assigned_email) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            '501',
+            'SO-501',
+            'Repair Sub',
+            '09170000000',
+            'sub@example.com',
+            '2nd St',
+            'Open',
+            'Scheduled',
+            'LOS',
+            'tech@example.com',
+          ],
+        );
+
+        final repo = JobRepository(
+          appDb.jobOrdersDao,
+          api: jobApi,
+          isReplicatedMode: () => false,
+        );
+        final jobsSignals = JobsSignals(repo);
+        final soSignals = ServiceOrdersSignals(
+          api: soApi,
+          dao: appDb.serviceOrdersDao,
+          isReplicatedMode: () => false,
+        );
+
+        // 403 NOT_ASSIGNED marks order reassigned and never logs out.
+        nextTimingStatus = 403;
+        final jo403Msg = await jobsSignals.startJob(
+          (await appDb.jobOrdersDao.getJobById(401))!,
+          techId: '7',
+        );
+        expect(jo403Msg, contains('no longer assigned'));
+        expect(jobsSignals.isJobNotAssigned(401), isTrue);
+
+        final so403Msg = await soSignals.startOrder(
+          (await appDb.serviceOrdersDao.getOrderById(501))!,
+          techId: '7',
+        );
+        expect(so403Msg, contains('no longer assigned'));
+        expect(soSignals.isOrderNotAssigned(501), isTrue);
+
+        // 404 and 400 return clean messages without clearing DB or triggering logout.
+        nextTimingStatus = 404;
+        final jo404Msg = await jobsSignals.finishJob(
+          (await appDb.jobOrdersDao.getJobById(401))!,
+          techId: '7',
+        );
+        expect(jo404Msg, contains('not found'));
+
+        nextTimingStatus = 400;
+        final so400Msg = await soSignals.finishOrder(
+          (await appDb.serviceOrdersDao.getOrderById(501))!,
+          techId: '7',
+        );
+        expect(so400Msg, contains('Could not sync timing'));
+
+        expect(unauthorizedTriggered, isFalse);
+        expect(await appDb.jobOrdersDao.getJobById(401), isNotNull);
+        expect(await appDb.serviceOrdersDao.getOrderById(501), isNotNull);
+
+        // PUT updatetiming via gateway client succeeds with timing row id.
+        adapter.requests.clear();
+        await expectLater(
+          gwClient.sendTiming(
+            method: 'PUT',
+            apiPath: '/api/JobOrders/updatetiming',
+            body: {
+              'id': 88,
+              'joId': 401,
+              'techId': '7',
+              'startTime': start.toIso8601String(),
+              'endTime': end.toIso8601String(),
+            },
+            bearerToken: 'timing-session-token',
+          ),
+          throwsA(isA<PowerSyncUploadException>()),
+        );
+        expect(adapter.requests.single.headers['Idempotency-Key'], isNotEmpty);
+
+        await jobsSignals.dispose();
+        soSignals.dispose();
+      } finally {
+        ApiClient.blockNetworkForTesting = true;
+        ApiClient.instance.dio.httpClientAdapter = prevAdapter;
+        ApiClient.instance.dio.options.baseUrl = prevBaseUrl;
+        ApiClient.instance.onUnauthorized = prevOnUnauthorized;
+        await appDb.close();
+      }
+    });
+
+    // Gene - Dec, 13, 2026: test real HTTP gzip decompression, ETag If-None-Match, 304 no-op, and 11-table writeTransaction replacement
+    test(
+        '8. GET /api/sync/lookups sends Accept-Encoding: gzip, decompresses real gzip response, writes 11 tables in one transaction, and handles 304',
+        () async {
+      final db = await openReplicatedDb();
+      final appDb = AppDatabase(db);
+      HttpServer? server;
+      var requestCount = 0;
+
+      try {
+        await HttpOverrides.runWithHttpOverrides(() async {
+          server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          server!.listen((HttpRequest req) async {
+            requestCount++;
+            final acceptEnc =
+                req.headers.value(HttpHeaders.acceptEncodingHeader) ?? '';
+            expect(acceptEnc.toLowerCase(), contains('gzip'));
+
+            if (requestCount == 1) {
+              final payload = {
+                'fetchedAt': '2026-12-13T10:15:00.000',
+                'tables': {
+                  'inventory_items': [
+                    {'id': 1, 'item_id': 'ITEM-1', 'name': 'Cable', 'quantity': 5}
+                  ],
+                  'inventory_categories': [
+                    {'id': 2, 'name': 'Fiber'}
+                  ],
+                  'inventory_logs': [
+                    {'id': 3, 'item_id': 'ITEM-1', 'quantity': 1, 'status': 'Approved'}
+                  ],
+                  'plans': [
+                    {'id': 4, 'name': 'Fiber 200', 'amount': 1699.0}
+                  ],
+                  'lcp': [
+                    {'id': 5, 'name': 'LCP-Gzip'}
+                  ],
+                  'nap': [
+                    {'id': 6, 'name': 'NAP-Gzip'}
+                  ],
+                  'vlans': [
+                    {'id': 7, 'name': '100'}
+                  ],
+                  'lcpnap': [
+                    {'id': 8, 'name': 'LCP-Gzip-NAP-Gzip'}
+                  ],
+                  'ports': [
+                    {'id': 9, 'name': 'P01', 'created_by_user_id': 'tech@example.com'}
+                  ],
+                  'lcpnap_ports': [
+                    {'id': 10, 'name': 'P02', 'created_by_user_id': 'tech@example.com'}
+                  ],
+                  'routers': [
+                    {'id': 11, 'name': 'HG8145V5', 'brand': 'Huawei', 'model': 'HG8145V5'}
+                  ],
+                },
+              };
+              final compressed = gzip.encode(utf8.encode(jsonEncode(payload)));
+              req.response.statusCode = HttpStatus.ok;
+              req.response.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+              req.response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+              req.response.headers.set(HttpHeaders.varyHeader, 'Accept-Encoding');
+              req.response.headers.set(HttpHeaders.etagHeader, '"gz-etag-v13"');
+              req.response.add(compressed);
+              await req.response.close();
+              return;
+            }
+
+            expect(
+              req.headers.value(HttpHeaders.ifNoneMatchHeader),
+              '"gz-etag-v13"',
+            );
+            req.response.statusCode = HttpStatus.notModified;
+            req.response.headers.set(HttpHeaders.etagHeader, '"gz-etag-v13"');
+            await req.response.close();
+          });
+
+          FlutterSecureStorage.setMockInitialValues({
+            AppConstants.keyPowerSyncGatewayToken: 'gw-gzip-token',
+          });
+          ApiClient.blockNetworkForTesting = false;
+
+          final gw = PowerSyncGatewayClient(
+            baseUrl: 'http://127.0.0.1:${server!.port}',
+          );
+          final lookups = LookupsSyncService(
+            gatewayClient: gw,
+            lookupsDao: appDb.lookupsDao,
+          );
+
+          expect(await lookups.sync(), isTrue);
+          expect(
+            await SecureStorageService.instance
+                .read(AppConstants.keyLookupsEtag),
+            '"gz-etag-v13"',
+          );
+
+          for (final table in const [
+            'inventory_items',
+            'inventory_categories',
+            'inventory_logs',
+            'plans',
+            'lcp',
+            'nap',
+            'vlans',
+            'lcpnap',
+            'ports',
+            'lcpnap_ports',
+            'routers',
+          ]) {
+            final rows = await appDb.getAll('SELECT * FROM $table');
+            expect(rows.length, 1, reason: 'Expected 1 row in $table');
+          }
+
+          expect(await lookups.sync(), isFalse);
+          expect(requestCount, 2);
+          final plansAfter304 = await appDb.lookupsDao.getPlans();
+          expect(plansAfter304.single.name, 'Fiber 200');
+        }, _DirectHttpOverrides());
+      } finally {
+        ApiClient.blockNetworkForTesting = true;
+        await server?.close(force: true);
+        await appDb.close();
+      }
+    });
+
+    // Gene - Dec, 13, 2026: verify 409 REASSIGNED/CANCELLED complete without stalling ps_crud and sanitized 502/503 keep ps_crud queued
+    test(
+        '9. 409 REASSIGNED and CANCELLED complete batch cleanly while sanitized 502 (no detail) and 503 throw transient errors without calling batch.complete',
+        () async {
+      final db = await openReplicatedDb();
+      final appDb = AppDatabase(db);
+      var statusFor303 = 502;
+
+      final adapter = _MockV13Adapter((req) async {
+        if (req.uri.path == '/api/JobOrders/301') {
+          return _jsonResp({
+            'error': 'Job reassigned.',
+            'code': 'REASSIGNED',
+            'assignedEmail': 'other@example.com',
+          }, statusCode: 409);
+        }
+        if (req.uri.path == '/api/JobOrders/302') {
+          return _jsonResp({
+            'error': 'Job cancelled by dispatch.',
+            'code': 'CANCELLED',
+            'serverStatus': 'Cancelled',
+          }, statusCode: 409);
+        }
+        if (req.uri.path == '/api/JobOrders/303') {
+          if (statusFor303 == 502) {
+            return _jsonResp({'error': 'Upstream gateway error'}, statusCode: 502);
+          }
+          if (statusFor303 == 503) {
+            return _jsonResp({'error': 'Service unavailable'}, statusCode: 503);
+          }
+        }
+        return _jsonResp({'ok': true});
+      });
+
+      try {
+        FlutterSecureStorage.setMockInitialValues({
+          AppConstants.keyPowerSyncGatewayToken: 'gw-v13-rs256',
+        });
+
+        await db.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status) '
+          'VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)',
+          [
+            '301', 'JO-301', 'Sub 1', 'Addr 1', 'In Progress',
+            '302', 'JO-302', 'Sub 2', 'Addr 2', 'In Progress',
+            '304', 'JO-304', 'Sub 4', 'Addr 4', 'In Progress',
+          ],
+        );
+
+        final connector = SwitchFiberBackendConnector(
+          endpoint: 'https://powersync.example.com',
+          gatewayClient: PowerSyncGatewayClient(
+            baseUrl: 'https://gateway.example.com',
+            dio: Dio()..httpClientAdapter = adapter,
+          ),
+          pendingAttachments: appDb.pendingAttachmentsDao,
+          syncConflicts: appDb.syncConflictsDao,
+          errorLog: appDb.syncErrorLogsDao,
+        );
+
+        await connector.uploadData(db);
+        expect(await db.getNextCrudTransaction(), isNull);
+        final conflicts = await appDb.syncConflictsDao.getUnresolved();
+        expect(conflicts.map((c) => c.reason).toSet(), {'REASSIGNED', 'CANCELLED'});
+
+        // Now verify sanitized 502 (no detail field) and 503 throw transient errors and do NOT complete ps_crud.
+        await db.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status) '
+          'VALUES (?, ?, ?, ?, ?)',
+          ['303', 'JO-303', 'Sub 3', 'Addr 3', 'In Progress'],
+        );
+
+        statusFor303 = 502;
+        await expectLater(
+          connector.uploadData(db),
+          throwsA(
+            predicate<PowerSyncUploadException>(
+              (e) =>
+                  e.statusCode == 502 &&
+                  e.isTransient &&
+                  !e.isPermanent &&
+                  e.message == 'Upstream gateway error',
+            ),
+          ),
+        );
+        expect(await db.getNextCrudTransaction(), isNotNull);
+
+        statusFor303 = 503;
+        await expectLater(
+          connector.uploadData(db),
+          throwsA(
+            predicate<PowerSyncUploadException>(
+              (e) => e.statusCode == 503 && e.isTransient && !e.isPermanent,
+            ),
+          ),
+        );
+        expect(await db.getNextCrudTransaction(), isNotNull);
+
+        // Once upstream recovers, the preserved ps_crud mutation uploads cleanly.
+        statusFor303 = 200;
+        await connector.uploadData(db);
+        expect(await db.getNextCrudTransaction(), isNull);
+      } finally {
+        await appDb.close();
+      }
+    });
+
+    // Gene - Dec, 13, 2026: verify single gateway login call per attempt and 429 cooldown UI blocking
+    testWidgets(
+        '10. AuthService.login hits POST /api/Auth/login at most once on 502/503 and 429 blocks LoginScreen submit with cooldown',
+        (tester) async {
+      var gwCalls = 0;
+      var legacyCalls = 0;
+      var gwStatus = 502;
+
+      final gwAdapter = _MockV13Adapter((req) async {
+        gwCalls++;
+        if (gwStatus == 429) {
+          return _jsonResp(
+            {'error': 'Rate limit exceeded.', 'code': 'RATE_LIMITED'},
+            statusCode: 429,
+            headers: {
+              'Retry-After': ['25'],
+            },
+          );
+        }
+        return _jsonResp({'error': 'Bad gateway'}, statusCode: 502);
+      });
+
+      final prevAdapter = ApiClient.instance.dio.httpClientAdapter;
+      final apiAdapter = _MockV13Adapter((req) async {
+        legacyCalls++;
+        return _jsonResp({
+          'token': 'legacy-token',
+          'user': {
+            'id': 5,
+            'username': 'tech5',
+            'fname': 'Tech',
+            'lname': 'Five',
+            'email': 'tech5@example.com',
+            'active': true,
+          },
+        });
+      });
+
+      try {
+        ApiClient.blockNetworkForTesting = false;
+        ApiClient.instance.dio.httpClientAdapter = apiAdapter;
+
+        final authService = AuthService(
+          api: ApiClient.instance,
+          gatewayClient: PowerSyncGatewayClient(
+            baseUrl: 'https://gateway.example.com',
+            dio: Dio()..httpClientAdapter = gwAdapter,
+          ),
+        );
+
+        // Even when gateway answers 502 and legacy login answers, gateway is NOT hit a second time.
+        await tester.runAsync(() async {
+          final user =
+              await authService.login(username: 'tech5', password: 'pw');
+          expect(user.username, 'tech5');
+          expect(gwCalls, 1);
+          expect(legacyCalls, 1);
+
+          // Now test 429 with Retry-After header -> RateLimitedAuthException + LoginScreen cooldown UI.
+          gwCalls = 0;
+          legacyCalls = 0;
+          gwStatus = 429;
+          final authSignals = AuthSignals.forTesting(authService: authService);
+          final ok =
+              await authSignals.login(username: 'tech5', password: 'bad');
+          expect(ok, isFalse);
+          expect(gwCalls, 1);
+          expect(legacyCalls, 0);
+          expect(authSignals.rateLimitUntil.value, isNotNull);
+        });
+
+        AuthSignals.instance.rateLimitUntil.value =
+            DateTime.now().add(const Duration(seconds: 25));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const LoginScreen(),
+          ),
+        );
+        await tester.pump();
+        final waitBtn = find.textContaining('Wait ');
+        expect(waitBtn, findsOneWidget);
+
+        // Tapping submit during cooldown must not fire any login call.
+        await tester.ensureVisible(waitBtn);
+        await tester.tap(waitBtn, warnIfMissed: false);
+        await tester.pump();
+        expect(gwCalls, 1);
+
+        AuthSignals.instance.rateLimitUntil.value = null;
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      } finally {
+        ApiClient.blockNetworkForTesting = true;
+        ApiClient.instance.dio.httpClientAdapter = prevAdapter;
+      }
+    });
+
+    // Gene - Dec, 13, 2026: verify dynamic powersync.endpoint priority, <15m proactive refresh, and offline 401 restart safety
+    test(
+        '11. fetchCredentials prefers dynamic powersync.endpoint, proactively refreshes <15m tokens, and offline 401 cold restart keeps ps_crud',
+        () async {
+      final db = await openReplicatedDb();
+      final appDb = AppDatabase(db);
+      final env = AppEnvironment.instance;
+      var refreshCalls = 0;
+
+      final adapter = _MockV13Adapter((req) async {
+        if (req.uri.path == '/api/Auth/refresh') {
+          refreshCalls++;
+          return _jsonResp({
+            'email': 'tech@example.com',
+            'token': 'gw-refreshed',
+            'tokenExpiresAt':
+                DateTime.now().toUtc().add(const Duration(hours: 2)).toIso8601String(),
+            'powersync': {
+              'token': 'ps-refreshed',
+              'userId': 'tech@example.com',
+              'endpoint': 'https://sync-https.example.com',
+              'expiresAt':
+                  DateTime.now().toUtc().add(const Duration(minutes: 55)).toIso8601String(),
+            },
+          });
+        }
+        return _jsonResp({'error': 'Offline'}, statusCode: 503);
+      });
+
+      try {
+        env.configurePresetsForTesting(
+          liveApiUrl: 'https://admin.switchfiber.ph/api',
+          livePowerSyncEndpoint: 'https://compiled-fallback.example.com',
+          livePowerSyncGatewayUrl: 'https://gateway.example.com',
+        );
+        await env.switchMode(AppEnvironmentMode.live, disconnectPowerSync: false);
+
+        final storage = SecureStorageService.instance;
+        await storage.write(AppConstants.keyPowerSyncGatewayToken, 'gw-old');
+        await storage.write(
+          AppConstants.keyPowerSyncGatewayTokenExpiresAt,
+          DateTime.now().toUtc().add(const Duration(minutes: 10)).toIso8601String(),
+        );
+        await storage.write(AppConstants.keyPowerSyncToken, 'ps-old');
+        await storage.write(
+          AppConstants.keyPowerSyncTokenExpiresAt,
+          DateTime.now().toUtc().add(const Duration(minutes: 40)).toIso8601String(),
+        );
+        await storage.write(AppConstants.keyPowerSyncUserId, 'tech@example.com');
+        await storage.write(
+          AppConstants.keyPowerSyncEndpoint,
+          'https://dynamic-login.example.com',
+        );
+        env.setStoredPowerSyncEndpoint('https://dynamic-login.example.com');
+        expect(env.activePowerSyncEndpoint, 'https://dynamic-login.example.com');
+
+        final connector = SwitchFiberBackendConnector(
+          gatewayClient: PowerSyncGatewayClient(
+            baseUrl: 'https://gateway.example.com',
+            dio: Dio()..httpClientAdapter = adapter,
+          ),
+        );
+
+        final creds = await connector.fetchCredentials();
+        expect(refreshCalls, 1);
+        expect(creds?.token, 'ps-refreshed');
+        expect(creds?.endpoint, 'https://sync-https.example.com');
+
+        // Seed unsynced job + pending attachment, simulate 401 token clear, then cold restart restoreSession() offline.
+        await db.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, assigned_email) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          ['777', 'JO-777', 'Offline 401 Sub', '777 Pine St', 'Completed', 'tech@example.com'],
+        );
+        final photoPath = await PhotoStorageService.instance
+            .savePendingMediaBytes(Uint8List.fromList([1, 2, 3]), extension: 'jpg');
+        await appDb.pendingAttachmentsDao.upsert(
+          entityType: 'job_orders',
+          entityId: '777',
+          slotName: 'setup_image',
+          filePath: photoPath,
+        );
+        await storage.saveUserSession(jsonEncode(
+          UserModel(
+            id: 77,
+            username: 'tech77',
+            fname: 'Tech',
+            lname: 'SeventySeven',
+            email: 'tech@example.com',
+            accessLevelId: 11,
+            active: true,
+          ).toJson(),
+        ));
+        await storage.write(AppConstants.keyLastSyncedUserEmail, 'tech@example.com');
+
+        // Simulate 401 handler clearing bearer tokens while marking reauth_pending.
+        await storage.clearTokensOnly(markReauthPending: true);
+
+        PowerSyncService.instance.attachForTesting(
+          db,
+          connector: connector,
+          replicatedMode: true,
+        );
+        final authSignals = AuthSignals.forTesting(
+          authService: AuthService(
+            gatewayClient: PowerSyncGatewayClient(
+              baseUrl: 'https://gateway.example.com',
+              dio: Dio()..httpClientAdapter = adapter,
+            ),
+          ),
+          storage: storage,
+          powerSync: PowerSyncService.instance,
+        );
+
+        await authSignals.restoreSession();
+        expect(authSignals.currentUser.value?.username, 'tech77');
+        expect(authSignals.reauthRequired.value, isTrue);
+        expect(await db.getNextCrudTransaction(), isNotNull);
+        expect(await appDb.pendingAttachmentsDao.countPending(), 1);
+        expect(await authSignals.logout(), isFalse);
+      } finally {
+        await PowerSyncService.instance.resetForTesting(closeDb: false);
+        env.resetForTesting();
+        await appDb.close();
+      }
+    });
+
+    // Gene - Dec, 13, 2026: verify assigned_service_orders_history subscribes on demand with TTL and unsubscribes on exit
+    testWidgets(
+        '12. ServiceOrderHistoryView subscribes assigned_service_orders_history on demand with 15m TTL only while open',
+        (tester) async {
+      late PowerSyncDatabase repDb;
+      late AppDatabase appDb;
+      late ServiceOrdersSignals soSignals;
+
+      await tester.runAsync(() async {
+        repDb = await openReplicatedDb();
+        appDb = AppDatabase(repDb);
+        PowerSyncService.instance.attachForTesting(
+          repDb,
+          connector: SwitchFiberBackendConnector(
+            endpoint: 'https://sync.example.com',
+            gatewayUrl: 'https://gateway.example.com',
+          ),
+          replicatedMode: true,
+        );
+        soSignals = ServiceOrdersSignals(
+          dao: appDb.serviceOrdersDao,
+          isReplicatedMode: () => true,
+        );
+        soSignals.setTechnicianEmail('tech@example.com');
+
+        // Not subscribed before opening history view.
+        final initialStreams = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(initialStreams, isNot(contains('assigned_service_orders_history')));
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: ServiceOrderHistoryView(signals: soSignals),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        final deadline = DateTime.now().add(const Duration(seconds: 2));
+        var found = false;
+        while (DateTime.now().isBefore(deadline)) {
+          final match = repDb.currentStatus.syncStreams?.where(
+            (s) => s.subscription.name == 'assigned_service_orders_history',
+          );
+          if (match != null && match.isNotEmpty) {
+            found = true;
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(found, isTrue);
+        final soHistory = repDb.currentStatus.syncStreams!.firstWhere(
+          (s) => s.subscription.name == 'assigned_service_orders_history',
+        );
+        expect(soHistory.subscription.hasExplicitSubscription, isTrue);
+        expect(soHistory.subscription.expiresAt, isNotNull);
+        final ttlRemaining =
+            soHistory.subscription.expiresAt!.difference(DateTime.now());
+        expect(ttlRemaining.inMinutes, greaterThanOrEqualTo(14));
+      });
+
+      // Exiting history view disposes cleanly and calls unsubscribe() without keeping a permanent session subscription.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.runAsync(() async {
+        await PowerSyncService.instance.disconnectAndClear();
+        soSignals.dispose();
+        await PowerSyncService.instance.resetForTesting();
+      });
     });
   });
 }

@@ -19,6 +19,8 @@ class ApiClient {
   late final Dio dio;
   final SecureStorageService _storage = SecureStorageService.instance;
   void Function()? onUnauthorized;
+  // Gene - Dec, 13, 2026: optional proactive/401 token refresh hook wired by main.dart
+  Future<bool> Function({bool force})? onRefreshToken;
 
   /// Set to `true` in a request's `Options.extra` to send it with no
   /// `Authorization` header at all, exactly like a bare curl.
@@ -118,6 +120,19 @@ class ApiClient {
     }
   }
 
+  static const String _retriedAuthOption = '_retriedAuth';
+
+  Future<String?> _readBearerToken() async {
+    final gatewayToken =
+        await _storage.read(AppConstants.keyPowerSyncGatewayToken);
+    final legacyToken = await _storage.getToken();
+    final token = (gatewayToken != null && gatewayToken.trim().isNotEmpty)
+        ? gatewayToken
+        : legacyToken;
+    final clean = token?.trim() ?? '';
+    return clean.isNotEmpty ? clean : null;
+  }
+
   void _setupInterceptors() {
     dio.interceptors.add(
       InterceptorsWrapper(
@@ -126,15 +141,20 @@ class ApiClient {
             options.headers.remove('Authorization');
             return handler.next(options);
           }
+          final lowerPath = options.path.toLowerCase();
+          // Gene - Dec, 13, 2026: proactively refresh expiring session tokens before API requests
+          if (onRefreshToken != null &&
+              options.extra[_retriedAuthOption] != true &&
+              !lowerPath.contains('login') &&
+              !lowerPath.contains('refresh')) {
+            try {
+              await onRefreshToken!(force: false);
+            } catch (_) {}
+          }
           // Gene - Nov, 28, 2026: Prefer RS256 gateway session token when present so all API calls carry valid Bearer auth.
-          final gatewayToken =
-              await _storage.read(AppConstants.keyPowerSyncGatewayToken);
-          final legacyToken = await _storage.getToken();
-          final token = (gatewayToken != null && gatewayToken.trim().isNotEmpty)
-              ? gatewayToken
-              : legacyToken;
-          if (token != null && token.trim().isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer ${token.trim()}';
+          final token = await _readBearerToken();
+          if (token != null) {
+            options.headers['Authorization'] = 'Bearer $token';
           }
           return handler.next(options);
         },
@@ -142,7 +162,45 @@ class ApiClient {
           return handler.next(response);
         },
         onError: (DioException error, handler) async {
+          final lowerPath = error.requestOptions.path.toLowerCase();
           if (error.response?.statusCode == 401) {
+            // Gene - Dec, 13, 2026: try one forced token refresh before falling back to non-destructive reauth
+            if (onRefreshToken != null &&
+                error.requestOptions.extra[skipAuthOption] != true &&
+                error.requestOptions.extra[_retriedAuthOption] != true &&
+                !lowerPath.contains('login') &&
+                !lowerPath.contains('refresh') &&
+                error.requestOptions.data is! FormData) {
+              try {
+                final refreshed = await onRefreshToken!(force: true);
+                if (refreshed) {
+                  final freshToken = await _readBearerToken();
+                  if (freshToken != null) {
+                    error.requestOptions.extra[_retriedAuthOption] = true;
+                    error.requestOptions.headers['Authorization'] =
+                        'Bearer $freshToken';
+                    try {
+                      final retryResponse = await dio.fetch(error.requestOptions);
+                      return handler.resolve(retryResponse);
+                    } on DioException catch (retryError) {
+                      error = retryError;
+                      if (retryError.response?.statusCode != 401) {
+                        final retryEx = ApiException.fromDioException(retryError);
+                        return handler.reject(
+                          DioException(
+                            requestOptions: retryError.requestOptions,
+                            response: retryError.response,
+                            type: retryError.type,
+                            error: retryEx,
+                            message: retryEx.message,
+                          ),
+                        );
+                      }
+                    }
+                  }
+                }
+              } catch (_) {}
+            }
             /*
             // Clear credentials on 401 Unauthorized, but keep the configured
             // base URL so the app still points at the right server afterwards.
@@ -150,7 +208,7 @@ class ApiClient {
             onUnauthorized?.call();
             */
             // Gene - Nov, 28, 2026: Preserve user_session and local SQLite/ps_crud on 401; clear only tokens and prompt in-place re-authentication.
-            await _storage.clearTokensOnly();
+            await _storage.clearTokensOnly(markReauthPending: true);
             onUnauthorized?.call();
           }
 
