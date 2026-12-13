@@ -537,6 +537,10 @@ class JobOrderDto {
   bool get isTimingFinished => workTimingStatus == WorkTimingStatus.finished;
   bool get isWorkUnlocked => canActivate && isTimingInProgress;
 
+  // Gene - Dec, 13, 2026: unlock Complete only after completion report is saved and work timing is finished
+  bool get isReadyToComplete =>
+      canActivate && hasCompletedReport && isTimingFinished;
+
   /// The next stage when the technician advances this job. A job outside the
   /// workflow goes straight to Completed.
   JobStatus? get nextStatus =>
@@ -566,8 +570,14 @@ class JobOrderDto {
   /// These are the same two fields `ReportSignals.isFormValid` requires before
   /// it will let a report be submitted, so the two agree on what "complete"
   /// means. Activation is final, so it is gated on this.
+  /*
   bool get hasCompletedReport =>
       hasSignature && modemRouterSN?.trim().isNotEmpty == true;
+  */
+  // Gene - Dec, 13, 2026: count replicated reports with onsiteStatus Done and serial as filed while signature uploads
+  bool get hasCompletedReport =>
+      modemRouterSN?.trim().isNotEmpty == true &&
+      (hasSignature || onsiteStatus?.trim().toLowerCase() == 'done');
 
   /// Whether this job is assigned to the technician with [email].
   ///

@@ -8,6 +8,7 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 // Gene - Nov, 28, 2026: Import PowerSyncService so _syncNow triggers live PowerSync reconnect in replicated mode.
 import '../../../core/sync/powersync_service.dart';
+import '../../../core/widgets/adaptive_dialogs.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/loading_states.dart';
 import '../../../core/widgets/status_rail_row.dart';
@@ -145,8 +146,14 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
       return;
     }
     */
+    /*
     // Gene - Dec, 8, 2026: block opening details for rescheduled or unstarted jobs, and keep done jobs read-only
     if (!_showDone && !job.isWorkUnlocked) {
+      return;
+    }
+    */
+    // Gene - Dec, 13, 2026: allow opening details when job is ready to complete after Finish
+    if (!_showDone && !job.isWorkUnlocked && !job.isReadyToComplete) {
       return;
     }
     if (_showDone && !job.isHistory) {
@@ -201,6 +208,47 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
       ),
     );
   }
+
+  // Gene - Dec, 13, 2026: complete a job from the list after Finish and reload local cache into history
+  Future<void> _handleCompleteJobFromList(
+    BuildContext context,
+    JobOrderDto job,
+  ) async {
+    if (!job.isReadyToComplete) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Mark as Completed?',
+      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+          'Completed and moved to your job history. This cannot be undone '
+          'from the app.',
+      confirmLabel: 'Complete',
+    );
+    if (confirmed != true) return;
+    final result = await widget.jobsSignals.completeJob(job);
+    await widget.jobsSignals.reloadFromLocal();
+    if (!context.mounted) return;
+    if (_selectedJobId == job.id) {
+      setState(() => _selectedJobId = null);
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reachedServer = result == null || result.success;
+    final detail = result?.failures.isNotEmpty == true
+        ? result!.failures.first
+        : result?.message;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(reachedServer
+            ? '${job.ticketNumber} marked as completed. It now appears in History.'
+            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+                '${detail == null ? '' : '\n$detail'}'),
+        backgroundColor: reachedServer
+            ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
+            : AppTheme.warning,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: reachedServer ? 4 : 10),
+      ),
+    );
+  }
   */
   /*
   // Gene - Oct 13, 2026: Guarded _openReport so rescheduled jobs cannot open the report screen or modify records.
@@ -224,6 +272,47 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           reportSignals: ReportSignals()..setJobOrder(job),
           onReportSubmitted: () => Navigator.of(context).maybePop(),
         ),
+      ),
+    );
+  }
+
+  // Gene - Dec, 13, 2026: complete a job from the list after Finish and reload local cache into history
+  Future<void> _handleCompleteJobFromList(
+    BuildContext context,
+    JobOrderDto job,
+  ) async {
+    if (!job.isReadyToComplete) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Mark as Completed?',
+      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+          'Completed and moved to your job history. This cannot be undone '
+          'from the app.',
+      confirmLabel: 'Complete',
+    );
+    if (confirmed != true) return;
+    final result = await widget.jobsSignals.completeJob(job);
+    await widget.jobsSignals.reloadFromLocal();
+    if (!context.mounted) return;
+    if (_selectedJobId == job.id) {
+      setState(() => _selectedJobId = null);
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reachedServer = result == null || result.success;
+    final detail = result?.failures.isNotEmpty == true
+        ? result!.failures.first
+        : result?.message;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(reachedServer
+            ? '${job.ticketNumber} marked as completed. It now appears in History.'
+            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+                '${detail == null ? '' : '\n$detail'}'),
+        backgroundColor: reachedServer
+            ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
+            : AppTheme.warning,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: reachedServer ? 4 : 10),
       ),
     );
   }
@@ -253,6 +342,47 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           reportSignals: ReportSignals()..setJobOrder(job),
           onReportSubmitted: () => Navigator.of(context).maybePop(),
         ),
+      ),
+    );
+  }
+
+  // Gene - Dec, 13, 2026: complete a job from the list after Finish and reload local cache into history
+  Future<void> _handleCompleteJobFromList(
+    BuildContext context,
+    JobOrderDto job,
+  ) async {
+    if (!job.isReadyToComplete) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Mark as Completed?',
+      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+          'Completed and moved to your job history. This cannot be undone '
+          'from the app.',
+      confirmLabel: 'Complete',
+    );
+    if (confirmed != true) return;
+    final result = await widget.jobsSignals.completeJob(job);
+    await widget.jobsSignals.reloadFromLocal();
+    if (!context.mounted) return;
+    if (_selectedJobId == job.id) {
+      setState(() => _selectedJobId = null);
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reachedServer = result == null || result.success;
+    final detail = result?.failures.isNotEmpty == true
+        ? result!.failures.first
+        : result?.message;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(reachedServer
+            ? '${job.ticketNumber} marked as completed. It now appears in History.'
+            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+                '${detail == null ? '' : '\n$detail'}'),
+        backgroundColor: reachedServer
+            ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
+            : AppTheme.warning,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: reachedServer ? 4 : 10),
       ),
     );
   }
@@ -416,7 +546,119 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     );
   }
 
+  // Gene - Dec, 13, 2026: group filter controls so Today list can scroll them while keeping ActiveWorkOrderBanner pinned
+  List<Widget> _buildQueueControls(BuildContext context, JobsSignals signals) {
+    return [
+
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Show done jobs',
+                style: context.text.bodyMedium!.copyWith(
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+              ),
+            ),
+            Semantics(
+              label: 'Show done jobs',
+              toggled: _showDone,
+              child: Switch.adaptive(
+                value: _showDone,
+                onChanged: (v) => setState(() {
+                  _showDone = v;
+                  if (v) _showMap = false;
+                  _selectedJobId = null;
+                }),
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      if (!_showDone && !_showMap)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.15,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Group by',
+                    style: context.text.bodyMedium!.copyWith(
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SegmentedButton<JobGrouping>(
+                  segments: const [
+                    ButtonSegment(
+                      value: JobGrouping.date,
+                      label: Text('Date'),
+                    ),
+                    ButtonSegment(
+                      value: JobGrouping.barangay,
+                      label: Text('Barangay'),
+                    ),
+                  ],
+                  selected: {_grouping},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (selection) =>
+                      setState(() => _grouping = selection.first),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+      if (!_showDone && !_showMap)
+        SignalBuilder(
+          builder: (context) {
+            final ts = widget.teamsSignals ?? signals.teamsSignals;
+            final auth = widget.authSignals ?? AuthSignals.instance;
+            final teams = ts != null
+                ? ts.myTeams.value
+                : [
+                    for (final t in auth.currentUser.value?.teams ?? const [])
+                      UserTeamProfile(
+                        id: t.id,
+                        code: t.code,
+                        name: t.displayName,
+                        teamType: t.teamType,
+                        email: t.email,
+                        color: t.color,
+                        roleInTeam: t.roleInTeam,
+                      ),
+                  ];
+            final selected = signals.assignmentFilter.value;
+            final hasTeamJob = signals.allJobs.value.any(
+              (j) =>
+                  j.isOpen &&
+                  ((j.assignedTeamId != null && j.assignedTeamId! > 0) ||
+                      signals.resolveAssignment(j).hasTeamAssignment),
+            );
+            if (!hasTeamJob &&
+                teams.isEmpty &&
+                selected.kind == AssignmentFilterKind.all) {
+              return const SizedBox.shrink();
+            }
+            return AssignmentFilterBar(
+              selected: selected,
+              teams: teams,
+              onSelected: signals.setAssignmentFilter,
+            );
+          },
+        ),
+    ];
+  }
+
   Widget _buildMaster(BuildContext context, JobsSignals signals) {
+    final queueControls = _buildQueueControls(context, signals);
+    final pinControlsAboveBody = _showDone || _showMap;
     return Column(
       children: [
         SignalBuilder(
@@ -510,16 +752,47 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
         // Offline state is one muted line, not a banner.
         SignalBuilder(
           builder: (context) {
+            /*
             final pending = signals.unsyncedCount.value;
             if (pending == 0) return const SizedBox.shrink();
             return _PendingSyncLine(
               pending: pending,
               onSync: () => signals.repository.syncWorker.syncPendingJobs(),
             );
+            */
+            // Gene - Dec, 13, 2026: hide duplicate pending line in replicated mode where the shell already shows pending uploads
+            if (PowerSyncService.instance.isInitialized &&
+                PowerSyncService.instance.isReplicatedMode) {
+              return const SizedBox.shrink();
+            }
+            final pending = signals.unsyncedCount.value;
+            if (pending == 0) return const SizedBox.shrink();
+            return _PendingSyncLine(
+              pending: pending,
+              onSync: () => _syncNow(context, signals),
+            );
           },
         ),
 
+        /*
         // Gene - Nov, 28, 2026: Surface an active-order banner with a direct Finish CTA whenever a Job Order or Service Order is currently started.
+        if (!_showDone)
+          Watch((context) {
+            ...
+          }),
+
+        // Done jobs live behind one toggle instead of a second tab.
+        Padding(...),
+
+        // Gene - Oct 13, 2026: Added Group By toggle (Date vs Barangay) allowing technicians to group the queue chronologically or geographically.
+        if (!_showDone && !_showMap)
+          Padding(...),
+
+        // Gene - Dec, 13, 2026: assignment filter bar (All, Direct, Team, or specific team) for v14 team-scoped queues
+        if (!_showDone && !_showMap)
+          SignalBuilder(...),
+        */
+        // Keep active-order timer banner pinned above the list while filter controls scroll with Today items.
         if (!_showDone)
           Watch((context) {
             final activeJob = signals.activeStartedJob.value;
@@ -578,126 +851,24 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             );
           }),
 
-        // Done jobs live behind one toggle instead of a second tab.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Show done jobs',
-                  style: context.text.bodyMedium!.copyWith(
-                    color: AppTheme.secondaryInkOf(context),
-                  ),
-                ),
-              ),
-              Semantics(
-                label: 'Show done jobs',
-                toggled: _showDone,
-                child: Switch.adaptive(
-                  value: _showDone,
-                  onChanged: (v) => setState(() {
-                    _showDone = v;
-                    if (v) _showMap = false;
-                    _selectedJobId = null;
-                  }),
-                ),
-              ),
-            ],
+        if (pinControlsAboveBody) ...queueControls,
+
+        Expanded(
+          child: _buildBody(
+            context,
+            signals,
+            headerWidgets: pinControlsAboveBody ? const [] : queueControls,
           ),
         ),
-
-        // Gene - Oct 13, 2026: Added Group By toggle (Date vs Barangay) allowing technicians to group the queue chronologically or geographically.
-        if (!_showDone && !_showMap)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.15,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Group by',
-                      style: context.text.bodyMedium!.copyWith(
-                        color: AppTheme.secondaryInkOf(context),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SegmentedButton<JobGrouping>(
-                    segments: const [
-                      ButtonSegment(
-                        value: JobGrouping.date,
-                        label: Text('Date'),
-                      ),
-                      ButtonSegment(
-                        value: JobGrouping.barangay,
-                        label: Text('Barangay'),
-                      ),
-                    ],
-                    selected: {_grouping},
-                    showSelectedIcon: false,
-                    /*
-                    // Gene - Oct 13, 2026: Previously used compact visual density and shrink wrap tap target; commented out to preserve touch target accessibility.
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.standard,
-                    ),
-                    */
-                    // Gene - Oct 13, 2026: Default SegmentedButton style used to ensure accessible touch target sizes conforming to tap targets audit.
-                    onSelectionChanged: (selection) =>
-                        setState(() => _grouping = selection.first),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-        // Gene - Dec, 13, 2026: assignment filter bar (All, Direct, Team, or specific team) for v14 team-scoped queues
-        if (!_showDone && !_showMap)
-          SignalBuilder(
-            builder: (context) {
-              final ts = widget.teamsSignals ?? signals.teamsSignals;
-              final auth = widget.authSignals ?? AuthSignals.instance;
-              final teams = ts != null
-                  ? ts.myTeams.value
-                  : [
-                      for (final t in auth.currentUser.value?.teams ?? const [])
-                        UserTeamProfile(
-                          id: t.id,
-                          code: t.code,
-                          name: t.displayName,
-                          teamType: t.teamType,
-                          email: t.email,
-                          color: t.color,
-                          roleInTeam: t.roleInTeam,
-                        ),
-                    ];
-              final selected = signals.assignmentFilter.value;
-              final hasTeamJob = signals.allJobs.value.any(
-                (j) =>
-                    j.isOpen &&
-                    ((j.assignedTeamId != null && j.assignedTeamId! > 0) ||
-                        signals.resolveAssignment(j).hasTeamAssignment),
-              );
-              if (!hasTeamJob &&
-                  teams.isEmpty &&
-                  selected.kind == AssignmentFilterKind.all) {
-                return const SizedBox.shrink();
-              }
-              return AssignmentFilterBar(
-                selected: selected,
-                teams: teams,
-                onSelected: signals.setAssignmentFilter,
-              );
-            },
-          ),
-
-        Expanded(child: _buildBody(context, signals)),
       ],
     );
   }
 
-  Widget _buildBody(BuildContext context, JobsSignals signals) {
+  Widget _buildBody(
+    BuildContext context,
+    JobsSignals signals, {
+    List<Widget> headerWidgets = const [],
+  }) {
     if (_showDone) {
       return JobHistoryView(
         jobsSignals: signals,
@@ -714,13 +885,25 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
         final readJobIds = signals.readJobIds.value;
 
         if (phase == DataLoadPhase.downloading) {
-          return const DownloadingIndicator(
-            title: 'Downloading Job Orders',
-            subtitle: 'Fetching your scheduled dispatches from the server...',
+          return Column(
+            children: [
+              ...headerWidgets,
+              const Expanded(
+                child: DownloadingIndicator(
+                  title: 'Downloading Job Orders',
+                  subtitle: 'Fetching your scheduled dispatches from the server...',
+                ),
+              ),
+            ],
           );
         }
         if (phase == DataLoadPhase.skeleton) {
-          return const SkeletonCardList();
+          return Column(
+            children: [
+              ...headerWidgets,
+              const Expanded(child: SkeletonCardList()),
+            ],
+          );
         }
 
         if (_showMap) {
@@ -733,13 +916,29 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
 
         if (jobs.isEmpty) {
           final query = _searchController.text.trim();
-          if (query.isNotEmpty) {
-            return _buildSearchEmptyState(signals, query);
-          }
-          if (signals.assignmentFilter.value.kind != AssignmentFilterKind.all) {
-            return _buildAssignmentFilterEmptyState(signals);
-          }
-          return _buildEmptyState(signals);
+          final emptyWidget = query.isNotEmpty
+              ? _buildSearchEmptyState(signals, query)
+              : (signals.assignmentFilter.value.kind !=
+                      AssignmentFilterKind.all
+                  ? _buildAssignmentFilterEmptyState(signals)
+                  : _buildEmptyState(signals));
+          return RefreshIndicator(
+            onRefresh: signals.fetchRemote,
+            color: AppTheme.primary,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                ...headerWidgets,
+                const SizedBox(height: 16),
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: emptyWidget,
+                ),
+              ],
+            ),
+          );
         }
 
         /*
@@ -1017,6 +1216,9 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             onMarkRead: () => signals.markJobAsRead(job.id),
             onTap: () => _openDetails(job),
             onOpenReport: () => _openReport(job),
+            onComplete: job.isReadyToComplete
+                ? () => _handleCompleteJobFromList(context, job)
+                : null,
           );
         }
 
@@ -1031,6 +1233,11 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             ],
           ];
         }
+
+        Widget padH(Widget child) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: child,
+            );
 
         // If grouped by Barangay, group active jobs strictly by Barangay and place Rescheduled at the bottom.
         if (_grouping == JobGrouping.barangay) {
@@ -1049,6 +1256,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
               return a.compareTo(b);
             });
 
+          /*
           return RefreshIndicator(
             onRefresh: signals.fetchRemote,
             color: AppTheme.primary,
@@ -1066,6 +1274,30 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
                   ],
                 ],
                 ...buildRescheduledSection(),
+              ],
+            ),
+          );
+          */
+          // Gene - Dec, 13, 2026: scroll queue controls alongside barangay groups so small phones always show the list
+          return RefreshIndicator(
+            onRefresh: signals.fetchRemote,
+            color: AppTheme.primary,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 24),
+              children: [
+                ...headerWidgets,
+                for (final bgy in sortedBgys) ...[
+                  padH(_BarangayHeader(
+                    barangay: bgy,
+                    count: bgyMap[bgy]!.length,
+                  )),
+                  for (final job in bgyMap[bgy]!) ...[
+                    padH(buildRow(job)),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+                for (final w in buildRescheduledSection()) padH(w),
               ],
             ),
           );
@@ -1097,6 +1329,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             return dateA.compareTo(dateB);
           });
 
+        /*
         return RefreshIndicator(
           onRefresh: signals.fetchRemote,
           color: AppTheme.primary,
@@ -1140,6 +1373,53 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             ],
           ),
         );
+        */
+        // Gene - Dec, 13, 2026: scroll queue controls alongside date groups so banners never squeeze out the list
+        return RefreshIndicator(
+          onRefresh: signals.fetchRemote,
+          color: AppTheme.primary,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 24),
+            children: [
+              ...headerWidgets,
+              for (final key in sortedKeys) ...[
+                padH(_Kicker(dateGroupLabel(groupDates[key]))),
+                ...() {
+                  final bgyMap = <String, List<JobOrderDto>>{};
+                  for (final job in groupedJobs[key]!) {
+                    final bgy = (job.barangay != null &&
+                            job.barangay!.trim().isNotEmpty)
+                        ? job.barangay!.trim()
+                        : 'Other Area';
+                    bgyMap.putIfAbsent(bgy, () => []).add(job);
+                  }
+                  final sortedBgys = bgyMap.keys.toList()
+                    ..sort((a, b) {
+                      if (a == 'Other Area') return 1;
+                      if (b == 'Other Area') return -1;
+                      return a.compareTo(b);
+                    });
+
+                  return [
+                    for (final bgy in sortedBgys) ...[
+                      if (sortedBgys.length > 1 || bgy != 'Other Area')
+                        padH(_BarangayHeader(
+                          barangay: bgy,
+                          count: bgyMap[bgy]!.length,
+                        )),
+                      for (final job in bgyMap[bgy]!) ...[
+                        padH(buildRow(job)),
+                        const SizedBox(height: 8),
+                      ],
+                    ],
+                  ];
+                }(),
+              ],
+              for (final w in buildRescheduledSection()) padH(w),
+            ],
+          ),
+        );
       },
     );
   }
@@ -1173,116 +1453,101 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
 
   // Gene - Dec, 13, 2026: empty state when Direct or Team chip filter hides all open jobs
   Widget _buildAssignmentFilterEmptyState(JobsSignals signals) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.groups_outlined,
-              size: 32,
-              color: AppTheme.secondaryInkOf(context),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'No jobs for this assignment filter',
-              style: context.text.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Switch back to All to see direct and team dispatches.',
-              textAlign: TextAlign.center,
-              style: context.text.bodySmall,
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  signals.setAssignmentFilter(const AssignmentFilter.all()),
-              icon: const Icon(CupertinoIcons.clear_circled, size: 20),
-              label: const Text('Show All Jobs'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(140, 48)),
-            ),
-          ],
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.groups_outlined,
+          size: 32,
+          color: AppTheme.secondaryInkOf(context),
         ),
-      ),
+        const SizedBox(height: 10),
+        Text(
+          'No jobs for this assignment filter',
+          style: context.text.titleMedium,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Switch back to All to see direct and team dispatches.',
+          textAlign: TextAlign.center,
+          style: context.text.bodySmall,
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () =>
+              signals.setAssignmentFilter(const AssignmentFilter.all()),
+          icon: const Icon(CupertinoIcons.clear_circled, size: 20),
+          label: const Text('Show All Jobs'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(140, 48)),
+        ),
+      ],
     );
   }
 
   Widget _buildSearchEmptyState(JobsSignals signals, String query) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              CupertinoIcons.search,
-              size: 32,
-              color: AppTheme.secondaryInkOf(context),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'No jobs matching "$query"',
-              style: context.text.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Check for typos or clear your search to see all scheduled jobs.',
-              textAlign: TextAlign.center,
-              style: context.text.bodySmall,
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: () {
-                _searchController.clear();
-                signals.setSearch('');
-                setState(() {});
-              },
-              icon: const Icon(CupertinoIcons.clear_circled, size: 20),
-              label: const Text('Clear Search'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(140, 48)),
-            ),
-          ],
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          CupertinoIcons.search,
+          size: 32,
+          color: AppTheme.secondaryInkOf(context),
         ),
-      ),
+        const SizedBox(height: 10),
+        Text(
+          'No jobs matching "$query"',
+          style: context.text.titleMedium,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Check for typos or clear your search to see all scheduled jobs.',
+          textAlign: TextAlign.center,
+          style: context.text.bodySmall,
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () {
+            _searchController.clear();
+            signals.setSearch('');
+            setState(() {});
+          },
+          icon: const Icon(CupertinoIcons.clear_circled, size: 20),
+          label: const Text('Clear Search'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(140, 48)),
+        ),
+      ],
     );
   }
 
   Widget _buildEmptyState(JobsSignals signals) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              CupertinoIcons.calendar_badge_plus,
-              size: 32,
-              color: AppTheme.secondaryInkOf(context),
-            ),
-            const SizedBox(height: 10),
-            Text('No Scheduled Jobs Pending', style: context.text.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              'Every scheduled job has been activated. Pull down to refresh from the server.',
-              textAlign: TextAlign.center,
-              style: context.text.bodySmall,
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: signals.fetchRemote,
-              icon: const Icon(CupertinoIcons.arrow_2_circlepath, size: 20),
-              label: const Text('Pull Scheduled From Server'),
-            ),
-          ],
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          CupertinoIcons.calendar_badge_plus,
+          size: 32,
+          color: AppTheme.secondaryInkOf(context),
         ),
-      ),
+        const SizedBox(height: 10),
+        Text('No Scheduled Jobs Pending', style: context.text.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Every scheduled job has been activated. Pull down to refresh from the server.',
+          textAlign: TextAlign.center,
+          style: context.text.bodySmall,
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: signals.fetchRemote,
+          icon: const Icon(CupertinoIcons.arrow_2_circlepath, size: 20),
+          label: const Text('Pull Scheduled From Server'),
+        ),
+      ],
     );
   }
 }
@@ -1538,18 +1803,9 @@ class _JobRow extends StatefulWidget {
   final VoidCallback? onMarkRead;
   final VoidCallback onTap;
   final VoidCallback? onOpenReport;
+  // Gene - Dec, 13, 2026: callback for completing a finished+reported JO directly from the list card
+  final VoidCallback? onComplete;
 
-  /*
-  const _JobRow({
-    required this.job,
-    this.jobsSignals,
-    this.serviceOrdersSignals,
-    this.isNew = false,
-    this.onMarkRead,
-    required this.onTap,
-    this.onOpenReport,
-  });
-  */
   // Gene - Nov, 28, 2026: Accept super.key so keyed test and list ordering assertions work across groupings.
   // Gene - Dec, 13, 2026: optional v14 assignmentSummary shown via StatusRailRow.headerBadge
   final OrderAssignmentSummary? assignmentSummary;
@@ -1564,6 +1820,7 @@ class _JobRow extends StatefulWidget {
     this.onMarkRead,
     required this.onTap,
     this.onOpenReport,
+    this.onComplete,
   });
 
   /// A plant value the server left blank or wrote as "0" is unassigned.
@@ -2043,6 +2300,34 @@ class _JobRowState extends State<_JobRow> {
                     );
                   }
                 },
+                // Gene - Dec, 13, 2026: show Complete button beside Start Again once report is saved and work timing is finished
+                trailingAction:
+                    (job.isReadyToComplete && widget.onComplete != null)
+                        ? FilledButton.icon(
+                            key: ValueKey('job_complete_button_${job.id}'),
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    widget.onMarkRead?.call();
+                                    widget.onComplete?.call();
+                                  },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.success,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(124, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon:
+                                const Icon(Icons.check_circle_rounded, size: 20),
+                            label: const Text('Complete'),
+                          )
+                        : null,
               );
             })
           : null,
@@ -2162,7 +2447,11 @@ class _JobRowState extends State<_JobRow> {
           key: ValueKey('job_action_details_${job.id}'),
           icon: Icons.assignment_outlined,
           label: 'Details',
+          /*
           onTap: isActionLocked ? null : widget.onTap,
+          */
+          // Gene - Dec, 13, 2026: allow opening Details once report is saved and work timing is finished
+          onTap: (isActionLocked && !job.isReadyToComplete) ? null : widget.onTap,
         ),
       ],
     );
@@ -2326,6 +2615,14 @@ class _ContactLines extends StatelessWidget {
   }
   if (j.isRescheduled) {
     return ('Rescheduled', AppTheme.warning, AppTheme.warningInkOf(context));
+  }
+  // Gene - Dec, 13, 2026: surface Ready to complete badge after Finish when report is filed
+  if (j.isReadyToComplete) {
+    return (
+      'Ready to complete',
+      AppTheme.success,
+      AppTheme.successInkOf(context),
+    );
   }
   if (j.isInProgress) {
     return ('In progress', AppTheme.info, AppTheme.infoInkOf(context));

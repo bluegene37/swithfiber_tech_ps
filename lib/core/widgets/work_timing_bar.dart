@@ -232,6 +232,8 @@ class WorkTimingBar extends StatelessWidget {
   final Key? finishedButtonKey;
   final VoidCallback? onStart;
   final VoidCallback? onFinish;
+  // Gene - Dec, 13, 2026: optional extra button rendered beside timing action (e.g. Complete after Finish)
+  final Widget? trailingAction;
 
   /*
   const WorkTimingBar({
@@ -245,6 +247,7 @@ class WorkTimingBar extends StatelessWidget {
     this.finishedButtonKey,
     this.onStart,
     this.onFinish,
+    this.trailingAction,
   });
   */
   const WorkTimingBar({
@@ -264,6 +267,7 @@ class WorkTimingBar extends StatelessWidget {
     this.finishedButtonKey,
     this.onStart,
     this.onFinish,
+    this.trailingAction,
   });
 
   @override
@@ -368,6 +372,7 @@ class WorkTimingBar extends StatelessWidget {
             ],
           ),
           _buildActionButton(context, isDark),
+          if (trailingAction != null) trailingAction!,
         ],
       ),
     );

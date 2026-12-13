@@ -747,6 +747,8 @@ void main() {
               modemRouterSN: 'SN-3001',
               clientSignature: 'data:image/png;base64,abc',
               startTimeStamp: DateTime.now().toUtc(),
+              // Gene - Dec, 13, 2026: include finished timing so Complete job CTA is unlocked
+              endTimeStamp: DateTime.now().toUtc().add(const Duration(minutes: 10)),
               assignedEmail: 'juan@example.com',
             ),
             synced: true,

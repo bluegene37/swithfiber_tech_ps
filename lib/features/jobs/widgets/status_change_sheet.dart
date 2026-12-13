@@ -21,11 +21,16 @@ class StatusChange {
 class StatusChangeSheet extends StatefulWidget {
   final JobStatus current;
   final String? currentRemarks;
+  // Gene - Dec, 13, 2026: allow choosing Completed once report is saved and timing is finished
+  final bool allowComplete;
+  final bool allowOpenStatuses;
 
   const StatusChangeSheet({
     super.key,
     required this.current,
     this.currentRemarks,
+    this.allowComplete = false,
+    this.allowOpenStatuses = true,
   });
 
   /// Presents the sheet; resolves to the chosen change, or null when closed
@@ -34,6 +39,8 @@ class StatusChangeSheet extends StatefulWidget {
     BuildContext context, {
     required JobStatus current,
     String? currentRemarks,
+    bool allowComplete = false,
+    bool allowOpenStatuses = true,
   }) {
     return showModalBottomSheet<StatusChange>(
       context: context,
@@ -42,6 +49,8 @@ class StatusChangeSheet extends StatefulWidget {
       builder: (ctx) => StatusChangeSheet(
         current: current,
         currentRemarks: currentRemarks,
+        allowComplete: allowComplete,
+        allowOpenStatuses: allowOpenStatuses,
       ),
     );
   }
@@ -56,12 +65,22 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
       ? JobStatus.rescheduled
       : JobStatus.scheduled;
 */
+  /*
   // Gene - Oct 12, 2026: Added In Progress status option matching AppSheet Onsite Status flow.
   late JobStatus _status = widget.current == JobStatus.rescheduled
       ? JobStatus.rescheduled
       : (widget.current == JobStatus.inProgress
           ? JobStatus.inProgress
           : JobStatus.scheduled);
+  */
+  // Gene - Dec, 13, 2026: pre-select Completed when open status changes are locked after Finish
+  late JobStatus _status = !widget.allowOpenStatuses && widget.allowComplete
+      ? JobStatus.completed
+      : (widget.current == JobStatus.rescheduled
+          ? JobStatus.rescheduled
+          : (widget.current == JobStatus.inProgress
+              ? JobStatus.inProgress
+              : JobStatus.scheduled));
   late String? _reason = RescheduleReasons.all.contains(widget.currentRemarks)
       ? widget.currentRemarks
       : null;
@@ -156,31 +175,45 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
                   ),
 */
                   // Gene - Oct 12, 2026: Added In Progress option alongside Scheduled and Rescheduled.
-                  _OptionRow(
-                    key: const ValueKey('status_option_scheduled'),
-                    label: JobStatus.scheduled.label,
-                    hint: 'Visit goes ahead as planned',
-                    icon: Icons.calendar_today_rounded,
-                    selected: _status == JobStatus.scheduled,
-                    onTap: () => setState(() => _status = JobStatus.scheduled),
-                  ),
-                  _OptionRow(
-                    key: const ValueKey('status_option_inprogress'),
-                    label: JobStatus.inProgress.label,
-                    hint: 'Technician currently working on site',
-                    icon: Icons.pending_actions_rounded,
-                    selected: _status == JobStatus.inProgress,
-                    onTap: () => setState(() => _status = JobStatus.inProgress),
-                  ),
-                  _OptionRow(
-                    key: const ValueKey('status_option_rescheduled'),
-                    label: JobStatus.rescheduled.label,
-                    hint: 'Visit could not go ahead today',
-                    icon: Icons.event_repeat_rounded,
-                    selected: _isRescheduled,
-                    onTap: () =>
-                        setState(() => _status = JobStatus.rescheduled),
-                  ),
+                  if (widget.allowOpenStatuses) ...[
+                    _OptionRow(
+                      key: const ValueKey('status_option_scheduled'),
+                      label: JobStatus.scheduled.label,
+                      hint: 'Visit goes ahead as planned',
+                      icon: Icons.calendar_today_rounded,
+                      selected: _status == JobStatus.scheduled,
+                      onTap: () =>
+                          setState(() => _status = JobStatus.scheduled),
+                    ),
+                    _OptionRow(
+                      key: const ValueKey('status_option_inprogress'),
+                      label: JobStatus.inProgress.label,
+                      hint: 'Technician currently working on site',
+                      icon: Icons.pending_actions_rounded,
+                      selected: _status == JobStatus.inProgress,
+                      onTap: () =>
+                          setState(() => _status = JobStatus.inProgress),
+                    ),
+                    _OptionRow(
+                      key: const ValueKey('status_option_rescheduled'),
+                      label: JobStatus.rescheduled.label,
+                      hint: 'Visit could not go ahead today',
+                      icon: Icons.event_repeat_rounded,
+                      selected: _isRescheduled,
+                      onTap: () =>
+                          setState(() => _status = JobStatus.rescheduled),
+                    ),
+                  ],
+                  if (widget.allowComplete)
+                    _OptionRow(
+                      key: const ValueKey('status_option_completed'),
+                      label: JobStatus.completed.label,
+                      hint: 'Mark job done and move to history',
+                      icon: Icons.check_circle_rounded,
+                      selected: _status == JobStatus.completed,
+                      onTap: () =>
+                          setState(() => _status = JobStatus.completed),
+                    ),
                   // Status remarks: only once Rescheduled is chosen, and only
                   // from the list. No free text.
                   AnimatedSize(

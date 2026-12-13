@@ -178,9 +178,17 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       setState(() => _loadingNewPortAvailability = true);
     }
     try {
+      /*
       final result = await _portService.getPortsForBox(
         lcp: targetLcp,
         nap: targetNap,
+      );
+      */
+      // Gene - Dec, 13, 2026: exclude this SO from local order port checks while keeping used_ports active
+      final result = await _portService.getPortsForBox(
+        lcp: targetLcp,
+        nap: targetNap,
+        excludeServiceOrderId: order?.id,
       );
       if (!mounted || epoch != _newAvailabilityEpoch) return;
       var clearedPort = false;
@@ -905,10 +913,19 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       final targetLcp = _effectiveNewLcp(order);
       final targetNap = _effectiveNewNap(order);
       if (targetLcp.isNotEmpty && targetNap.isNotEmpty) {
+        /*
         final portCheck = await _portService.checkPortAvailable(
           lcp: targetLcp,
           nap: targetNap,
           port: currentNewPort,
+        );
+        */
+        // Gene - Dec, 13, 2026: exclude this SO from local order port checks while keeping used_ports active
+        final portCheck = await _portService.checkPortAvailable(
+          lcp: targetLcp,
+          nap: targetNap,
+          port: currentNewPort,
+          excludeServiceOrderId: order.id,
         );
         if (!mounted) return;
         if (portCheck != null && portCheck.disabled) {

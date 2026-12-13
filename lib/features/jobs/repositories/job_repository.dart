@@ -286,6 +286,9 @@ class JobRepository {
   /// Watch reactive stream of all jobs directly from the local database
   Stream<List<JobOrderDto>> watchJobs() => _dao.watchAllJobs();
 
+  // Gene - Dec, 13, 2026: expose direct local read so post-save UI reloads immediately without waiting on stream throttles
+  Future<List<JobOrderDto>> getAllJobs() => _dao.getAllJobs();
+
   /// Pull the job orders the technician can act on or look back at, and
   /// bring the cache in line with them.
   ///

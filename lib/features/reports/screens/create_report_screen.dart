@@ -169,6 +169,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       setState(() => _loadingPortAvailability = true);
     }
     try {
+      /*
       final result = await _portService.getPortsForBox(
         lcp: cleanLcp,
         nap: cleanNap,
@@ -180,6 +181,29 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         if (currentPort.isNotEmpty) {
           final matched = result.findPort(currentPort);
           if (matched == null || matched.disabled) {
+            rep.napPort.value = '';
+          }
+        }
+      }
+      */
+      // Gene - Dec, 13, 2026: exclude only the active JO from local order port checks and reset invalid or locally used ports
+      final rep = widget.reportSignals;
+      final result = await _portService.getPortsForBox(
+        lcp: cleanLcp,
+        nap: cleanNap,
+        excludeJobOrderId: rep.selectedJobOrder.value?.id,
+      );
+      if (!mounted || epoch != _availabilityEpoch) return;
+      if (resetIfInvalid) {
+        final currentPort = rep.napPort.value.trim();
+        if (currentPort.isNotEmpty) {
+          final matched = result?.findPort(currentPort);
+          final invalidInBox =
+              result != null && (matched == null || matched.disabled);
+          final usedInLocalJobs = _getUsedPorts(rep).any(
+            (u) => PortAvailabilityService.samePort(u, currentPort),
+          );
+          if (invalidInBox || usedInLocalJobs) {
             rep.napPort.value = '';
           }
         }
@@ -222,11 +246,29 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     }
     // Gene - Dec, 13, 2026: refresh used_ports on open and load initial box occupancy if LCP + NAP are set
     unawaited(_portService.refreshUsedPorts());
+    /*
     final initLcp = rep.lcp.value?.trim() ?? '';
     final initNap = rep.nap.value?.trim() ?? '';
     if (initLcp.isNotEmpty && initNap.isNotEmpty) {
       unawaited(
         _refreshBoxPortAvailability(initLcp, initNap, resetIfInvalid: false),
+      );
+    }
+    */
+    // Gene - Dec, 13, 2026: clear defaulted PORT 001 on open if it is already used on this LCP-NAP
+    final initLcp = rep.lcp.value?.trim() ?? '';
+    final initNap = rep.nap.value?.trim() ?? '';
+    if (initLcp.isNotEmpty && initNap.isNotEmpty) {
+      final hasExplicitPort = (initialJob?.port?.trim().isNotEmpty == true &&
+              initialJob?.port?.trim() != '0') ||
+          (initialJob?.portId?.trim().isNotEmpty == true &&
+              initialJob?.portId?.trim() != '0');
+      unawaited(
+        _refreshBoxPortAvailability(
+          initLcp,
+          initNap,
+          resetIfInvalid: !hasExplicitPort,
+        ),
       );
     }
   }
@@ -880,6 +922,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     final checkNap = rep.nap.value?.trim() ?? '';
     final checkPort = rep.napPort.value.trim();
     if (checkLcp.isNotEmpty && checkNap.isNotEmpty && checkPort.isNotEmpty) {
+      /*
       final portCheck = await _portService.checkPortAvailable(
         lcp: checkLcp,
         nap: checkNap,
@@ -887,6 +930,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       );
       if (!mounted) return;
       if (portCheck != null && portCheck.disabled) {
+      */
+      final portCheck = await _portService.checkPortAvailable(
+        lcp: checkLcp,
+        nap: checkNap,
+        port: checkPort,
+        excludeJobOrderId: rep.selectedJobOrder.value?.id,
+      );
+      if (!mounted) return;
+      final usedLocally = _getUsedPorts(rep).any(
+        (u) => PortAvailabilityService.samePort(u, checkPort),
+      );
+      if ((portCheck != null && portCheck.disabled) || usedLocally) {
         if (_hardwareSectionKey.currentContext != null) {
           Scrollable.ensureVisible(
             _hardwareSectionKey.currentContext!,
@@ -906,7 +961,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${portCheck.port} on ${portCheck.lcpNap} is already in use. Please choose an available port.',
+              '${portCheck?.port ?? checkPort} on ${portCheck?.lcpNap ?? '$checkLcp $checkNap'} is already in use. Please choose an available port.',
             ),
             backgroundColor: AppTheme.danger,
             behavior: SnackBarBehavior.floating,
@@ -937,6 +992,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       if (job != null) {
         await DraftStorageService.instance.clearDraft(_draftKeyFor(job.id));
       }
+      // Gene - Dec, 13, 2026: reload local SQLite jobs right after saving report and pop after PopScope rebuilds
+      await widget.jobsSignals.reloadFromLocal();
       if (!mounted) return;
       setState(() {
         _hasUnsavedChanges = false;
@@ -964,7 +1021,12 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
       );
+      /*
       widget.onReportSubmitted?.call();
+      */
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onReportSubmitted?.call();
+      });
     }
   }
 
@@ -987,6 +1049,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   */
   // Gene - Nov, 23, 2026: Wrapped Completion report in PopScope unsaved-changes guard and added restored-draft banner.
   Future<void> _handleBackWithUnsavedDraft() async {
+    // Gene - Dec, 13, 2026: bail out cleanly if unsaved flag cleared right before pop callback ran
+    if (!_hasUnsavedChanges) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     await _saveDraftNow();
     if (!mounted) return;
     final leave = await showConfirmDialog(
@@ -2062,6 +2129,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (picked != null) rep.nap.value = picked.name;
   }
 */
+  /*
   // Gene - Oct 12, 2026: Calculate ports already in use on this NAP by other subscriber job orders so they are disabled in PortTileGrid.
   Set<String> _getUsedPorts(ReportSignals rep) {
     final used = <String>{};
@@ -2078,6 +2146,62 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
             jobNap.toLowerCase() == currentNap.trim().toLowerCase()) {
           used.add(job.portId!.trim());
         }
+      }
+    }
+    return used;
+  }
+  */
+  // Gene - Dec, 13, 2026: match both LCP and NAP labels plus port/portId across active/completed jobs
+  Set<String> _getUsedPorts(ReportSignals rep) {
+    final used = <String>{};
+    final currentJobId = rep.selectedJobOrder.value?.id;
+    final currentLcp = rep.lcp.value?.trim() ?? '';
+    final currentNap = rep.nap.value?.trim() ?? '';
+    if (currentLcp.isEmpty || currentNap.isEmpty) return used;
+
+    final lcpVars = PortAvailabilityService.labelVariants(currentLcp, 'lcp');
+    final napVars = PortAvailabilityService.labelVariants(currentNap, 'nap');
+    if (lcpVars.isEmpty || napVars.isEmpty) return used;
+
+    for (final job in widget.jobsSignals.allJobs.value) {
+      if (job.id == currentJobId) continue;
+      if (job.isRescheduledOrder) continue;
+      final statusLower = job.status.trim().toLowerCase();
+      final onsiteLower = (job.onsiteStatus ?? '').trim().toLowerCase();
+      if (statusLower == 'cancelled' ||
+          statusLower == 'canceled' ||
+          statusLower == 'failed' ||
+          onsiteLower == 'cancelled' ||
+          onsiteLower == 'canceled' ||
+          onsiteLower == 'failed') {
+        continue;
+      }
+      final rawPort = (job.port?.trim().isNotEmpty == true
+              ? job.port!.trim()
+              : job.portId?.trim()) ??
+          '';
+      if (rawPort.isEmpty || rawPort == '0') continue;
+
+      final lcpMatched = PortAvailabilityService.matchesLabelVariants(
+        [
+          job.lcp,
+          if (job.lcpId != null && job.lcpId! > 0) 'LCP ${job.lcpId}',
+        ],
+        lcpVars,
+        'lcp',
+      );
+      if (!lcpMatched) continue;
+
+      final napMatched = PortAvailabilityService.matchesLabelVariants(
+        [
+          job.nap,
+          if (job.napId != null && job.napId! > 0) 'NAP ${job.napId}',
+        ],
+        napVars,
+        'nap',
+      );
+      if (napMatched) {
+        used.add(rawPort);
       }
     }
     return used;
@@ -2224,25 +2348,50 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                   : null,
                             ),
                           ),
-                          // Gene - Dec, 13, 2026: show subtle live/offline availability summary below selected NAP PORT
+                          // Gene - Dec, 13, 2026: reconcile box availability summary with ports claimed in local JO reports
                           if (_loadingPortAvailability)
                             Text(
                               'Checking port availability...',
                               style: context.text.bodySmall,
                             )
                           else if (_boxAvailability != null)
-                            Text(
-                              _boxAvailability!.isFull
-                                  ? 'NAP Full (0 of ${_boxAvailability!.portTotal} ports available)'
-                                  : '${_boxAvailability!.availableCount} of ${_boxAvailability!.portTotal} ports available',
-                              style: context.text.bodySmall!.copyWith(
-                                color: _boxAvailability!.isFull
-                                    ? AppTheme.dangerInkOf(context)
-                                    : AppTheme.secondaryInkOf(context),
-                                fontWeight: _boxAvailability!.isFull
-                                    ? FontWeight.w600
-                                    : null,
-                              ),
+                            Builder(
+                              builder: (context) {
+                                final avail = _boxAvailability!;
+                                final localUsed = _getUsedPorts(rep);
+                                final effectiveDisabledCount =
+                                    avail.ports.isEmpty
+                                        ? avail.usedCount
+                                        : avail.ports
+                                            .where(
+                                              (p) =>
+                                                  p.disabled ||
+                                                  localUsed.any(
+                                                    (u) =>
+                                                        PortAvailabilityService
+                                                            .samePort(
+                                                      u,
+                                                      p.port,
+                                                    ),
+                                                  ),
+                                            )
+                                            .length;
+                                final effectiveAvailable =
+                                    (avail.portTotal - effectiveDisabledCount)
+                                        .clamp(0, avail.portTotal);
+                                final isFull = effectiveAvailable == 0;
+                                return Text(
+                                  isFull
+                                      ? 'NAP Full (0 of ${avail.portTotal} ports available)'
+                                      : '$effectiveAvailable of ${avail.portTotal} ports available',
+                                  style: context.text.bodySmall!.copyWith(
+                                    color: isFull
+                                        ? AppTheme.dangerInkOf(context)
+                                        : AppTheme.secondaryInkOf(context),
+                                    fontWeight: isFull ? FontWeight.w600 : null,
+                                  ),
+                                );
+                              },
                             ),
                         ],
                       ),
@@ -4157,6 +4306,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             cacheWidth: 600, fit: BoxFit.contain),
                       ),
                       const SizedBox(height: 8),
+                      /*
                       Row(
                         children: [
                           const Icon(Icons.verified_rounded,
@@ -4170,6 +4320,44 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                 color: AppTheme.successInkOf(context),
                               ),
                             ),
+                          ),
+                          FilledButton.tonalIcon(
+                            key: const ValueKey('unlock_signature_pad_button'),
+                            onPressed: () {
+                              rep.setSignature(null);
+                              _signatureController.clear();
+                              setState(() => _isSignaturePadActive = true);
+                              _markDirtyAndSave();
+                            },
+                            icon: const Icon(Icons.lock_open_rounded, size: 20),
+                            label: const Text('Unlock to sign'),
+                          ),
+                        ],
+                      ),
+                      */
+                      // Gene - Dec, 13, 2026: wrap locked signature status row so 360px phones do not overflow
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.verified_rounded,
+                                  size: 20, color: AppTheme.success),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Signature saved · Locked',
+                                  style: context.text.labelMedium!.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.successInkOf(context),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           FilledButton.tonalIcon(
                             key: const ValueKey('unlock_signature_pad_button'),

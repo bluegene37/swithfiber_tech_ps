@@ -47,6 +47,7 @@ void main() {
     await db.close();
   });
 
+  /*
   JobOrderDto job({String? signature, String? serial}) => JobOrderDto(
         id: 42,
         ticketNumber: 'SF-2026-0042',
@@ -56,6 +57,21 @@ void main() {
         onsiteStatus: 'Scheduled',
         // Gene - Nov, 25, 2026: Seed active Start timestamp so detail CTAs are unlocked for completion flow tests.
         startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+        clientSignature: signature,
+        modemRouterSN: serial,
+      );
+  */
+  // Gene - Dec, 13, 2026: allow setting endTimeStamp to test Finish-before-Complete gating
+  JobOrderDto job({String? signature, String? serial, DateTime? endTimeStamp}) =>
+      JobOrderDto(
+        id: 42,
+        ticketNumber: 'SF-2026-0042',
+        customerName: 'Subscriber Santos',
+        address: 'Lot 42, Fiber Street',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+        endTimeStamp: endTimeStamp,
         clientSignature: signature,
         modemRouterSN: serial,
       );
@@ -98,14 +114,33 @@ void main() {
     expect(find.text('Complete job'), findsNothing);
   });
 
-  testWidgets('primary CTA switches to Complete job once report is filed',
+  // Gene - Dec, 13, 2026: require both filed report and finished work timing before Complete job unlocks
+  testWidgets(
+      'primary CTA shows Finish work while timing is running even after report is filed',
       (tester) async {
     await pumpDetail(tester,
         job: job(signature: _signature, serial: 'HWTC8829104'));
 
+    expect(find.text('Finish work'), findsOneWidget);
+    expect(find.text('Complete job'), findsNothing);
+    expect(ctaButton(tester, 'Finish work').onPressed, isNotNull);
+  });
+
+  testWidgets(
+      'primary CTA switches to Complete job once report is filed and timing finished',
+      (tester) async {
+    await pumpDetail(
+      tester,
+      job: job(
+        signature: _signature,
+        serial: 'HWTC8829104',
+        endTimeStamp: DateTime.utc(2026, 11, 25, 9, 0),
+      ),
+    );
+
     expect(find.text('Complete job'), findsOneWidget);
     expect(ctaButton(tester, 'Complete job').onPressed, isNotNull,
-        reason: 'a filed report must unlock Complete job');
+        reason: 'a filed report must unlock Complete job after timing finishes');
     expect(find.textContaining('Report filed'), findsOneWidget);
   });
 

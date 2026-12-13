@@ -113,10 +113,37 @@ void main() {
     }
     */
     // Gene - Oct 13, 2026: Call action button was removed from JobOrderDetailScreen per user request; verifying SMS button tap target.
+    // Gene - Dec, 13, 2026: check SMS + Finish work while active, then finish timing to check Complete job height
     final smsButton = find.ancestor(
         of: find.text('SMS'), matching: find.byType(OutlinedButton));
     expect(tester.getSize(smsButton).height, greaterThanOrEqualTo(48),
         reason: 'SMS button');
+    final finishWork = find.ancestor(
+        of: find.text('Finish work'), matching: find.byType(ElevatedButton));
+    expect(tester.getSize(finishWork).height, greaterThanOrEqualTo(52),
+        reason: 'finish primary action');
+
+    await tester.runAsync(() async {
+      await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
+        id: 7,
+        ticketNumber: 'SF-2026-0007',
+        customerName: 'Target Torres',
+        address: 'Lot 7, Fiber Street',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+        endTimeStamp: DateTime.utc(2026, 11, 25, 9, 0),
+        contactNumber: '09171234567',
+        clientSignature: _signature,
+        modemRouterSN: 'HWTC7',
+        isSynced: true,
+        updatedAt: DateTime.now(),
+        rawJson: '{"coordinates": "14.469586, 121.195615"}',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     final activate = find.ancestor(
         of: find.text('Complete job'), matching: find.byType(ElevatedButton));
     expect(tester.getSize(activate).height, greaterThanOrEqualTo(52),

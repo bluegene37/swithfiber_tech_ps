@@ -743,6 +743,7 @@ class JobsSignals {
   late final ReadonlySignal<int> historyThisWeekCount =
       computed(() => _historyCountIn(HistoryRange.week));
 
+  /*
   /// Pipe the PowerSync reactive stream into allJobs signal
   void _initDriftStream() {
     _driftSubscription?.cancel();
@@ -836,6 +837,85 @@ class JobsSignals {
         _triggerAlert(newOpenJobs.last);
       }
     });
+  }
+  */
+  // Gene - Dec, 13, 2026: extract snapshot handler with reloadFromLocal and stream onError recovery
+  void _applyJobsSnapshot(List<JobOrderDto> jobs) {
+    if (_isDisposed) return;
+    _myAssignedJobIds.retainAll(jobs.map((j) => j.id));
+
+    final waitingForFirstSync = PowerSyncService.instance.isInitialized &&
+        PowerSyncService.instance.isReplicatedMode &&
+        !PowerSyncService.instance.hasSynced;
+    if (!_hasInitialSnapshot ||
+        waitingForFirstSync ||
+        loadPhase.value == DataLoadPhase.downloading ||
+        loadPhase.value == DataLoadPhase.skeleton) {
+      if (!waitingForFirstSync &&
+          (jobs.isNotEmpty || loadPhase.value == DataLoadPhase.ready)) {
+        _hasInitialSnapshot = true;
+      }
+      _knownJobIds.addAll(jobs.map((j) => j.id));
+      for (final job in jobs) {
+        final matchesTech = _matchesScope(job);
+        if (matchesTech) {
+          _myAssignedJobIds.add(job.id);
+        }
+      }
+      allJobs.value = jobs;
+      return;
+    }
+
+    final newOpenJobs = <JobOrderDto>[];
+    for (final job in jobs) {
+      final matchesTech = _matchesScope(job);
+      final isNewSynced = !_knownJobIds.contains(job.id);
+      final isNewlyAssigned = _knownJobIds.contains(job.id) &&
+          !_myAssignedJobIds.contains(job.id) &&
+          matchesTech;
+
+      if (job.isOpen && matchesTech && (isNewSynced || isNewlyAssigned)) {
+        if (isNewlyAssigned) {
+          markJobAsUnread(job.id);
+        }
+        newOpenJobs.add(job);
+      }
+
+      _knownJobIds.add(job.id);
+      if (matchesTech) {
+        _myAssignedJobIds.add(job.id);
+      } else {
+        _myAssignedJobIds.remove(job.id);
+      }
+    }
+
+    allJobs.value = jobs;
+
+    if (newOpenJobs.isNotEmpty) {
+      _triggerAlert(newOpenJobs.last);
+    }
+  }
+
+  /// Reads all job orders directly from SQLite and updates [allJobs] immediately.
+  Future<void> reloadFromLocal() async {
+    if (_isDisposed) return;
+    try {
+      final jobs = await repository.getAllJobs();
+      _applyJobsSnapshot(jobs);
+    } catch (_) {}
+  }
+
+  /// Pipe the PowerSync reactive stream into allJobs signal
+  void _initDriftStream() {
+    _driftSubscription?.cancel();
+    _driftSubscription = repository.watchJobs().listen(
+      _applyJobsSnapshot,
+      onError: (_, __) {
+        if (!_isDisposed) {
+          unawaited(reloadFromLocal());
+        }
+      },
+    );
   }
 
   void _triggerAlert(JobOrderDto job) {

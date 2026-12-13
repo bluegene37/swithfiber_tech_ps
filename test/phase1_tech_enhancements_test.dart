@@ -361,7 +361,11 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
+      /*
       expect(find.textContaining('Tap "Complete job"'), findsOneWidget);
+      */
+      // Gene - Dec, 13, 2026: started job with filed report now prompts Finish work before Complete job
+      expect(find.textContaining('Tap "Finish work"'), findsOneWidget);
       expect(find.textContaining('Mark as Completed'), findsNothing);
       await tester.tap(editBtn);
       await tester.pump();

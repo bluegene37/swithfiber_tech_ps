@@ -86,6 +86,27 @@ class JobOrderDetailScreen extends StatelessWidget {
   bool _canActOnJob(JobOrderDto job) =>
       !readOnly && !job.isViewOnlyOrder && job.isWorkUnlocked;
 
+  // Gene - Dec, 13, 2026: unlock Complete job and Completed status change only after report save and Finish timing
+  bool _canCompleteJob(JobOrderDto job) => !readOnly && job.isReadyToComplete;
+
+  Future<void> _handleFinishTiming(
+    BuildContext context,
+    JobOrderDto job,
+  ) async {
+    if (!job.canActivate || !job.isTimingInProgress) return;
+    final warning = await jobsSignals.finishJob(job);
+    await jobsSignals.reloadFromLocal();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          warning ?? 'Work timing finished. You can now mark Complete.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -302,6 +323,7 @@ class JobOrderDetailScreen extends StatelessWidget {
                       : () => _handleOpenReport(context, job),
                 ),
           */
+          /*
           bottomNavigationBar: !_canActOnJob(job)
               ? null
               : StickyActionBar(
@@ -318,26 +340,41 @@ class JobOrderDetailScreen extends StatelessWidget {
                       ? () => _handleComplete(context, job, isDark)
                       : () => _handleOpenReport(context, job),
                 ),
+          */
+          // Gene - Dec, 13, 2026: gate Complete job on report save plus Finish timing (offer Finish work before Complete)
+          bottomNavigationBar: _canCompleteJob(job)
+              ? StickyActionBar(
+                  label: 'Complete job',
+                  icon: Icons.check_circle_rounded,
+                  why: 'Report filed & timing finished · ready to complete',
+                  onPressed: () => _handleComplete(context, job, isDark),
+                )
+              : (_canActOnJob(job)
+                  ? StickyActionBar(
+                      label: job.hasCompletedReport
+                          ? 'Finish work'
+                          : 'Fill completion report',
+                      icon: job.hasCompletedReport
+                          ? Icons.stop_rounded
+                          : Icons.assignment_turned_in_rounded,
+                      why: job.hasCompletedReport
+                          ? 'Step 2 of 2 · finish work timing to unlock Complete'
+                          : 'Step 1 of 2 · a completion report is required',
+                      onPressed: job.hasCompletedReport
+                          ? () => _handleFinishTiming(context, job)
+                          : () => _handleOpenReport(context, job),
+                    )
+                  : null),
           body: ListView(
             padding: EdgeInsets.fromLTRB(
                 16, 12, 16, 16 + MediaQuery.of(context).padding.bottom),
             children: [
-              /*
-              // Gene - Nov, 25, 2026: Show Start/Finish lock banner when Job Order editing/reporting is locked.
-              if (!readOnly &&
-                  job.canActivate &&
-                  job.siteException != SiteException.reschedule &&
-                  !job.isTimingInProgress)
-                WorkTimingLockBanner(
-                  key: const ValueKey('job_timing_lock_banner'),
-                  status: job.workTimingStatus,
-                  startTime: job.startTimeStamp,
-                  endTime: job.endTimeStamp,
-                ),
-              */
               // Gene - Dec, 8, 2026: show locked notice on rescheduled/completed jobs and timing banner on unstarted active jobs
               if (readOnly || job.isViewOnlyOrder) ...[
                 _buildLockedViewOnlyBanner(context, job, isDark),
+                const SizedBox(height: 12),
+              ] else if (job.isReadyToComplete) ...[
+                _buildReadyToCompleteBanner(context, job, isDark),
                 const SizedBox(height: 12),
               ] else if (!job.isTimingInProgress)
                 WorkTimingLockBanner(
@@ -996,7 +1033,17 @@ class JobOrderDetailScreen extends StatelessWidget {
         /*
         if (!readOnly && job.isWorkUnlocked)
         */
+        /*
         if (_canActOnJob(job))
+          TextButton.icon(
+            key: const ValueKey('job_status_change'),
+            onPressed: () => _handleChangeStatus(context, job),
+            icon: const Icon(Icons.edit_calendar_rounded, size: 20),
+            label: const Text('Change'),
+          ),
+        */
+        // Gene - Dec, 13, 2026: show status Change once ready to complete so tech can mark Completed
+        if (_canActOnJob(job) || _canCompleteJob(job))
           TextButton.icon(
             key: const ValueKey('job_status_change'),
             onPressed: () => _handleChangeStatus(context, job),
@@ -1009,6 +1056,7 @@ class JobOrderDetailScreen extends StatelessWidget {
 
   Future<void> _handleChangeStatus(
       BuildContext context, JobOrderDto job) async {
+    /*
     // Gene - Dec, 8, 2026: reject status changes when job is view-only or locked
     if (!_canActOnJob(job)) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -1018,6 +1066,25 @@ class JobOrderDetailScreen extends StatelessWidget {
       currentRemarks: job.statusRemarks,
     );
     if (change == null) return;
+    */
+    // Gene - Dec, 13, 2026: offer Completed option only after report save and Finish timing
+    if (!_canActOnJob(job) && !_canCompleteJob(job)) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final change = await StatusChangeSheet.show(
+      context,
+      current: job.jobStatus ?? JobStatus.scheduled,
+      currentRemarks: job.statusRemarks,
+      allowComplete: _canCompleteJob(job),
+      allowOpenStatuses: _canActOnJob(job),
+    );
+    if (change == null) return;
+    if (change.status == JobStatus.completed) {
+      if (!context.mounted) return;
+      await _handleComplete(context, job, isDark);
+      return;
+    }
+    if (!_canActOnJob(job)) return;
     final unchanged = change.status == (job.jobStatus ?? JobStatus.scheduled) &&
         (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '');
     if (unchanged) return;
@@ -2938,8 +3005,11 @@ class JobOrderDetailScreen extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Step 2 of 2: Completion report filed. Tap "Complete job" '
-                  'below to finalize and sync order.',
+                  job.isReadyToComplete
+                      ? 'Report filed and work finished. Tap "Complete job" below '
+                          'or change status to Completed to finalize.'
+                      : 'Step 2 of 2: Completion report filed. Tap "Finish work" '
+                          'below to finish work timing and unlock Complete.',
                   style: context.text.bodySmall!.copyWith(
                     color: AppTheme.successInkOf(context),
                   ),
@@ -2988,6 +3058,50 @@ class JobOrderDetailScreen extends StatelessWidget {
             child: Text(
               'View only. This job is in your history and cannot be changed.',
               style: context.text.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Gene - Dec, 13, 2026: top notice shown when report is saved and work timing has finished
+  Widget _buildReadyToCompleteBanner(
+      BuildContext context, JobOrderDto job, bool isDark) {
+    final start = normalizeTimingTimestamp(job.startTimeStamp);
+    final end = normalizeTimingTimestamp(job.endTimeStamp);
+    final range =
+        (start != null && end != null) ? ' (${formatTimingRange(start, end)})' : '';
+    return Container(
+      key: const ValueKey('job_ready_to_complete_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppTheme.success.withValues(alpha: 0.18)
+            : AppTheme.successSubtle,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isDark
+              ? AppTheme.success.withValues(alpha: 0.35)
+              : const Color(0xFFBBF7D0),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.check_circle_outline_rounded,
+            size: 20,
+            color: AppTheme.successInkOf(context),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Work finished$range and report saved. Tap Complete job or change status to Completed.',
+              style: context.text.bodySmall!.copyWith(
+                color: AppTheme.successInkOf(context),
+              ),
             ),
           ),
         ],
@@ -3115,8 +3229,12 @@ class JobOrderDetailScreen extends StatelessWidget {
     // Gene - Nov, 26, 2026: Prevent completing a job order unless it is actively started (unlocked).
     if (!job.isWorkUnlocked) return;
     */
+    /*
     // Gene - Dec, 8, 2026: require editable unlocked job before completing
     if (!_canActOnJob(job)) return;
+    */
+    // Gene - Dec, 13, 2026: require saved report plus finished timing before completing
+    if (!_canCompleteJob(job)) return;
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
@@ -3128,6 +3246,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     if (confirmed != true) return;
 
     final result = await jobsSignals.completeJob(job);
+    await jobsSignals.reloadFromLocal();
     if (!context.mounted) return;
 
     // The completion is written locally first and only then pushed. Reporting
