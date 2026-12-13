@@ -1,5 +1,5 @@
-Closed testing update (v1.0.4+89):
-- Added Teams and WorkAssignments support (team badges, Direct/Team filters, assignees & teammates on order details and profile).
-- Added LCP-NAP-PORT availability checks online and offline, disabling occupied ports ("In Use") with pre-submit validation.
+Closed testing update (v1.0.4+90):
+- Migrated JO/SO work clocks to Work Clocks v2 & PowerSync v15 (offline UTC sessions, multi-session history, pause reasons/notes, cancel voiding, team concurrency, and My Clock History).
+- Kept ports used in saved reports disabled on next reports, kept the JO list visible after Save Report, and unlocked Complete after Finish.
 
-Testers: please verify team-assigned orders, assignee filters, port availability badges, and disabled occupied ports on installs and relocations.
+Testers: please verify JO/SO Start & Finish clocks (online & offline), multi-session history, port disabling, and Complete flow.
