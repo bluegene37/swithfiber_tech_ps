@@ -1,6 +1,6 @@
-Closed testing update (v1.0.4):
-- Added a Staging/Live server switcher on Login (saved locally) with staging banner and server indicators.
-- Hid subscriber address, phone numbers, email, and landmarks on unstarted, rescheduled, and completed orders until started.
-- View-only locks on unstarted, rescheduled, and finished orders plus live sync and sign-out cache cleanup.
+Closed testing update (v1.0.4+88):
+- Updated sync and login for PowerSync v13 and the hardened gateway (gzip catalog sync, dynamic sync URL, proactive token refresh).
+- Blocked sign-out while offline updates or photos are still waiting to sync.
+- Hardened work timing error checks, offline session recovery, and on-demand history streams.
 
-Testers: please verify the Staging/Live toggle, pre-start contact/address lock, ticket updates, and sync.
+Testers: please verify login (Staging & Live), work timing, catalog sync, offline sign-out protection, and history loading.

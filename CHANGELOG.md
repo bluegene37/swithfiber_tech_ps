@@ -6,7 +6,7 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
-## [1.0.4] - 2026-12-12
+## [1.0.4] - 2026-12-13
 
 ### Added
 - **PowerSync v11 & RS256 Gateway Integration (Dual-Mode).** Connects to self-hosted PowerSync streaming and authenticated Gateway uploads when `POWERSYNC_ENDPOINT` and `POWERSYNC_GATEWAY_URL` are supplied via `--dart-define`, while remaining in local-only REST fallback mode when unset.
@@ -21,6 +21,7 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 ### Changed
 - **Android Google Play Release Hardening.** Added Android 12+ backup/transfer exclusion rules (`backup_rules.xml`, `data_extraction_rules.xml`), dark-mode Android 12+ splash style (`values-night-v31`), optional camera/GPS `<uses-feature>` declarations, explicit `SYMBOL_TABLE` native debug symbol config, Play Store `whatsnew-en-US` release notes, and named CI uploads in `release.yml` and `deploy-internal.yml`.
 - **Service Order Timing & Queue Grouping.** Standardized Service Order end-timing button label from *Stop* to *Finish* for parity with Job Orders, and grouped *Rescheduled* Job Orders and Service Orders under a bottom *Rescheduled* section.
+- **Offline Sign-Out Guard.** Blocked signing out from Settings and the initial sync screen while local edits (`ps_crud`) or queued photos (`pending_attachments`) have not synced yet.
 
 ### Fixed
 - **Fresh-Install Sync Deadlock & Work Timing Reliability.** Cleared stale keychain credentials on fresh installs so first-launch sync works without re-login, hardened single-active-order start locking across hidden/rescheduled jobs, and added synced start/end timestamp fallback in order timing history.
@@ -36,6 +37,7 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 - **View-Only Order Locks & Logout PII Cleanup.** Locked editing, work timing, status changes, completion reports, RADIUS toggles, navigation, calling/SMS, and copy actions on rescheduled, completed, and unstarted Job Orders and Service Orders (with top read-only notices and in-app cloud photo viewing); cleared saved report drafts on completion or reschedule; and wiped static subscriber caches, saved drafts, cached remote site photos, and local proof photos on sign-out or account switch.
 - **Pre-Start Address, Phone & Email Privacy Lock.** Hid subscriber street address, primary/alternate phone numbers, email, and landmarks across Job Order and Service Order cards, detail screens, map popups, history tiles, and dispatch alerts until the record is actively started, while keeping Barangay headers visible.
 - **CI Image Test Stability.** Replaced the fixed 250 ms wait in `lcp_nap_images_test.dart` with bounded polling inside `runAsync` so CI Android/iOS test gates do not flake.
+- **PowerSync v13 & Hardened Gateway Compatibility.** Enabled gzip lookup sync (`Accept-Encoding: gzip` with auto-decompression and `ETag`/`304`), prioritized dynamic `powersync.endpoint` from login and refresh responses, added single-flight proactive `< 15 min` token refresh, preserved local SQLite across offline `401` cold restarts, hardened timing order ID validation and `400`/`403 NOT_ASSIGNED`/`404` handling without logout, prevented duplicate gateway login calls on `502`/`503`/`429`, completed coalesced `ps_crud` batches before standalone attachments, and restored on-demand 15-minute TTL history stream subscriptions.
 
 ## [1.0.3] - 2026-11-07
 

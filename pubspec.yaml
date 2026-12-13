@@ -2,7 +2,9 @@ name: swithfiber_tech_ps
 description: "Native mobile application for Switch Fiber Field Technicians (PowerSync Architecture)."
 publish_to: 'none'
 
-version: 1.0.4+87
+# Gene - Dec, 13, 2026: bump build to 88 for TestFlight and Closed Testing
+# version: 1.0.4+87
+version: 1.0.4+88
 
 environment:
   sdk: ^3.5.0
