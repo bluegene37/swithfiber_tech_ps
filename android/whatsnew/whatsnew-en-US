@@ -1,6 +1,5 @@
-Closed testing update (v1.0.4+88):
-- Updated sync and login for PowerSync v13 and the hardened gateway (gzip catalog sync, dynamic sync URL, proactive token refresh).
-- Blocked sign-out while offline updates or photos are still waiting to sync.
-- Hardened work timing error checks, offline session recovery, and on-demand history streams.
+Closed testing update (v1.0.4+89):
+- Added Teams and WorkAssignments support (team badges, Direct/Team filters, assignees & teammates on order details and profile).
+- Added LCP-NAP-PORT availability checks online and offline, disabling occupied ports ("In Use") with pre-submit validation.
 
-Testers: please verify login (Staging & Live), work timing, catalog sync, offline sign-out protection, and history loading.
+Testers: please verify team-assigned orders, assignee filters, port availability badges, and disabled occupied ports on installs and relocations.

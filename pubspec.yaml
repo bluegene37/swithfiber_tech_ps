@@ -4,7 +4,9 @@ publish_to: 'none'
 
 # Gene - Dec, 13, 2026: bump build to 88 for TestFlight and Closed Testing
 # version: 1.0.4+87
-version: 1.0.4+88
+# Gene - Dec, 13, 2026: bump build to 89 for TestFlight and Closed Testing
+# version: 1.0.4+88
+version: 1.0.4+89
 
 environment:
   sdk: ^3.5.0
