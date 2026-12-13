@@ -16,6 +16,8 @@ import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/database/sql_values.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
+// Gene - Dec, 14, 2026: isolate draft storage in tempDir during widget tests
+import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/lookups_sync_service.dart';
@@ -120,11 +122,14 @@ void main() {
     tempDir = Directory.systemTemp.createTempSync('sf_v13_sync_test_');
     FlutterSecureStorage.setMockInitialValues({});
     PhotoStorageService.instance.setDirectoryForTesting(tempDir);
+    // Gene - Dec, 14, 2026: keep draft files inside tempDir so tests stay isolated
+    DraftStorageService.instance.resetForTesting(baseDir: tempDir);
   });
 
   tearDown(() async {
     ApiClient.blockNetworkForTesting = false;
     PhotoStorageService.instance.setDirectoryForTesting(null);
+    DraftStorageService.instance.resetForTesting();
     AuthSignals.instance.currentUser.value = null;
     AuthSignals.instance.clearReauthPrompt();
     AuthSignals.instance.rateLimitUntil.value = null;
@@ -142,6 +147,22 @@ void main() {
     );
     await db.initialize();
     return db;
+  }
+
+  // Gene - Dec, 14, 2026: poll real isolate work until a widget condition holds instead of fixed sleeps
+  Future<void> pumpUntil(
+    WidgetTester tester,
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 5),
+    Duration pollInterval = const Duration(milliseconds: 25),
+    Duration pumpStep = Duration.zero,
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    await tester.pump();
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await tester.runAsync(() => Future<void>.delayed(pollInterval));
+      await tester.pump(pumpStep);
+    }
   }
 
   group('PowerSync v13 & Hardened Gateway Verification', () {
@@ -752,7 +773,8 @@ void main() {
               clientSignature: 'data:image/png;base64,abc',
               startTimeStamp: DateTime.now().toUtc(),
               // Gene - Dec, 13, 2026: include finished timing so Complete job CTA is unlocked
-              endTimeStamp: DateTime.now().toUtc().add(const Duration(minutes: 10)),
+              endTimeStamp:
+                  DateTime.now().toUtc().add(const Duration(minutes: 10)),
               assignedEmail: 'juan@example.com',
             ),
             synced: true,
@@ -778,12 +800,21 @@ void main() {
             home: Scaffold(body: JobHistoryView(jobsSignals: jobsSignals)),
           ),
         );
+        /*
         for (var i = 0; i < 4; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
           await tester.pump();
         }
+        */
+        // Gene - Dec, 14, 2026: wait for history rows and ListView instead of a fixed 160ms sleep
+        await pumpUntil(
+          tester,
+          () =>
+              jobsSignals.allJobs.value.isNotEmpty &&
+              find.byType(ListView).evaluate().isNotEmpty,
+        );
         final listScroll = tester.state<ScrollableState>(
           find.descendant(
             of: find.byType(ListView),
@@ -804,12 +835,16 @@ void main() {
         if (loadMoreBtn.evaluate().isNotEmpty) {
           await tester.tap(loadMoreBtn);
         }
+        /*
         for (var i = 0; i < 4; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
           await tester.pump();
         }
+        */
+        // Gene - Dec, 14, 2026: wait for page 2 to finish loading and remove the Load more button
+        await pumpUntil(tester, () => loadMoreBtn.evaluate().isEmpty);
         await tester.scrollUntilVisible(
           find.text('History Tech 28'),
           200,
@@ -841,10 +876,17 @@ void main() {
             ),
           ),
         );
+        /*
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
         await tester.pump();
+        */
+        // Gene - Dec, 14, 2026: wait until job 3001 is present in signals before opening detail screen
+        await pumpUntil(
+          tester,
+          () => jobsSignals.allJobs.value.any((j) => j.id == 3001),
+        );
         await tester.tap(find.text('Open 3001'));
         await tester.pumpAndSettle();
         expect(find.byType(JobOrderDetailScreen), findsOneWidget);
@@ -852,12 +894,20 @@ void main() {
         await tester.tap(find.text('Complete job'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Complete'));
+        /*
         for (var i = 0; i < 4; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 50)),
           );
           await tester.pump();
         }
+        */
+        // Gene - Dec, 14, 2026: wait for completeJob, reloadFromLocal, and route pop instead of 200ms fixed wait
+        await pumpUntil(
+          tester,
+          () => find.byType(JobOrderDetailScreen).evaluate().isEmpty,
+          pumpStep: const Duration(milliseconds: 100),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(JobOrderDetailScreen), findsNothing);
         expect(find.text('Open 3001'), findsOneWidget);
@@ -1073,7 +1123,8 @@ void main() {
             bearerToken: '',
           ),
           throwsA(
-            isA<PowerSyncUploadException>().having((e) => e.statusCode, 'code', 401),
+            isA<PowerSyncUploadException>()
+                .having((e) => e.statusCode, 'code', 401),
           ),
         );
         expect(adapter.requests, isEmpty);
@@ -1081,7 +1132,14 @@ void main() {
         await db.execute(
           'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, assigned_email) '
           'VALUES (?, ?, ?, ?, ?, ?)',
-          ['401', 'JO-401', 'Timing Sub', 'Main St', 'Scheduled', 'tech@example.com'],
+          [
+            '401',
+            'JO-401',
+            'Timing Sub',
+            'Main St',
+            'Scheduled',
+            'tech@example.com'
+          ],
         );
         await db.execute(
           'INSERT INTO service_orders (id, account_number, full_name, contact_number, email_address, address, support_status, visit_status, concern, assigned_email) '
@@ -1189,7 +1247,8 @@ void main() {
           ),
           throwsA(isA<PowerSyncUploadException>()),
         );
-        expect(adapter.requests.single.headers['Idempotency-Key'], 'wcs-stop-401');
+        expect(
+            adapter.requests.single.headers['Idempotency-Key'], 'wcs-stop-401');
 
         await jobsSignals.dispose();
         soSignals.dispose();
@@ -1225,13 +1284,23 @@ void main() {
                 'fetchedAt': '2026-12-13T10:15:00.000',
                 'tables': {
                   'inventory_items': [
-                    {'id': 1, 'item_id': 'ITEM-1', 'name': 'Cable', 'quantity': 5}
+                    {
+                      'id': 1,
+                      'item_id': 'ITEM-1',
+                      'name': 'Cable',
+                      'quantity': 5
+                    }
                   ],
                   'inventory_categories': [
                     {'id': 2, 'name': 'Fiber'}
                   ],
                   'inventory_logs': [
-                    {'id': 3, 'item_id': 'ITEM-1', 'quantity': 1, 'status': 'Approved'}
+                    {
+                      'id': 3,
+                      'item_id': 'ITEM-1',
+                      'quantity': 1,
+                      'status': 'Approved'
+                    }
                   ],
                   'plans': [
                     {'id': 4, 'name': 'Fiber 200', 'amount': 1699.0}
@@ -1249,21 +1318,37 @@ void main() {
                     {'id': 8, 'name': 'LCP-Gzip-NAP-Gzip'}
                   ],
                   'ports': [
-                    {'id': 9, 'name': 'P01', 'created_by_user_id': 'tech@example.com'}
+                    {
+                      'id': 9,
+                      'name': 'P01',
+                      'created_by_user_id': 'tech@example.com'
+                    }
                   ],
                   'lcpnap_ports': [
-                    {'id': 10, 'name': 'P02', 'created_by_user_id': 'tech@example.com'}
+                    {
+                      'id': 10,
+                      'name': 'P02',
+                      'created_by_user_id': 'tech@example.com'
+                    }
                   ],
                   'routers': [
-                    {'id': 11, 'name': 'HG8145V5', 'brand': 'Huawei', 'model': 'HG8145V5'}
+                    {
+                      'id': 11,
+                      'name': 'HG8145V5',
+                      'brand': 'Huawei',
+                      'model': 'HG8145V5'
+                    }
                   ],
                 },
               };
               final compressed = gzip.encode(utf8.encode(jsonEncode(payload)));
               req.response.statusCode = HttpStatus.ok;
-              req.response.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-              req.response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
-              req.response.headers.set(HttpHeaders.varyHeader, 'Accept-Encoding');
+              req.response.headers
+                  .set(HttpHeaders.contentTypeHeader, 'application/json');
+              req.response.headers
+                  .set(HttpHeaders.contentEncodingHeader, 'gzip');
+              req.response.headers
+                  .set(HttpHeaders.varyHeader, 'Accept-Encoding');
               req.response.headers.set(HttpHeaders.etagHeader, '"gz-etag-v13"');
               req.response.add(compressed);
               await req.response.close();
@@ -1353,7 +1438,8 @@ void main() {
         }
         if (req.uri.path == '/api/JobOrders/303') {
           if (statusFor303 == 502) {
-            return _jsonResp({'error': 'Upstream gateway error'}, statusCode: 502);
+            return _jsonResp({'error': 'Upstream gateway error'},
+                statusCode: 502);
           }
           if (statusFor303 == 503) {
             return _jsonResp({'error': 'Service unavailable'}, statusCode: 503);
@@ -1371,9 +1457,21 @@ void main() {
           'INSERT INTO job_orders (id, ticket_number, customer_name, address, status) '
           'VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)',
           [
-            '301', 'JO-301', 'Sub 1', 'Addr 1', 'In Progress',
-            '302', 'JO-302', 'Sub 2', 'Addr 2', 'In Progress',
-            '304', 'JO-304', 'Sub 4', 'Addr 4', 'In Progress',
+            '301',
+            'JO-301',
+            'Sub 1',
+            'Addr 1',
+            'In Progress',
+            '302',
+            'JO-302',
+            'Sub 2',
+            'Addr 2',
+            'In Progress',
+            '304',
+            'JO-304',
+            'Sub 4',
+            'Addr 4',
+            'In Progress',
           ],
         );
 
@@ -1391,7 +1489,8 @@ void main() {
         await connector.uploadData(db);
         expect(await db.getNextCrudTransaction(), isNull);
         final conflicts = await appDb.syncConflictsDao.getUnresolved();
-        expect(conflicts.map((c) => c.reason).toSet(), {'REASSIGNED', 'CANCELLED'});
+        expect(conflicts.map((c) => c.reason).toSet(),
+            {'REASSIGNED', 'CANCELLED'});
 
         // Now verify sanitized 502 (no detail field) and 503 throw transient errors and do NOT complete ps_crud.
         await db.execute(
@@ -1548,14 +1647,18 @@ void main() {
           return _jsonResp({
             'email': 'tech@example.com',
             'token': 'gw-refreshed',
-            'tokenExpiresAt':
-                DateTime.now().toUtc().add(const Duration(hours: 2)).toIso8601String(),
+            'tokenExpiresAt': DateTime.now()
+                .toUtc()
+                .add(const Duration(hours: 2))
+                .toIso8601String(),
             'powersync': {
               'token': 'ps-refreshed',
               'userId': 'tech@example.com',
               'endpoint': 'https://sync-https.example.com',
-              'expiresAt':
-                  DateTime.now().toUtc().add(const Duration(minutes: 55)).toIso8601String(),
+              'expiresAt': DateTime.now()
+                  .toUtc()
+                  .add(const Duration(minutes: 55))
+                  .toIso8601String(),
             },
           });
         }
@@ -1568,26 +1671,35 @@ void main() {
           livePowerSyncEndpoint: 'https://compiled-fallback.example.com',
           livePowerSyncGatewayUrl: 'https://gateway.example.com',
         );
-        await env.switchMode(AppEnvironmentMode.live, disconnectPowerSync: false);
+        await env.switchMode(AppEnvironmentMode.live,
+            disconnectPowerSync: false);
 
         final storage = SecureStorageService.instance;
         await storage.write(AppConstants.keyPowerSyncGatewayToken, 'gw-old');
         await storage.write(
           AppConstants.keyPowerSyncGatewayTokenExpiresAt,
-          DateTime.now().toUtc().add(const Duration(minutes: 10)).toIso8601String(),
+          DateTime.now()
+              .toUtc()
+              .add(const Duration(minutes: 10))
+              .toIso8601String(),
         );
         await storage.write(AppConstants.keyPowerSyncToken, 'ps-old');
         await storage.write(
           AppConstants.keyPowerSyncTokenExpiresAt,
-          DateTime.now().toUtc().add(const Duration(minutes: 40)).toIso8601String(),
+          DateTime.now()
+              .toUtc()
+              .add(const Duration(minutes: 40))
+              .toIso8601String(),
         );
-        await storage.write(AppConstants.keyPowerSyncUserId, 'tech@example.com');
+        await storage.write(
+            AppConstants.keyPowerSyncUserId, 'tech@example.com');
         await storage.write(
           AppConstants.keyPowerSyncEndpoint,
           'https://dynamic-login.example.com',
         );
         env.setStoredPowerSyncEndpoint('https://dynamic-login.example.com');
-        expect(env.activePowerSyncEndpoint, 'https://dynamic-login.example.com');
+        expect(
+            env.activePowerSyncEndpoint, 'https://dynamic-login.example.com');
 
         final connector = SwitchFiberBackendConnector(
           gatewayClient: PowerSyncGatewayClient(
@@ -1605,10 +1717,18 @@ void main() {
         await db.execute(
           'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, assigned_email) '
           'VALUES (?, ?, ?, ?, ?, ?)',
-          ['777', 'JO-777', 'Offline 401 Sub', '777 Pine St', 'Completed', 'tech@example.com'],
+          [
+            '777',
+            'JO-777',
+            'Offline 401 Sub',
+            '777 Pine St',
+            'Completed',
+            'tech@example.com'
+          ],
         );
         final photoPath = await PhotoStorageService.instance
-            .savePendingMediaBytes(Uint8List.fromList([1, 2, 3]), extension: 'jpg');
+            .savePendingMediaBytes(Uint8List.fromList([1, 2, 3]),
+                extension: 'jpg');
         await appDb.pendingAttachmentsDao.upsert(
           entityType: 'job_orders',
           entityId: '777',
@@ -1626,7 +1746,8 @@ void main() {
             active: true,
           ).toJson(),
         ));
-        await storage.write(AppConstants.keyLastSyncedUserEmail, 'tech@example.com');
+        await storage.write(
+            AppConstants.keyLastSyncedUserEmail, 'tech@example.com');
 
         // Simulate 401 handler clearing bearer tokens while marking reauth_pending.
         await storage.clearTokensOnly(markReauthPending: true);
@@ -1691,7 +1812,8 @@ void main() {
                 .map((s) => s.subscription.name)
                 .toSet() ??
             const <String>{};
-        expect(initialStreams, isNot(contains('assigned_service_orders_history')));
+        expect(
+            initialStreams, isNot(contains('assigned_service_orders_history')));
       });
 
       await tester.pumpWidget(
