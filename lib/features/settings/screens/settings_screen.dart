@@ -34,6 +34,10 @@ import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/services/map_tiles.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
 import '../../service_orders/signals/service_orders_signals.dart';
+// Gene - Dec, 13, 2026: import team models, signals, and profile section for active teams on Settings screen
+import '../../teams/models/team_models.dart';
+import '../../teams/signals/teams_signals.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 
 /// Settings & Technician Terminal Diagnostics screen.
 class SettingsScreen extends StatefulWidget {
@@ -45,6 +49,7 @@ class SettingsScreen extends StatefulWidget {
   // Gene - Nov, 28, 2026: Optional SyncConflictsSignals and LookupsSyncService for Needs Review & ETag lookups refresh.
   final SyncConflictsSignals? syncConflictsSignals;
   final LookupsSyncService? lookupsSyncService;
+  final TeamsSignals? teamsSignals;
 
   const SettingsScreen({
     super.key,
@@ -54,6 +59,7 @@ class SettingsScreen extends StatefulWidget {
     this.lcpNapSignals,
     this.syncConflictsSignals,
     this.lookupsSyncService,
+    this.teamsSignals,
   });
 
   @override
@@ -919,6 +925,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ],
               );
+            },
+          ),
+
+          // Gene - Dec, 13, 2026: show active teams and teammates (with auth.teams fallback before first sync)
+          SignalBuilder(
+            builder: (context) {
+              final ts = widget.teamsSignals;
+              final teams = ts != null
+                  ? ts.myTeams.value
+                  : [
+                      for (final t in widget
+                              .authSignals.currentUser.value?.teams ??
+                          const [])
+                        UserTeamProfile(
+                          id: t.id,
+                          code: t.code,
+                          name: t.displayName,
+                          teamType: t.teamType,
+                          email: t.email,
+                          color: t.color,
+                          roleInTeam: t.roleInTeam,
+                        ),
+                    ];
+              return UserTeamsProfileSection(teams: teams);
             },
           ),
 

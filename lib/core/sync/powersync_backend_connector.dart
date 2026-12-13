@@ -22,6 +22,8 @@ import 'package:swithfiber_tech_ps/core/sync/powersync_gateway_client.dart';
 import 'package:swithfiber_tech_ps/core/utils/app_environment.dart';
 import 'package:swithfiber_tech_ps/core/utils/data_url.dart';
 import 'package:swithfiber_tech_ps/core/widgets/work_timing_bar.dart';
+// Gene - Dec, 13, 2026: import UserModel to merge refreshed v14 teams and numericUserId into stored session
+import 'package:swithfiber_tech_ps/features/auth/models/user_model.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
 import 'package:swithfiber_tech_ps/features/auth/signals/auth_signals.dart';
 
@@ -772,6 +774,31 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     if (result.powerSync != null) {
       await _persistPowerSyncToken(result.powerSync!);
     }
+    // Gene - Dec, 13, 2026: persist refreshed v14 teams and numericUserId into user session storage and AuthSignals
+    final hasTeamsKey = result.rawJson.containsKey('teams') ||
+        (result.rawJson['user'] is Map &&
+            (result.rawJson['user'] as Map).containsKey('teams'));
+    final psNumeric = result.powerSync?.numericUserId;
+    if (hasTeamsKey || (psNumeric != null && psNumeric > 0)) {
+      final rawSession = await _storage.getUserSession();
+      if (rawSession != null && rawSession.trim().isNotEmpty) {
+        try {
+          final existing = UserModel.fromRawJson(rawSession);
+          final updated = existing.copyWith(
+            numericUserId:
+                (psNumeric != null && psNumeric > 0) ? psNumeric : null,
+            teams: hasTeamsKey ? result.teams : null,
+          );
+          await _storage.saveUserSession(updated.toRawJson());
+        } catch (_) {}
+      }
+      if (identical(_storage, SecureStorageService.instance)) {
+        AuthSignals.instance.applyGatewaySessionMetadata(
+          numericUserId: psNumeric,
+          teams: hasTeamsKey ? result.teams : null,
+        );
+      }
+    }
   }
 
   Future<void> _persistPowerSyncToken(PowerSyncTokenResult result) async {
@@ -786,6 +813,13 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       await _storage.write(
         AppConstants.keyPowerSyncUserId,
         result.userId.trim().toLowerCase(),
+      );
+    }
+    // Gene - Dec, 13, 2026: store powersync.numericUserId when refreshed or minted
+    if (result.numericUserId != null && result.numericUserId! > 0) {
+      await _storage.write(
+        AppConstants.keyPowerSyncNumericUserId,
+        result.numericUserId.toString(),
       );
     }
     /*
@@ -849,12 +883,23 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     );
   }
 
+  /*
   static const Set<String> _strippedClientColumns = {
     'raw_json',
     'is_synced',
     'updated_at',
     'optical_power',
     'materials_used_json',
+  };
+  */
+  // Gene - Dec, 13, 2026: never upload assigned_team_id from client writes (managed dispatch-side in v14)
+  static const Set<String> _strippedClientColumns = {
+    'raw_json',
+    'is_synced',
+    'updated_at',
+    'optical_power',
+    'materials_used_json',
+    'assigned_team_id',
   };
 
   static final RegExp _legacyMaterialColumnRegex =
@@ -989,8 +1034,18 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       for (final kv in rawData.entries) {
         final key = kv.key;
         final value = kv.value;
+        /*
         if (key == 'id' ||
             _strippedClientColumns.contains(key) ||
+            _legacyMaterialColumnRegex.hasMatch(key)) {
+          continue;
+        }
+        */
+        // Gene - Dec, 13, 2026: skip assigned_email on JO/SO uploads so technician edits never clobber team/dispatch assignment
+        if (key == 'id' ||
+            _strippedClientColumns.contains(key) ||
+            ((entry.table == 'job_orders' || entry.table == 'service_orders') &&
+                key == 'assigned_email') ||
             _legacyMaterialColumnRegex.hasMatch(key)) {
           continue;
         }

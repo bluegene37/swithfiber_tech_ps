@@ -14,6 +14,10 @@ import '../../../core/widgets/status_rail_row.dart';
 import '../../../core/widgets/work_timing_bar.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
+// Gene - Dec, 13, 2026: import team assignment badge and TeamsSignals for SO card header badges
+import '../../teams/models/team_models.dart';
+import '../../teams/signals/teams_signals.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/service_order_model.dart';
 import '../screens/service_order_detail_screen.dart';
 import '../signals/service_orders_signals.dart';
@@ -589,6 +593,8 @@ class ServiceOrderCard extends StatefulWidget {
   final ServiceOrdersSignals signals;
   final LcpNapSignals? lcpNapSignals;
   final JobsSignals? jobsSignals;
+  final TeamsSignals? teamsSignals;
+  final OrderAssignmentSummary? assignmentSummary;
   final bool readOnly;
 
   const ServiceOrderCard({
@@ -597,6 +603,8 @@ class ServiceOrderCard extends StatefulWidget {
     required this.signals,
     this.lcpNapSignals,
     this.jobsSignals,
+    this.teamsSignals,
+    this.assignmentSummary,
     this.readOnly = false,
   });
 
@@ -639,6 +647,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
           signals: widget.signals,
           lcpNapSignals: widget.lcpNapSignals,
           jobsSignals: widget.jobsSignals,
+          teamsSignals: widget.teamsSignals ?? widget.signals.teamsSignals,
           readOnly: widget.readOnly || order.isHistory,
           initialOrder: order,
         ),
@@ -804,6 +813,16 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
     final isNew =
         !widget.readOnly && order.isScheduled && !signals.isOrderRead(order.id);
     final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+    final ts = widget.teamsSignals ?? signals.teamsSignals;
+    final resolvedAssignment = widget.assignmentSummary ??
+        (ts != null
+            ? ts.resolveOrderAssignment(
+                entityType: 'SERVICE_ORDER',
+                entityId: order.id,
+                assignedTeamId: order.assignedTeamId,
+                assignedEmail: order.assignedEmail,
+              )
+            : signals.resolveAssignment(order));
 
     return StatusRailRow(
       leading: distanceStr,
@@ -853,6 +872,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
               ],
             ),
           ),
+          if (!resolvedAssignment.isEmpty)
+            AssignmentBadge(summary: resolvedAssignment),
           if (!order.isSynced)
             const Icon(
               CupertinoIcons.cloud_upload,

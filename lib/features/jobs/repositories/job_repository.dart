@@ -19,6 +19,8 @@ import '../../../core/services/remote_photo_cache_service.dart';
 import '../../../core/sync/powersync_service.dart';
 // Gene - Nov, 25, 2026: Added shared timing helpers for Job Order Start/Finish tracking.
 import '../../../core/widgets/work_timing_bar.dart';
+// Gene - Dec, 13, 2026: import AuthSignals to stamp signed-in email into modified_by
+import '../../auth/signals/auth_signals.dart';
 import '../models/job_order_images_model.dart';
 import '../models/job_order_model.dart';
 import '../services/job_orders_api.dart';
@@ -474,6 +476,14 @@ class JobRepository {
     return syncWorker.syncPendingJobs();
   }
   */
+  // Gene - Dec, 13, 2026: resolve signed-in technician email for modified_by without touching assigned_email
+  String? _resolveModifiedBy([String? explicit]) {
+    final cleanExplicit = explicit?.trim() ?? '';
+    if (cleanExplicit.isNotEmpty) return cleanExplicit;
+    final authEmail = AuthSignals.instance.currentUser.value?.email.trim() ?? '';
+    return authEmail.isNotEmpty ? authEmail : null;
+  }
+
   // Gene - Nov, 30, 2026: Auto-finish active work timing and log WorkTimingHistoryDao on Job Order completion without blocking offline completion.
   Future<SyncResult> completeJob(
     int id, {
@@ -516,9 +526,20 @@ class JobRepository {
         isSynced: false,
       );
     }
+    /*
     await _dao.completeJob(
       id,
       assignedEmail: (email == null || email.isEmpty) ? null : email,
+      installedAt: existing?.dateInstalled ?? DateTime.now(),
+      startTimeStamp: start,
+      endTimeStamp: end,
+      isSynced: false,
+    );
+    */
+    // Gene - Dec, 13, 2026: record technician email in modified_by without overwriting assigned_email
+    await _dao.completeJob(
+      id,
+      modifiedBy: _resolveModifiedBy(email),
       installedAt: existing?.dateInstalled ?? DateTime.now(),
       startTimeStamp: start,
       endTimeStamp: end,
@@ -570,10 +591,19 @@ class JobRepository {
     final existing = await _dao.getJobById(id);
     // Gene - Dec, 8, 2026: ignore activation calls on rescheduled or already-finished jobs
     if (existing != null && existing.isViewOnlyOrder) return;
+    /*
     final email = technicianEmail?.trim();
     await _dao.activateJob(
       id,
       assignedEmail: (email == null || email.isEmpty) ? null : email,
+      installedAt: existing?.dateInstalled ?? DateTime.now(),
+      isSynced: false,
+    );
+    */
+    // Gene - Dec, 13, 2026: record technician email in modified_by without overwriting assigned_email
+    await _dao.activateJob(
+      id,
+      modifiedBy: _resolveModifiedBy(technicianEmail),
       installedAt: existing?.dateInstalled ?? DateTime.now(),
       isSynced: false,
     );
@@ -652,12 +682,24 @@ class JobRepository {
       );
     }
 
+    /*
     await _dao.updateStatusWithRemarks(
       id,
       status: status.wireValue,
       statusRemarks: status == JobStatus.rescheduled ? statusRemarks : '',
       startTimeStamp: start,
       endTimeStamp: end,
+      isSynced: false,
+    );
+    */
+    // Gene - Dec, 13, 2026: record signed-in technician email in modified_by on status change
+    await _dao.updateStatusWithRemarks(
+      id,
+      status: status.wireValue,
+      statusRemarks: status == JobStatus.rescheduled ? statusRemarks : '',
+      startTimeStamp: start,
+      endTimeStamp: end,
+      modifiedBy: _resolveModifiedBy(technicianEmail),
       isSynced: false,
     );
     if (status == JobStatus.rescheduled) {
@@ -697,17 +739,35 @@ class JobRepository {
   }
 
   /// Update the technician's on-site status locally and queue it for sync.
-  Future<void> updateFieldStatus(int id, String onsiteStatus) async {
-    await _dao.updateFieldStatus(id, onsiteStatus, isSynced: false);
+  Future<void> updateFieldStatus(
+    int id,
+    String onsiteStatus, {
+    String? technicianEmail,
+  }) async {
+    await _dao.updateFieldStatus(
+      id,
+      onsiteStatus,
+      modifiedBy: _resolveModifiedBy(technicianEmail),
+      isSynced: false,
+    );
     if (_isReplicatedMode()) return;
     await syncWorker.refreshPendingCount();
     unawaited(syncWorker.syncPendingJobs());
   }
 
   /// Update job status locally and trigger offline sync worker
-  Future<void> updateJobStatus(int id, String newStatus) async {
+  Future<void> updateJobStatus(
+    int id,
+    String newStatus, {
+    String? technicianEmail,
+  }) async {
     // 1. Instant local optimistic update (isSynced = false)
-    await _dao.updateJobStatus(id, newStatus, isSynced: false);
+    await _dao.updateJobStatus(
+      id,
+      newStatus,
+      modifiedBy: _resolveModifiedBy(technicianEmail),
+      isSynced: false,
+    );
     if (_isReplicatedMode()) return;
     await syncWorker.refreshPendingCount();
 
@@ -748,10 +808,19 @@ class JobRepository {
     if (!end.isAfter(start)) {
       end = start.add(const Duration(seconds: 1));
     }
+    /*
     await _dao.updateJobTiming(
       job.id,
       startTimeStamp: start,
       endTimeStamp: end,
+    );
+    */
+    // Gene - Dec, 13, 2026: stamp modified_by when finishing job timing
+    await _dao.updateJobTiming(
+      job.id,
+      startTimeStamp: start,
+      endTimeStamp: end,
+      modifiedBy: _resolveModifiedBy(),
     );
     try {
       await _api.updateTiming(
@@ -798,7 +867,16 @@ class JobRepository {
         now = prev.add(const Duration(seconds: 1));
       }
     }
+    /*
     await _dao.updateJobTiming(id, startTimeStamp: now, endTimeStamp: now);
+    */
+    // Gene - Dec, 13, 2026: stamp modified_by when recording job start time
+    await _dao.updateJobTiming(
+      id,
+      startTimeStamp: now,
+      endTimeStamp: now,
+      modifiedBy: _resolveModifiedBy(),
+    );
     final entryId = await timingHistory?.recordStart(
       orderType: WorkTimingEntry.orderTypeJobOrder,
       orderId: id,
@@ -888,10 +966,19 @@ class JobRepository {
     if (!end.isAfter(start)) {
       end = start.add(const Duration(seconds: 1));
     }
+    /*
     await _dao.updateJobTiming(
       job.id,
       startTimeStamp: start,
       endTimeStamp: end,
+    );
+    */
+    // Gene - Dec, 13, 2026: stamp modified_by when finishing job timing
+    await _dao.updateJobTiming(
+      job.id,
+      startTimeStamp: start,
+      endTimeStamp: end,
+      modifiedBy: _resolveModifiedBy(),
     );
     final entryId = await timingHistory?.recordFinish(
       orderType: WorkTimingEntry.orderTypeJobOrder,
@@ -1038,6 +1125,7 @@ class JobRepository {
     String? signedContractImage,
     String? houseFront,
     String? assignedEmail,
+    String? modifiedBy,
     Map<String, int>? materialsUsed,
   }) async {
     // Gene - Dec, 8, 2026: block saving completion reports on rescheduled or finished jobs
@@ -1046,6 +1134,8 @@ class JobRepository {
       throw StateError(
           'Cannot save a completion report for a rescheduled or completed job order.');
     }
+    // Gene - Dec, 13, 2026: record acting technician email in modified_by without overwriting assigned_email
+    final resolvedModifiedBy = _resolveModifiedBy(modifiedBy ?? assignedEmail);
     final photoStorage = PhotoStorageService.instance;
     final savedBox = await photoStorage.savePhotoLocally(boxReadingImage,
         tag: 'box_reading', entityId: id);
@@ -1087,7 +1177,11 @@ class JobRepository {
       portLabelImage: savedPort,
       signedContractImage: savedContract,
       houseFront: savedHouse,
+      /*
       assignedEmail: assignedEmail,
+      */
+      // Gene - Dec, 13, 2026: pass modifiedBy instead of overwriting assigned_email on completion report
+      modifiedBy: resolvedModifiedBy,
       materialsUsed: materialsUsed,
       isSynced: false,
     );
@@ -1123,6 +1217,7 @@ class JobRepository {
     String? signedContractImage,
     String? houseFront,
     String? assignedEmail,
+    String? modifiedBy,
     Map<String, int>? materialsUsed,
   }) async {
     // Gene - Dec, 8, 2026: block saving completion reports on rescheduled or finished jobs
@@ -1131,6 +1226,8 @@ class JobRepository {
       throw StateError(
           'Cannot save a completion report for a rescheduled or completed job order.');
     }
+    // Gene - Dec, 13, 2026: record acting technician email in modified_by without overwriting assigned_email
+    final resolvedModifiedBy = _resolveModifiedBy(modifiedBy ?? assignedEmail);
     final photoStorage = PhotoStorageService.instance;
     final savedBox = await photoStorage.savePhotoLocally(boxReadingImage,
         tag: 'box_reading', entityId: id);
@@ -1173,7 +1270,11 @@ class JobRepository {
       portLabelImage: savedPort,
       signedContractImage: savedContract,
       houseFront: savedHouse,
+      /*
       assignedEmail: assignedEmail,
+      */
+      // Gene - Dec, 13, 2026: pass modifiedBy instead of overwriting assigned_email on completion report
+      modifiedBy: resolvedModifiedBy,
       materialsUsed: materialsUsed,
       isSynced: false,
     );
@@ -1213,6 +1314,7 @@ class JobRepository {
     String? signedContractImage,
     String? houseFront,
     String? assignedEmail,
+    String? modifiedBy,
     Map<String, int>? materialsUsed,
   }) async {
     // Gene - Dec, 8, 2026: block saving completion reports on rescheduled or finished jobs
@@ -1221,6 +1323,8 @@ class JobRepository {
       throw StateError(
           'Cannot save a completion report for a rescheduled or completed job order.');
     }
+    // Gene - Dec, 13, 2026: record acting technician email in modified_by without overwriting assigned_email
+    final resolvedModifiedBy = _resolveModifiedBy(modifiedBy ?? assignedEmail);
     final photoStorage = PhotoStorageService.instance;
     /*
     final savedBox = await photoStorage.savePhotoLocally(boxReadingImage,
@@ -1268,7 +1372,11 @@ class JobRepository {
       portLabelImage: savedPort,
       signedContractImage: savedContract,
       houseFront: savedHouse,
+      /*
       assignedEmail: assignedEmail,
+      */
+      // Gene - Dec, 13, 2026: pass modifiedBy instead of overwriting assigned_email on completion report
+      modifiedBy: resolvedModifiedBy,
       materialsUsed: materialsUsed,
       isSynced: false,
     );
@@ -1343,7 +1451,11 @@ class JobRepository {
           visitBy: visitBy,
           visitWith: visitWith,
           speedtestImage: speedtestImage,
+          /*
           assignedEmail: assignedEmail,
+          */
+          // Gene - Dec, 13, 2026: pass modifiedBy instead of overwriting assigned_email on completion report
+          modifiedBy: resolvedModifiedBy,
           materialsUsed: materialsUsed,
           isSynced: false,
           omitPhotoColumns: true,
@@ -1431,7 +1543,11 @@ class JobRepository {
       portLabelImage: savedPort,
       signedContractImage: savedContract,
       houseFront: savedHouse,
+      /*
       assignedEmail: assignedEmail,
+      */
+      // Gene - Dec, 13, 2026: pass modifiedBy instead of overwriting assigned_email on completion report
+      modifiedBy: resolvedModifiedBy,
       materialsUsed: materialsUsed,
       isSynced: false,
     );

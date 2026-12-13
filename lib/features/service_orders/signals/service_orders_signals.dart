@@ -32,6 +32,9 @@ import '../../../core/widgets/work_timing_bar.dart';
 import '../../auth/signals/auth_signals.dart';
 // Gene - Nov, 29, 2026: Reuse HistoryRange from jobs_signals for Service Order finished-history date filtering parity.
 import '../../jobs/signals/jobs_signals.dart' show HistoryRange;
+// Gene - Dec, 13, 2026: import v14 team models and signals for team-aware scoping and filters
+import '../../teams/models/team_models.dart';
+import '../../teams/signals/teams_signals.dart';
 import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import '../services/service_orders_api.dart';
@@ -152,7 +155,11 @@ class ServiceOrdersSignals {
         _isReplicatedMode = isReplicatedMode ??
             (() => PowerSyncService.instance.isReplicatedMode) {
   */
+  // Gene - Dec, 13, 2026: optional TeamsSignals for v14 team and work_assignments scoping and badges
+  final TeamsSignals? teamsSignals;
+
   // Gene - Nov, 29, 2026: Accept optional clock parameter alongside existing DAOs and callbacks.
+  /*
   ServiceOrdersSignals({
     ServiceOrdersApi? api,
     this.dao,
@@ -168,6 +175,26 @@ class ServiceOrdersSignals {
         _storage = storage ?? SecureStorageService.instance,
         _isReplicatedMode = isReplicatedMode ??
             (() => PowerSyncService.instance.isReplicatedMode),
+        clock = clock ?? DateTime.now {
+  */
+  ServiceOrdersSignals({
+    ServiceOrdersApi? api,
+    this.dao,
+    this.onNewOrderAlert,
+    SecureStorageService? storage,
+    SyncErrorLogsDao? errorLog,
+    this.timingHistory,
+    this.pendingAttachments,
+    this.runInTransaction,
+    bool Function()? isReplicatedMode,
+    DateTime Function()? clock,
+    this.teamsSignals,
+  })  : api = api ?? ServiceOrdersApi(),
+        _storage = storage ?? SecureStorageService.instance,
+        _isReplicatedMode = isReplicatedMode ??
+            (() =>
+                PowerSyncService.instance.isInitialized &&
+                PowerSyncService.instance.isReplicatedMode),
         clock = clock ?? DateTime.now {
     if (dao != null) {
       /*
@@ -272,6 +299,7 @@ class ServiceOrdersSignals {
     );
   }
   */
+  /*
   // Gene - Nov, 29, 2026: Forward optional statusFilter, city, and search filters to ServiceOrdersDao.getHistoryOrdersPage.
   Future<List<ServiceOrderDto>> getHistoryOrdersPage({
     int limit = 50,
@@ -294,6 +322,32 @@ class ServiceOrdersSignals {
       city: city,
       search: search,
     );
+  }
+  */
+  // Gene - Dec, 13, 2026: keep replicated history unfiltered by email and scope local-only history via _matchesScope
+  Future<List<ServiceOrderDto>> getHistoryOrdersPage({
+    int limit = 50,
+    int offset = 0,
+    String? technicianEmail,
+    String? statusFilter,
+    String? city,
+    String? search,
+  }) async {
+    final activeDao = dao;
+    if (activeDao == null) return const [];
+    final effectiveEmail = onlyAssignedToMe.value
+        ? (technicianEmail ?? this.technicianEmail.value)
+        : null;
+    final rows = await activeDao.getHistoryOrdersPage(
+      limit: limit,
+      offset: offset,
+      technicianEmail: effectiveEmail,
+      statusFilter: statusFilter,
+      city: city,
+      search: search,
+    );
+    if (_isReplicatedMode()) return rows;
+    return rows.where(_matchesScope).toList();
   }
 
   /// Clear in-memory and disk service order photo caches (for tests, sync, or manual refresh).
@@ -461,7 +515,9 @@ class ServiceOrdersSignals {
     if (dao == null) return;
     _driftSubscription?.cancel();
     _driftSubscription = dao!.watchAllOrders().listen((rows) {
+      /*
       final email = technicianEmail.value?.trim();
+      */
 
       /*
       // Prune cached IDs if orders were removed from local cache
@@ -485,8 +541,12 @@ class ServiceOrdersSignals {
         }
         _knownOrderIds.addAll(rows.map((o) => o.id));
         for (final order in rows) {
+          /*
           final matchesTech =
               email == null || email.isEmpty || order.isAssignedTo(email);
+          */
+          // Gene - Dec, 13, 2026: match team and work_assignments orders on initial snapshot
+          final matchesTech = _matchesScope(order);
           if (matchesTech) {
             _myAssignedOrderIds.add(order.id);
           }
@@ -498,8 +558,12 @@ class ServiceOrdersSignals {
       // Check for newly added open orders or newly assigned orders
       final newOpenOrders = <ServiceOrderDto>[];
       for (final order in rows) {
+        /*
         final matchesTech =
             email == null || email.isEmpty || order.isAssignedTo(email);
+        */
+        // Gene - Dec, 13, 2026: include team-assigned repairs in new order alerts
+        final matchesTech = _matchesScope(order);
         final isNewSynced = !_knownOrderIds.contains(order.id);
         final isNewlyAssigned = _knownOrderIds.contains(order.id) &&
             !_myAssignedOrderIds.contains(order.id) &&
@@ -628,24 +692,21 @@ class ServiceOrdersSignals {
 
   /// Logged-in technician email for matching
   final technicianEmail = signal<String?>(null);
+  // Gene - Dec, 13, 2026: assignment filter bar selection (All / Direct / Team / specific team)
+  final assignmentFilter = signal<AssignmentFilter>(const AssignmentFilter.all());
+
+  void setAssignmentFilter(AssignmentFilter filter) {
+    assignmentFilter.value = filter;
+  }
 
   // Gene - Nov, 23, 2026: Sort mode signal (Priority vs Nearest) and base count before filters.
   final sortMode = signal<ServiceOrderSort>(ServiceOrderSort.priority);
 
   void setSortMode(ServiceOrderSort mode) => sortMode.value = mode;
 
-  /*
-  late final ReadonlySignal<int> baseOrdersCount = computed(() {
-    final onlyMe = onlyAssignedToMe.value;
-    final email = technicianEmail.value?.trim();
-    if (!onlyMe || email == null || email.isEmpty) {
-      return allOrders.value.length;
-    }
-    return allOrders.value.where((o) => o.isAssignedTo(email)).length;
-  });
-  */
   // Gene - Nov, 28, 2026: Exclude closed/completed Service Orders from baseOrdersCount so active Repairs counts match filteredOrders.
   late final ReadonlySignal<int> baseOrdersCount = computed(() {
+    /*
     final onlyMe = onlyAssignedToMe.value;
     final email = technicianEmail.value?.trim();
     return allOrders.value.where((o) {
@@ -658,32 +719,19 @@ class ServiceOrdersSignals {
       }
       return true;
     }).length;
+    */
+    // Gene - Dec, 13, 2026: count team-assigned open repairs via _matchesScope
+    return allOrders.value.where((o) => o.isOpen && _matchesScope(o)).length;
   });
 
   /// Total count of service orders visible to technician
   late final ReadonlySignal<int> totalCount =
       computed(() => filteredOrders.value.length);
 
-  /*
-  // Gene - Nov, 20, 2026: Count only unread open service orders scoped to the technician for the Repairs navigation bubble and launcher badge.
-  late final ReadonlySignal<int> unreadCount = computed(() {
-    final read = readOrderIds.value;
-    final onlyMe = onlyAssignedToMe.value;
-    final email = technicianEmail.value?.trim();
-    return allOrders.value.where((order) {
-      if (!order.isOpen) return false;
-      if (onlyMe &&
-          (email != null && email.isNotEmpty) &&
-          !order.isAssignedTo(email)) {
-        return false;
-      }
-      return !read.contains(order.id);
-    }).length;
-  });
-  */
   // Gene - Nov, 29, 2026: Exclude Rescheduled and closed service orders from unreadCount and unread NEW tags, matching Job Orders' unreadScheduledCount rule.
   late final ReadonlySignal<int> unreadCount = computed(() {
     final read = readOrderIds.value;
+    /*
     final onlyMe = onlyAssignedToMe.value;
     final email = technicianEmail.value?.trim();
     return allOrders.value.where((order) {
@@ -695,9 +743,18 @@ class ServiceOrdersSignals {
       }
       return !read.contains(order.id);
     }).length;
+    */
+    // Gene - Dec, 13, 2026: count unread team and direct repairs via _matchesScope
+    return allOrders.value
+        .where((order) =>
+            order.isScheduled &&
+            _matchesScope(order) &&
+            !read.contains(order.id))
+        .length;
   });
 
   // Gene - Nov, 29, 2026: Scheduled, Rescheduled, and Unsynced counts for Service Orders parity with JobsSignals.
+  /*
   bool _matchesScope(ServiceOrderDto order) {
     final onlyMe = onlyAssignedToMe.value;
     final email = technicianEmail.value?.trim();
@@ -708,6 +765,115 @@ class ServiceOrdersSignals {
       return false;
     }
     return true;
+  }
+  */
+  // Gene - Dec, 13, 2026: trust PowerSync server scoping in replicated mode and include team/work_assignments locally
+  bool _matchesScope(ServiceOrderDto order) {
+    if (!onlyAssignedToMe.value) return true;
+    if (_isReplicatedMode()) return true;
+    final email = technicianEmail.value?.trim() ?? '';
+    if (email.isEmpty) return true;
+    if (order.isAssignedTo(email)) return true;
+
+    final ts = teamsSignals;
+    if (ts != null) {
+      return ts.isOrderAssignedToCurrentUser(
+        entityType: 'SERVICE_ORDER',
+        entityId: order.id,
+        assignedTeamId: order.assignedTeamId,
+        assignedEmail: order.assignedEmail,
+        userEmail: email,
+        numericUserId:
+            AuthSignals.instance.currentUser.value?.effectiveNumericUserId,
+      );
+    }
+
+    final userTeams = AuthSignals.instance.currentUser.value?.teams ?? const [];
+    if (order.assignedTeamId != null &&
+        order.assignedTeamId! > 0 &&
+        userTeams.any((t) => t.id == order.assignedTeamId)) {
+      return true;
+    }
+    final assignedLower = order.assignedEmail?.trim().toLowerCase() ?? '';
+    if (assignedLower.isNotEmpty &&
+        userTeams.any(
+          (t) => (t.email?.trim().toLowerCase() ?? '') == assignedLower,
+        )) {
+      return true;
+    }
+    return false;
+  }
+
+  OrderAssignmentSummary resolveAssignment(ServiceOrderDto order) {
+    final ts = teamsSignals;
+    if (ts != null) {
+      return ts.resolveOrderAssignment(
+        entityType: 'SERVICE_ORDER',
+        entityId: order.id,
+        assignedTeamId: order.assignedTeamId,
+        assignedEmail: order.assignedEmail,
+      );
+    }
+    final user = AuthSignals.instance.currentUser.value;
+    final teams = user?.teams ?? const <UserTeamSummary>[];
+    if (order.assignedTeamId != null && order.assignedTeamId! > 0) {
+      final matched =
+          teams.where((t) => t.id == order.assignedTeamId).firstOrNull;
+      return OrderAssignmentSummary(
+        assignees: [
+          ResolvedAssignee(
+            assigneeType: 'TEAM',
+            isPrimary: true,
+            teamId: order.assignedTeamId,
+            teamCode: matched?.code,
+            teamName: matched?.displayName ?? 'Team #${order.assignedTeamId}',
+            teamType: matched?.teamType,
+            teamColor: matched?.color,
+            teamEmail: matched?.email,
+            isFallback: true,
+          ),
+        ],
+      );
+    }
+    final cleanEmail = order.assignedEmail?.trim() ?? '';
+    final lowerEmail = cleanEmail.toLowerCase();
+    if (lowerEmail.isEmpty) return const OrderAssignmentSummary();
+    final matchedTeam = teams
+        .where((t) => (t.email?.trim().toLowerCase() ?? '') == lowerEmail)
+        .firstOrNull;
+    if (matchedTeam != null) {
+      return OrderAssignmentSummary(
+        assignees: [
+          ResolvedAssignee(
+            assigneeType: 'TEAM',
+            isPrimary: true,
+            teamId: matchedTeam.id,
+            teamCode: matchedTeam.code,
+            teamName: matchedTeam.displayName,
+            teamType: matchedTeam.teamType,
+            teamColor: matchedTeam.color,
+            teamEmail: matchedTeam.email,
+            isFallback: true,
+          ),
+        ],
+      );
+    }
+    final myEmail =
+        (technicianEmail.value ?? user?.email ?? '').trim().toLowerCase();
+    final isMe = myEmail.isNotEmpty && lowerEmail == myEmail;
+    return OrderAssignmentSummary(
+      assignees: [
+        ResolvedAssignee(
+          assigneeType: 'USER',
+          isPrimary: true,
+          userId: isMe ? user?.effectiveNumericUserId : null,
+          userName: isMe ? (user?.fullName ?? cleanEmail) : cleanEmail,
+          userEmail: cleanEmail,
+          isCurrentUser: isMe,
+          isFallback: true,
+        ),
+      ],
+    );
   }
 
   late final ReadonlySignal<int> scheduledCount = computed(
@@ -943,19 +1109,12 @@ class ServiceOrdersSignals {
   late final ReadonlySignal<List<ServiceOrderDto>> completedOrders =
       computed(() {
     final query = searchQuery.value.trim().toLowerCase();
-    final onlyMe = onlyAssignedToMe.value;
-    final email = technicianEmail.value?.trim();
     return allOrders.value.where((order) {
       /*
       if (order.isOpen) return false;
       */
       // Gene - Nov, 30, 2026: Only include true finished/closed orders in completedOrders, excluding admin-triage non-open statuses.
-      if (!order.isHistory) return false;
-      if (onlyMe &&
-          (email != null && email.isNotEmpty) &&
-          !order.isAssignedTo(email)) {
-        return false;
-      }
+      if (!order.isHistory || !_matchesScope(order)) return false;
       if (query.isNotEmpty) {
         final matchAccount = order.accountNumber.toLowerCase().contains(query);
         final matchName = order.fullName.toLowerCase().contains(query);
@@ -1031,8 +1190,7 @@ class ServiceOrdersSignals {
     final query = searchQuery.value.trim().toLowerCase();
     final priority = priorityFilter.value.trim().toLowerCase();
     final concern = concernFilter.value.trim().toLowerCase();
-    final onlyMe = onlyAssignedToMe.value;
-    final email = technicianEmail.value?.trim();
+    final filter = assignmentFilter.value;
     final mode = sortMode.value;
     final myPos = LocationService.instance.lastKnownPosition;
 
@@ -1041,10 +1199,9 @@ class ServiceOrdersSignals {
     */
     // Gene - Nov, 28, 2026: Exclude closed/completed orders synced via history streams from the active Repairs queue.
     return allOrders.value.where((order) {
-      if (!order.isOpen) return false;
-      if (onlyMe &&
-          (email != null && email.isNotEmpty) &&
-          !order.isAssignedTo(email)) {
+      if (!order.isOpen || !_matchesScope(order)) return false;
+      if (filter.kind != AssignmentFilterKind.all &&
+          !filter.matches(resolveAssignment(order))) {
         return false;
       }
 
@@ -1183,8 +1340,14 @@ class ServiceOrdersSignals {
         }
       }
       final remoteList = await api.fetchServiceOrders();
+      /*
       final scopedList = (effectiveEmail != null && effectiveEmail.isNotEmpty)
           ? remoteList.where((dto) => dto.isAssignedTo(effectiveEmail)).toList()
+          : remoteList;
+      */
+      // Gene - Dec, 13, 2026: keep team-assigned repairs in REST fetch fallback using _matchesScope
+      final scopedList = (effectiveEmail != null && effectiveEmail.isNotEmpty)
+          ? remoteList.where(_matchesScope).toList()
           : remoteList;
 
       if (dao != null) {
@@ -1563,20 +1726,15 @@ class ServiceOrdersSignals {
 
   // Gene - Nov, 26, 2026: Expose currently started (in-progress) Service Order so other Service Orders and Job Orders hide Start.
   late final ReadonlySignal<ServiceOrderDto?> activeStartedOrder = computed(() {
-    final onlyMe = onlyAssignedToMe.value;
-    final email = technicianEmail.value?.trim();
     for (final order in allOrders.value) {
       /*
       if (!order.isOpen || !order.isTimingInProgress) continue;
       */
       // Gene - Nov, 28, 2026: Exclude Rescheduled orders from locking Start across active repairs.
-      if (!order.isOpen || order.isRescheduled || !order.isTimingInProgress) {
-        continue;
-      }
-      if (onlyMe &&
-          email != null &&
-          email.isNotEmpty &&
-          !order.isAssignedTo(email)) {
+      if (!order.isOpen ||
+          order.isRescheduled ||
+          !order.isTimingInProgress ||
+          !_matchesScope(order)) {
         continue;
       }
       return order;
@@ -1604,12 +1762,24 @@ class ServiceOrdersSignals {
         fallbackEmail: technicianEmail.value,
       );
 
+  /*
   // Gene - Nov, 26, 2026: Helpers to resolve technician identity/email metadata for Service Order audit fields.
   String? _resolveModifiedBy(ServiceOrderDto order) {
     final fullName = AuthSignals.instance.currentUser.value?.fullName.trim();
     if (fullName != null && fullName.isNotEmpty) return fullName;
     final email = technicianEmail.value?.trim();
     if (email != null && email.isNotEmpty) return email;
+    return order.modifiedBy;
+  }
+  */
+  // Gene - Dec, 13, 2026: record signed-in technician email in modifiedBy instead of display name
+  String? _resolveModifiedBy(ServiceOrderDto order) {
+    final authEmail = AuthSignals.instance.currentUser.value?.email.trim();
+    if (authEmail != null && authEmail.isNotEmpty) return authEmail;
+    final email = technicianEmail.value?.trim();
+    if (email != null && email.isNotEmpty) return email;
+    final fullName = AuthSignals.instance.currentUser.value?.fullName.trim();
+    if (fullName != null && fullName.isNotEmpty) return fullName;
     return order.modifiedBy;
   }
 

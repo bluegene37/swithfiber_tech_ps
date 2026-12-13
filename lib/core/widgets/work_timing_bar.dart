@@ -189,7 +189,12 @@ String resolveTimingUserId({String? override, String? fallbackEmail}) {
   if (explicit != null && explicit.isNotEmpty) return explicit;
   final user = AuthSignals.instance.currentUser.value;
   if (user != null) {
+    /*
     if (user.id > 0) return user.id.toString();
+    */
+    // Gene - Dec, 13, 2026: prefer effectiveNumericUserId so gateway powersync.numericUserId works even if login id differs
+    final numericId = user.effectiveNumericUserId;
+    if (numericId > 0) return numericId.toString();
     if (user.email.trim().isNotEmpty) return user.email.trim();
   }
   final email = fallbackEmail?.trim();

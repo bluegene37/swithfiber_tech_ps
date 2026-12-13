@@ -30,6 +30,9 @@ import '../../lcp_nap/models/lcp_nap_model.dart';
 */
 // Gene - Oct 13, 2026: Commented out unused lcp_nap_model import as nearest NAP details were decoupled from location card.
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
+// Gene - Dec, 13, 2026: import TeamsSignals and AssignedToSection for v14 JO detail assignees card
+import '../../teams/signals/teams_signals.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/job_order_model.dart';
 import '../signals/jobs_signals.dart';
 /*
@@ -63,6 +66,7 @@ class JobOrderDetailScreen extends StatelessWidget {
   final int jobId;
   final JobsSignals jobsSignals;
   final LcpNapSignals? lcpNapSignals;
+  final TeamsSignals? teamsSignals;
   final void Function(JobOrderDto job)? onOpenReport;
   final bool readOnly;
   final bool automaticallyImplyLeading;
@@ -72,6 +76,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     required this.jobId,
     required this.jobsSignals,
     this.lcpNapSignals,
+    this.teamsSignals,
     this.onOpenReport,
     this.readOnly = false,
     this.automaticallyImplyLeading = true,
@@ -128,8 +133,14 @@ class JobOrderDetailScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
+                      /*
                       isNotAssigned
                           ? 'This job order was reassigned to another technician.'
+                          : 'This job order has been completed or removed from your active queue.',
+                      */
+                      // Gene - Dec, 13, 2026: reflect either direct reassignment or team membership change on 403 NOT_ASSIGNED
+                      isNotAssigned
+                          ? 'This job order was reassigned or you are no longer on its assigned team.'
                           : 'This job order has been completed or removed from your active queue.',
                       style: context.text.bodySmall!.copyWith(
                         color: AppTheme.secondaryInkOf(context),
@@ -378,6 +389,26 @@ class JobOrderDetailScreen extends StatelessWidget {
               */
               _buildCustomerCard(context, job, isDark, canAct: _canActOnJob(job)),
               const SizedBox(height: 14),
+
+              // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
+              Builder(
+                builder: (context) {
+                  final ts = teamsSignals ?? jobsSignals.teamsSignals;
+                  final summary = ts != null
+                      ? ts.resolveOrderAssignment(
+                          entityType: 'JOB_ORDER',
+                          entityId: job.id,
+                          assignedTeamId: job.assignedTeamId,
+                          assignedEmail: job.assignedEmail,
+                        )
+                      : jobsSignals.resolveAssignment(job);
+                  if (summary.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: AssignedToSection(summary: summary),
+                  );
+                },
+              ),
 
               _buildLocationAndGpsCard(context, job, isDark),
               const SizedBox(height: 14),

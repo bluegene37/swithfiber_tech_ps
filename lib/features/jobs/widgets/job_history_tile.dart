@@ -4,6 +4,9 @@ import 'package:intl/intl.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_rail_row.dart';
+// Gene - Dec, 13, 2026: show AssignmentBadge on history rows when assignment metadata is present
+import '../../teams/models/team_models.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/job_order_model.dart';
 
 /// One row of the technician's done-job history, in the same anatomy as the
@@ -14,8 +17,14 @@ import '../models/job_order_model.dart';
 class JobHistoryTile extends StatelessWidget {
   final JobOrderDto job;
   final VoidCallback? onTap;
+  final OrderAssignmentSummary? assignmentSummary;
 
-  const JobHistoryTile({super.key, required this.job, this.onTap});
+  const JobHistoryTile({
+    super.key,
+    required this.job,
+    this.onTap,
+    this.assignmentSummary,
+  });
 
   static final _dateFormat = DateFormat('MMM d, yyyy');
   static final _dayFormat = DateFormat('MMM d');
@@ -95,6 +104,9 @@ class JobHistoryTile extends StatelessWidget {
           : leadingLabel(job),
       railColor: rail,
       statusInk: ink,
+      headerBadge: (assignmentSummary != null && !assignmentSummary!.isEmpty)
+          ? AssignmentBadge(summary: assignmentSummary!)
+          : null,
       title: job.customerName,
       subtitle: place.isEmpty ? null : place,
       data: job.ticketNumber,

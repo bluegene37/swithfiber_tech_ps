@@ -19,6 +19,10 @@ import '../../diagnostics/screens/work_timing_history_screen.dart';
 import '../../auth/signals/auth_signals.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
 import '../../service_orders/signals/service_orders_signals.dart';
+// Gene - Dec, 13, 2026: import v14 teams models, signals, and assignment widgets for JO badges and filter chips
+import '../../teams/models/team_models.dart';
+import '../../teams/signals/teams_signals.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/job_order_model.dart';
 import '../signals/jobs_signals.dart';
 import '../widgets/job_history_view.dart';
@@ -46,6 +50,7 @@ class JobOrdersScreen extends StatefulWidget {
   final AuthSignals? authSignals;
   final LcpNapSignals? lcpNapSignals;
   final ServiceOrdersSignals? serviceOrdersSignals;
+  final TeamsSignals? teamsSignals;
   final void Function(JobOrderDto job)? onSelectJobForDetails;
   final void Function(JobOrderDto job)? onSelectJobForReport;
 
@@ -55,6 +60,7 @@ class JobOrdersScreen extends StatefulWidget {
     this.authSignals,
     this.lcpNapSignals,
     this.serviceOrdersSignals,
+    this.teamsSignals,
     this.onSelectJobForDetails,
     this.onSelectJobForReport,
   });
@@ -165,6 +171,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           jobId: job.id,
           jobsSignals: widget.jobsSignals,
           lcpNapSignals: widget.lcpNapSignals,
+          teamsSignals: widget.teamsSignals ?? widget.jobsSignals.teamsSignals,
           onOpenReport: widget.onSelectJobForReport,
           /*
           readOnly: _showDone,
@@ -394,6 +401,8 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
                             jobId: _selectedJobId!,
                             jobsSignals: widget.jobsSignals,
                             lcpNapSignals: widget.lcpNapSignals,
+                            teamsSignals:
+                                widget.teamsSignals ?? widget.jobsSignals.teamsSignals,
                             onOpenReport: widget.onSelectJobForReport,
                             readOnly: _showDone,
                             automaticallyImplyLeading: false,
@@ -643,6 +652,46 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             ),
           ),
 
+        // Gene - Dec, 13, 2026: assignment filter bar (All, Direct, Team, or specific team) for v14 team-scoped queues
+        if (!_showDone && !_showMap)
+          SignalBuilder(
+            builder: (context) {
+              final ts = widget.teamsSignals ?? signals.teamsSignals;
+              final auth = widget.authSignals ?? AuthSignals.instance;
+              final teams = ts != null
+                  ? ts.myTeams.value
+                  : [
+                      for (final t in auth.currentUser.value?.teams ?? const [])
+                        UserTeamProfile(
+                          id: t.id,
+                          code: t.code,
+                          name: t.displayName,
+                          teamType: t.teamType,
+                          email: t.email,
+                          color: t.color,
+                          roleInTeam: t.roleInTeam,
+                        ),
+                    ];
+              final selected = signals.assignmentFilter.value;
+              final hasTeamJob = signals.allJobs.value.any(
+                (j) =>
+                    j.isOpen &&
+                    ((j.assignedTeamId != null && j.assignedTeamId! > 0) ||
+                        signals.resolveAssignment(j).hasTeamAssignment),
+              );
+              if (!hasTeamJob &&
+                  teams.isEmpty &&
+                  selected.kind == AssignmentFilterKind.all) {
+                return const SizedBox.shrink();
+              }
+              return AssignmentFilterBar(
+                selected: selected,
+                teams: teams,
+                onSelected: signals.setAssignmentFilter,
+              );
+            },
+          ),
+
         Expanded(child: _buildBody(context, signals)),
       ],
     );
@@ -686,6 +735,9 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           final query = _searchController.text.trim();
           if (query.isNotEmpty) {
             return _buildSearchEmptyState(signals, query);
+          }
+          if (signals.assignmentFilter.value.kind != AssignmentFilterKind.all) {
+            return _buildAssignmentFilterEmptyState(signals);
           }
           return _buildEmptyState(signals);
         }
@@ -930,6 +982,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             if (job.id != next?.id) job,
         ];
 
+        /*
         Widget buildRow(JobOrderDto job) => _JobRow(
               key: ValueKey('job_row_${job.id}'),
               job: job,
@@ -941,6 +994,31 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
               onTap: () => _openDetails(job),
               onOpenReport: () => _openReport(job),
             );
+        */
+        // Gene - Dec, 13, 2026: resolve team/direct assignment summary for each list row
+        Widget buildRow(JobOrderDto job) {
+          final ts = widget.teamsSignals ?? signals.teamsSignals;
+          final assignmentSummary = ts != null
+              ? ts.resolveOrderAssignment(
+                  entityType: 'JOB_ORDER',
+                  entityId: job.id,
+                  assignedTeamId: job.assignedTeamId,
+                  assignedEmail: job.assignedEmail,
+                )
+              : signals.resolveAssignment(job);
+          return _JobRow(
+            key: ValueKey('job_row_${job.id}'),
+            job: job,
+            jobsSignals: signals,
+            serviceOrdersSignals: widget.serviceOrdersSignals,
+            assignmentSummary: assignmentSummary,
+            isNew: job.jobStatus == JobStatus.scheduled &&
+                !readJobIds.contains(job.id),
+            onMarkRead: () => signals.markJobAsRead(job.id),
+            onTap: () => _openDetails(job),
+            onOpenReport: () => _openReport(job),
+          );
+        }
 
         List<Widget> buildRescheduledSection() {
           if (rescheduledJobs.isEmpty) return const <Widget>[];
@@ -1086,6 +1164,46 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
               'Choose a job from the list to view its details and workflow actions.',
               style: context.text.bodySmall,
               textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Gene - Dec, 13, 2026: empty state when Direct or Team chip filter hides all open jobs
+  Widget _buildAssignmentFilterEmptyState(JobsSignals signals) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.groups_outlined,
+              size: 32,
+              color: AppTheme.secondaryInkOf(context),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'No jobs for this assignment filter',
+              style: context.text.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Switch back to All to see direct and team dispatches.',
+              textAlign: TextAlign.center,
+              style: context.text.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  signals.setAssignmentFilter(const AssignmentFilter.all()),
+              icon: const Icon(CupertinoIcons.clear_circled, size: 20),
+              label: const Text('Show All Jobs'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(140, 48)),
             ),
           ],
         ),
@@ -1357,6 +1475,10 @@ class _JobRow extends StatelessWidget {
       leading: distanceLabelFor(job),
       railColor: rail,
       statusInk: ink,
+      headerBadge:
+          (widget.assignmentSummary != null && !widget.assignmentSummary!.isEmpty)
+              ? AssignmentBadge(summary: widget.assignmentSummary!)
+              : null,
       title: job.customerName,
       data: ticketLine(job),
       extra: Column(
@@ -1429,11 +1551,15 @@ class _JobRow extends StatefulWidget {
   });
   */
   // Gene - Nov, 28, 2026: Accept super.key so keyed test and list ordering assertions work across groupings.
+  // Gene - Dec, 13, 2026: optional v14 assignmentSummary shown via StatusRailRow.headerBadge
+  final OrderAssignmentSummary? assignmentSummary;
+
   const _JobRow({
     super.key,
     required this.job,
     this.jobsSignals,
     this.serviceOrdersSignals,
+    this.assignmentSummary,
     this.isNew = false,
     this.onMarkRead,
     required this.onTap,
@@ -1497,6 +1623,10 @@ class _JobRowState extends State<_JobRow> {
       leading: distanceLabelFor(job),
       railColor: rail,
       statusInk: ink,
+      headerBadge:
+          (widget.assignmentSummary != null && !widget.assignmentSummary!.isEmpty)
+              ? AssignmentBadge(summary: widget.assignmentSummary!)
+              : null,
       title: job.customerName,
       data: _JobRow.ticketLine(job),
       trailing: IconButton(
@@ -1568,6 +1698,10 @@ class _JobRowState extends State<_JobRow> {
       leading: distanceLabelFor(job),
       railColor: rail,
       statusInk: ink,
+      headerBadge:
+          (widget.assignmentSummary != null && !widget.assignmentSummary!.isEmpty)
+              ? AssignmentBadge(summary: widget.assignmentSummary!)
+              : null,
       title: job.customerName,
       data: _JobRow.ticketLine(job),
       /*

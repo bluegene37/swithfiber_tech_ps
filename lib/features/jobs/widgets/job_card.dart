@@ -4,6 +4,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+// Gene - Dec, 13, 2026: import team assignment badge widgets for JobCard
+import '../../teams/models/team_models.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/job_order_model.dart';
 import 'status_badge.dart';
 import '../../../core/services/map_navigation_service.dart';
@@ -15,8 +18,15 @@ import '../../../core/services/map_navigation_service.dart';
 class JobCard extends StatelessWidget {
   final JobOrderDto job;
   final VoidCallback? onTap;
+  // Gene - Dec, 13, 2026: optional team/direct assignment summary badge
+  final OrderAssignmentSummary? assignmentSummary;
 
-  const JobCard({super.key, required this.job, this.onTap});
+  const JobCard({
+    super.key,
+    required this.job,
+    this.onTap,
+    this.assignmentSummary,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -158,12 +168,18 @@ class JobCard extends StatelessWidget {
 
                     // Plan & NAP Badges Row
                     if (job.planName?.isNotEmpty == true ||
-                        napText != null) ...[
+                        napText != null ||
+                        (assignmentSummary != null &&
+                            !assignmentSummary!.isEmpty)) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (assignmentSummary != null &&
+                              !assignmentSummary!.isEmpty)
+                            AssignmentBadge(summary: assignmentSummary!),
                           if (job.planName?.isNotEmpty == true)
                             Container(
                               padding: const EdgeInsets.symmetric(

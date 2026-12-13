@@ -85,11 +85,14 @@ class ServiceOrdersDao {
     ];
     final params = <Object?>[];
 
+    /*
     final cleanEmail = technicianEmail?.trim().toLowerCase();
     if (cleanEmail != null && cleanEmail.isNotEmpty) {
       whereParts.add("LOWER(TRIM(COALESCE(assigned_email, ''))) = ?");
       params.add(cleanEmail);
     }
+    */
+    // Gene - Dec, 13, 2026: skip SQL assigned_email filter so v14 team-assigned tickets stay in history
 
     final cleanStatus = statusFilter?.trim().toLowerCase();
     if (cleanStatus == 'failed') {

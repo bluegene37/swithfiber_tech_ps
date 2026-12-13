@@ -202,6 +202,7 @@ class _JobHistoryViewState extends State<JobHistoryView> {
         builder: (_) => JobOrderDetailScreen(
           jobId: job.id,
           jobsSignals: widget.jobsSignals,
+          teamsSignals: widget.jobsSignals.teamsSignals,
           readOnly: true,
         ),
       ),
@@ -403,6 +404,8 @@ class _JobHistoryViewState extends State<JobHistoryView> {
                         final job = jobs[index];
                         return JobHistoryTile(
                           job: job,
+                          assignmentSummary:
+                              widget.jobsSignals.resolveAssignment(job),
                           onTap: () => _openDetails(job),
                         );
                       },

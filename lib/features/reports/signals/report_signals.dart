@@ -262,7 +262,13 @@ class ReportSignals {
         signedContractImage: _finalPhoto(job, JobPhoto.signedContract),
         houseFront: _finalPhoto(job, JobPhoto.houseFront),
         clientSignature: signature.value ?? job.clientSignature,
+        /*
         assignedEmail: (technicianEmail?.trim().isEmpty ?? true)
+            ? null
+            : technicianEmail!.trim(),
+        */
+        // Gene - Dec, 13, 2026: pass modifiedBy instead of overwriting assignedEmail
+        modifiedBy: (technicianEmail?.trim().isEmpty ?? true)
             ? null
             : technicianEmail!.trim(),
         materialsUsed: materialsUsed.value,

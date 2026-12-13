@@ -97,6 +97,24 @@ class AuthSignals {
     rateLimitUntil.value = null;
   }
 
+  // Gene - Dec, 13, 2026: apply refreshed numericUserId and teams into the live currentUser signal without disturbing session state
+  void applyGatewaySessionMetadata({
+    int? numericUserId,
+    List<UserTeamSummary>? teams,
+  }) {
+    final current = currentUser.value;
+    if (current == null) return;
+    final nextNumeric =
+        (numericUserId != null && numericUserId > 0)
+            ? numericUserId
+            : current.numericUserId;
+    final nextTeams = teams ?? current.teams;
+    currentUser.value = current.copyWith(
+      numericUserId: nextNumeric,
+      teams: nextTeams,
+    );
+  }
+
   Future<bool> reauthenticate({
     required String username,
     required String password,
@@ -151,6 +169,8 @@ import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
+// Gene - Dec, 13, 2026: import UserTeamSummary to update active teams in memory after gateway refresh
+import 'package:swithfiber_tech_ps/features/teams/models/team_models.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -380,6 +400,24 @@ class AuthSignals {
     rateLimitUntil.value = null;
   }
 
+  // Gene - Dec, 13, 2026: apply refreshed numericUserId and teams into the live currentUser signal without disturbing session state
+  void applyGatewaySessionMetadata({
+    int? numericUserId,
+    List<UserTeamSummary>? teams,
+  }) {
+    final current = currentUser.value;
+    if (current == null) return;
+    final nextNumeric =
+        (numericUserId != null && numericUserId > 0)
+            ? numericUserId
+            : current.numericUserId;
+    final nextTeams = teams ?? current.teams;
+    currentUser.value = current.copyWith(
+      numericUserId: nextNumeric,
+      teams: nextTeams,
+    );
+  }
+
   Future<bool> reauthenticate({
     required String username,
     required String password,
@@ -434,6 +472,7 @@ class AuthSignals {
       );
       if (epoch != _authEpoch || currentUser.value?.id != targetId) return;
 
+      /*
       if (updated.email.trim().isEmpty && previousEmail.isNotEmpty) {
         updated = UserModel(
           id: updated.id,
@@ -448,6 +487,16 @@ class AuthSignals {
           address: updated.address,
         );
       }
+      */
+      // Gene - Dec, 13, 2026: preserve email, numericUserId, and teams across /Users/{id} profile refreshes
+      final preservedEmail = updated.email.trim().isNotEmpty
+          ? updated.email.trim()
+          : (previousEmail.isNotEmpty ? current.email.trim() : '');
+      updated = updated.copyWith(
+        email: preservedEmail,
+        numericUserId: updated.numericUserId ?? current.numericUserId,
+        teams: updated.teams.isNotEmpty ? updated.teams : current.teams,
+      );
 
       await _storage.saveUserSession(updated.toRawJson());
       if (epoch != _authEpoch || currentUser.value?.id != targetId) return;

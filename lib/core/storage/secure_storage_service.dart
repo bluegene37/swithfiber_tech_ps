@@ -178,6 +178,8 @@ class SecureStorageService {
     await clearTokensOnly();
     await deleteUserSession();
     await delete(AppConstants.keyPowerSyncUserId);
+    // Gene - Dec, 13, 2026: clear numeric user ID on explicit logout or credential wipe
+    await delete(AppConstants.keyPowerSyncNumericUserId);
     await delete(AppConstants.keyPowerSyncEndpoint);
     await delete(AppConstants.keyLookupsEtag);
   }
@@ -208,6 +210,8 @@ class SecureStorageService {
     await clearTokensOnly(markReauthPending: false);
     await deleteUserSession();
     await delete(AppConstants.keyPowerSyncUserId);
+    // Gene - Dec, 13, 2026: clear numeric user ID on explicit logout or credential wipe
+    await delete(AppConstants.keyPowerSyncNumericUserId);
     await delete(AppConstants.keyPowerSyncEndpoint);
     await delete(AppConstants.keyLookupsEtag);
     await delete(AppConstants.keyReauthPending);

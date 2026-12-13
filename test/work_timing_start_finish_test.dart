@@ -1121,7 +1121,11 @@ void main() {
       expect(soApi.created.first['techId'], '42');
 
       final startedOrder = (await db.serviceOrdersDao.getOrderById(401))!;
+      /*
       expect(startedOrder.modifiedBy, 'Juan Tech');
+      */
+      // Gene - Dec, 13, 2026: v14 audit metadata records technician email in modified_by
+      expect(startedOrder.modifiedBy, 'tech42@example.com');
       expect(startedOrder.userEmail, 'tech42@example.com');
       expect(startedOrder.modifiedDate, isNotNull);
       expect(startedOrder.techModifiedDate, isNotNull);
@@ -1133,7 +1137,11 @@ void main() {
       final finishedOrder = (await db.serviceOrdersDao.getOrderById(401))!;
       final soPutJson = finishedOrder.toJson();
       expect(int.tryParse(soPutJson['duration'].toString()), isNotNull);
+      /*
       expect(soPutJson['modifiedBy'], 'Juan Tech');
+      */
+      // Gene - Dec, 13, 2026: v14 audit metadata records technician email in modified_by
+      expect(soPutJson['modifiedBy'], 'tech42@example.com');
       expect(soPutJson['userEmail'], 'tech42@example.com');
     });
 

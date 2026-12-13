@@ -12,9 +12,14 @@ import '../../../core/widgets/work_timing_bar.dart';
 // Gene - Nov, 26, 2026: Import WorkTimingEntry, WorkTimingHistoryScreen, and TodayGlancePanel for Job Order visual parity + timing history access.
 import '../../../core/database/models/work_timing_entry.dart';
 import '../../diagnostics/screens/work_timing_history_screen.dart';
+import '../../auth/signals/auth_signals.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../jobs/widgets/today_glance_panel.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
+// Gene - Dec, 13, 2026: import v14 teams models, signals, and assignment widgets for SO cards and filters
+import '../../teams/models/team_models.dart';
+import '../../teams/signals/teams_signals.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/service_order_model.dart';
 import '../screens/service_order_detail_screen.dart';
 import '../signals/service_orders_signals.dart';
@@ -29,6 +34,7 @@ class ServiceOrdersScreen extends StatefulWidget {
   // Gene - Nov, 23, 2026: Optional LcpNapSignals and JobsSignals forwarded to repair cards & detail screens, plus injectable mapTileProvider for tests.
   final LcpNapSignals? lcpNapSignals;
   final JobsSignals? jobsSignals;
+  final TeamsSignals? teamsSignals;
   final TileProvider? mapTileProvider;
 
   const ServiceOrdersScreen({
@@ -36,6 +42,7 @@ class ServiceOrdersScreen extends StatefulWidget {
     required this.signals,
     this.lcpNapSignals,
     this.jobsSignals,
+    this.teamsSignals,
     this.mapTileProvider,
   });
 
@@ -107,6 +114,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
           signals: widget.signals,
           lcpNapSignals: widget.lcpNapSignals,
           jobsSignals: widget.jobsSignals,
+          teamsSignals: widget.teamsSignals ?? widget.signals.teamsSignals,
           readOnly: _showFinished || order.isHistory,
           initialOrder: order,
         ),
@@ -934,6 +942,8 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                                   'All';
                                               signals.concernFilter.value =
                                                   'All';
+                                              signals.setAssignmentFilter(
+                                                  const AssignmentFilter.all());
                                               setState(() {});
                                             },
                                             child: const Text(
@@ -952,9 +962,17 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                             );
                           }
 
+                          /*
                           final hasFilters =
                               signals.priorityFilter.value != 'All' ||
                                   signals.concernFilter.value != 'All';
+                          */
+                          // Gene - Dec, 13, 2026: treat active Direct/Team filter chip as resettable filter in empty state
+                          final hasFilters =
+                              signals.priorityFilter.value != 'All' ||
+                                  signals.concernFilter.value != 'All' ||
+                                  signals.assignmentFilter.value.kind !=
+                                      AssignmentFilterKind.all;
 
                           /*
                           return Center(
@@ -1009,6 +1027,8 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                                   'All';
                                               signals.concernFilter.value =
                                                   'All';
+                                              signals.setAssignmentFilter(
+                                                  const AssignmentFilter.all());
                                               setState(() {});
                                             },
                                             child: const Text('Reset filters'),
@@ -1214,6 +1234,25 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                       signals: signals,
                                       lcpNapSignals: widget.lcpNapSignals,
                                       jobsSignals: widget.jobsSignals,
+                                      teamsSignals: widget.teamsSignals ??
+                                          signals.teamsSignals,
+                                      assignmentSummary: (widget.teamsSignals ??
+                                                  signals.teamsSignals) !=
+                                              null
+                                          ? (widget.teamsSignals ??
+                                                  signals.teamsSignals)!
+                                              .resolveOrderAssignment(
+                                              entityType: 'SERVICE_ORDER',
+                                              entityId: scheduledOrders[i].id,
+                                              assignedTeamId:
+                                                  scheduledOrders[i]
+                                                      .assignedTeamId,
+                                              assignedEmail:
+                                                  scheduledOrders[i]
+                                                      .assignedEmail,
+                                            )
+                                          : signals.resolveAssignment(
+                                              scheduledOrders[i]),
                                     ),
                                   ],
                                 ],
@@ -1235,6 +1274,25 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                       signals: signals,
                                       lcpNapSignals: widget.lcpNapSignals,
                                       jobsSignals: widget.jobsSignals,
+                                      teamsSignals: widget.teamsSignals ??
+                                          signals.teamsSignals,
+                                      assignmentSummary: (widget.teamsSignals ??
+                                                  signals.teamsSignals) !=
+                                              null
+                                          ? (widget.teamsSignals ??
+                                                  signals.teamsSignals)!
+                                              .resolveOrderAssignment(
+                                              entityType: 'SERVICE_ORDER',
+                                              entityId: rescheduledOrders[i].id,
+                                              assignedTeamId:
+                                                  rescheduledOrders[i]
+                                                      .assignedTeamId,
+                                              assignedEmail:
+                                                  rescheduledOrders[i]
+                                                      .assignedEmail,
+                                            )
+                                          : signals.resolveAssignment(
+                                              rescheduledOrders[i]),
                                     ),
                                   ],
                                 ],
@@ -1511,6 +1569,46 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                       ],
                     ],
                   ),
+                );
+              },
+            ),
+            // Gene - Dec, 13, 2026: show assignment filter bar after priority/concern only when teams or team orders exist
+            SignalBuilder(
+              builder: (context) {
+                final ts = widget.teamsSignals ?? signals.teamsSignals;
+                final teams = ts != null
+                    ? ts.myTeams.value
+                    : [
+                        for (final t
+                            in AuthSignals.instance.currentUser.value?.teams ??
+                                const [])
+                          UserTeamProfile(
+                            id: t.id,
+                            code: t.code,
+                            name: t.displayName,
+                            teamType: t.teamType,
+                            email: t.email,
+                            color: t.color,
+                            roleInTeam: t.roleInTeam,
+                          ),
+                      ];
+                final selected = signals.assignmentFilter.value;
+                final hasTeamOrder = signals.allOrders.value.any(
+                  (o) =>
+                      o.isOpen &&
+                      ((o.assignedTeamId != null && o.assignedTeamId! > 0) ||
+                          signals.resolveAssignment(o).hasTeamAssignment),
+                );
+                if (!hasTeamOrder &&
+                    teams.isEmpty &&
+                    selected.kind == AssignmentFilterKind.all) {
+                  return const SizedBox.shrink();
+                }
+                return AssignmentFilterBar(
+                  selected: selected,
+                  teams: teams,
+                  padding: const EdgeInsets.only(bottom: 4),
+                  onSelected: signals.setAssignmentFilter,
                 );
               },
             ),

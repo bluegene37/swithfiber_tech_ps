@@ -157,6 +157,8 @@ const List<Column> _jobOrdersColumns = [
   Column.text('item_quantity_9'),
   Column.text('item_name_10'),
   Column.text('item_quantity_10'),
+  // Gene - Dec, 13, 2026: add team assignment FK column for v14
+  Column.integer('assigned_team_id'),
   // Client metadata columns (null on server-replicated rows):
   Column.text('raw_json'),
   Column.integer('is_synced'),
@@ -168,6 +170,8 @@ const List<Index> _jobOrdersIndexes = [
   Index('job_onsite_status_idx', [IndexedColumn('onsite_status')]),
   Index('job_modified_date_idx', [IndexedColumn('modified_date')]),
   Index('job_assigned_email_idx', [IndexedColumn('assigned_email')]),
+  // Gene - Dec, 13, 2026: index assigned_team_id for team lookups on job_orders
+  Index('idx_jo_assigned_team_id', [IndexedColumn('assigned_team_id')]),
   Index('job_is_synced_idx', [IndexedColumn('is_synced')]),
 ];
 
@@ -298,6 +302,8 @@ const List<Index> _serviceOrdersIndexes = [
   Column.integer('item_quantity_9'),
   Column.text('item_name_10'),
   Column.integer('item_quantity_10'),
+  // Gene - Dec, 13, 2026: add team assignment FK column for v14
+  Column.integer('assigned_team_id'),
   // Client metadata columns (null on server-replicated rows):
   Column.text('raw_json'),
   Column.integer('is_synced'),
@@ -308,6 +314,8 @@ const List<Index> _serviceOrdersIndexes = [
   Index('so_visit_status_idx', [IndexedColumn('visit_status')]),
   Index('so_support_status_idx', [IndexedColumn('support_status')]),
   Index('so_assigned_email_idx', [IndexedColumn('assigned_email')]),
+  // Gene - Dec, 13, 2026: index assigned_team_id for team lookups on service_orders
+  Index('idx_so_assigned_team_id', [IndexedColumn('assigned_team_id')]),
   Index('so_is_synced_idx', [IndexedColumn('is_synced')]),
 ];
 
@@ -402,6 +410,7 @@ const Schema powerSyncReplicatedSchema = Schema([
   localIdMapTable,
 ]);
 */
+/*
 // Gene - Dec, 11, 2026: include local-only app_preferences table in both local-only and replicated schemas
 const Schema powerSyncSchema = Schema([
   jobOrdersTable,
@@ -447,6 +456,61 @@ const Schema powerSyncReplicatedSchema = Schema([
   syncConflictsTable,
   localIdMapTable,
   appPreferencesTable,
+]);
+*/
+// Gene - Dec, 13, 2026: add teams, team_members, work_assignments, and local-only users lookup table for v14
+const Schema powerSyncSchema = Schema([
+  jobOrdersTable,
+  serviceOrdersTable,
+  lcpNapLocationsTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+  teamsTable,
+  teamMembersTable,
+  workAssignmentsTable,
+  usersTable,
+]);
+
+const Schema powerSyncReplicatedSchema = Schema([
+  jobOrdersReplicatedTable,
+  serviceOrdersReplicatedTable,
+  lcpNapLocationsReplicatedTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+  teamsReplicatedTable,
+  teamMembersReplicatedTable,
+  workAssignmentsReplicatedTable,
+  usersTable,
 ]);
 
 /// Returns [powerSyncReplicatedSchema] when PowerSync cloud sync is active,
@@ -701,3 +765,102 @@ const Table appPreferencesTable = Table.localOnly(
     Column.text('updated_at'),
   ],
 );
+
+// Gene - Dec, 13, 2026: v14 teams, team_members, work_assignments synced CDC tables plus local-only users lookup table
+const List<Column> _teamsColumns = [
+  Column.text('code'),
+  Column.text('name'),
+  Column.text('team_type'),
+  Column.text('description'),
+  Column.text('email'),
+  Column.integer('leader_user_id'),
+  Column.text('color'),
+  Column.integer('is_active'),
+  Column.text('created_by'),
+  Column.text('created_date'),
+  Column.text('modified_by'),
+  Column.text('modified_date'),
+];
+
+const List<Index> _teamsIndexes = [
+  Index('idx_teams_code', [IndexedColumn('code')]),
+  Index('idx_teams_active', [IndexedColumn('is_active')]),
+];
+
+const Table teamsTable = Table.localOnly(
+  'teams',
+  _teamsColumns,
+  indexes: _teamsIndexes,
+);
+
+const Table teamsReplicatedTable = Table(
+  'teams',
+  _teamsColumns,
+  indexes: _teamsIndexes,
+);
+
+const List<Column> _teamMembersColumns = [
+  Column.integer('team_id'),
+  Column.integer('user_id'),
+  Column.text('role_in_team'),
+  Column.integer('is_active'),
+  Column.text('joined_date'),
+];
+
+const List<Index> _teamMembersIndexes = [
+  Index('idx_tm_team', [IndexedColumn('team_id')]),
+  Index('idx_tm_user', [IndexedColumn('user_id')]),
+];
+
+const Table teamMembersTable = Table.localOnly(
+  'team_members',
+  _teamMembersColumns,
+  indexes: _teamMembersIndexes,
+);
+
+const Table teamMembersReplicatedTable = Table(
+  'team_members',
+  _teamMembersColumns,
+  indexes: _teamMembersIndexes,
+);
+
+const List<Column> _workAssignmentsColumns = [
+  Column.text('entity_type'),
+  Column.integer('entity_id'),
+  Column.text('assignee_type'),
+  Column.integer('user_id'),
+  Column.integer('team_id'),
+  Column.integer('is_primary'),
+  Column.integer('is_active'),
+  Column.text('assigned_by'),
+  Column.text('assigned_at_utc'),
+];
+
+const List<Index> _workAssignmentsIndexes = [
+  Index('idx_wa_entity',
+      [IndexedColumn('entity_type'), IndexedColumn('entity_id')]),
+  Index('idx_wa_team', [IndexedColumn('team_id')]),
+  Index('idx_wa_user', [IndexedColumn('user_id')]),
+];
+
+const Table workAssignmentsTable = Table.localOnly(
+  'work_assignments',
+  _workAssignmentsColumns,
+  indexes: _workAssignmentsIndexes,
+);
+
+const Table workAssignmentsReplicatedTable = Table(
+  'work_assignments',
+  _workAssignmentsColumns,
+  indexes: _workAssignmentsIndexes,
+);
+
+const Table usersTable = Table.localOnly('users', [
+  Column.text('first_name'),
+  Column.text('last_name'),
+  Column.text('full_name'),
+  Column.text('username'),
+  Column.text('email'),
+  Column.integer('access_level_id'),
+  Column.integer('active'),
+]);

@@ -38,6 +38,8 @@ import 'features/service_orders/signals/service_orders_signals.dart';
 import 'features/settings/signals/settings_signals.dart';
 import 'features/shell/technician_shell.dart';
 import 'features/splash/screens/splash_screen.dart';
+// Gene - Dec, 13, 2026: import v14 TeamsSignals for team/work-assignment queries and UI
+import 'features/teams/signals/teams_signals.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,7 +78,16 @@ void main() async {
   await AppEnvironment.instance.restoreMode();
   final authSignals = AuthSignals.instance;
   // Gene - Dec, 13, 2026: share one AuthService instance so proactive <15m refresh stays single-flight across API, PowerSync, and lookups
-  final authService = AuthService();
+  final authService = AuthService(
+    onSessionRefreshed: (updatedUser) {
+      authSignals.applyGatewaySessionMetadata(
+        numericUserId: updatedUser.numericUserId,
+        teams: updatedUser.teams,
+      );
+    },
+  );
+  // Gene - Dec, 13, 2026: create TeamsSignals from v14 teams/team_members/work_assignments/users tables
+  final teamsSignals = TeamsSignals(database.teamsDao, authSignals);
   final lookupsSyncService = LookupsSyncService(
     lookupsDao: database.lookupsDao,
     authService: authService,
@@ -119,12 +130,23 @@ void main() async {
     database.pendingAttachmentsDao,
     database.writeTransaction,
   );
+  /*
   final serviceOrdersSignals = ServiceOrdersSignals(
     dao: database.serviceOrdersDao,
     errorLog: database.syncErrorLogsDao,
     timingHistory: database.workTimingHistoryDao,
     pendingAttachments: database.pendingAttachmentsDao,
     runInTransaction: database.writeTransaction,
+  );
+  */
+  // Gene - Dec, 13, 2026: pass teamsSignals into ServiceOrdersSignals for v14 team-aware scoping and badges
+  final serviceOrdersSignals = ServiceOrdersSignals(
+    dao: database.serviceOrdersDao,
+    errorLog: database.syncErrorLogsDao,
+    timingHistory: database.workTimingHistoryDao,
+    pendingAttachments: database.pendingAttachmentsDao,
+    runInTransaction: database.writeTransaction,
+    teamsSignals: teamsSignals,
   );
 
   // Gene - Nov, 28, 2026: Wire v12 DAOs and non-destructive 401 reauth callback into PowerSync connector.
@@ -156,7 +178,11 @@ void main() async {
   );
 
   // 2. Initialize Signals State Layer
+  /*
   final jobsSignals = JobsSignals(jobRepository);
+  */
+  // Gene - Dec, 13, 2026: pass teamsSignals into JobsSignals for v14 team-aware scoping and filters
+  final jobsSignals = JobsSignals(jobRepository, teamsSignals: teamsSignals);
   final lcpNapSignals = LcpNapSignals(lcpNapRepository);
 
   // 3. Apply the technician's configured API base URL before any request is
@@ -220,6 +246,7 @@ void main() async {
       syncConflictsSignals: syncConflictsSignals,
       lookupsSyncService: lookupsSyncService,
       pendingAttachmentsDao: database.pendingAttachmentsDao,
+      teamsSignals: teamsSignals,
       showSplash: true,
     ),
   );
@@ -233,6 +260,7 @@ class SwitchFiberTechApp extends StatelessWidget {
   final SyncConflictsSignals? syncConflictsSignals;
   final LookupsSyncService? lookupsSyncService;
   final PendingAttachmentsDao? pendingAttachmentsDao;
+  final TeamsSignals? teamsSignals;
   final bool showSplash;
   // Gene - Dec, 6, 2026: allow tests to shorten the initial sync gate timeout
   final Duration initialSyncSoftTimeout;
@@ -246,6 +274,7 @@ class SwitchFiberTechApp extends StatelessWidget {
     this.syncConflictsSignals,
     this.lookupsSyncService,
     this.pendingAttachmentsDao,
+    this.teamsSignals,
     this.showSplash = true,
     this.initialSyncSoftTimeout = const Duration(seconds: 20),
   });
@@ -297,6 +326,7 @@ class SwitchFiberTechApp extends StatelessWidget {
             syncConflictsSignals: syncConflictsSignals,
             lookupsSyncService: lookupsSyncService,
             pendingAttachmentsDao: pendingAttachmentsDao,
+            teamsSignals: teamsSignals,
             showSplash: showSplash,
             initialSyncSoftTimeout: initialSyncSoftTimeout,
           ),
@@ -320,6 +350,7 @@ class _RootView extends StatefulWidget {
   final SyncConflictsSignals? syncConflictsSignals;
   final LookupsSyncService? lookupsSyncService;
   final PendingAttachmentsDao? pendingAttachmentsDao;
+  final TeamsSignals? teamsSignals;
   final bool showSplash;
   final Duration initialSyncSoftTimeout;
 
@@ -331,6 +362,7 @@ class _RootView extends StatefulWidget {
     this.syncConflictsSignals,
     this.lookupsSyncService,
     this.pendingAttachmentsDao,
+    this.teamsSignals,
     required this.showSplash,
     required this.initialSyncSoftTimeout,
   });
@@ -444,6 +476,7 @@ class _RootViewState extends State<_RootView> {
                   syncConflictsSignals: widget.syncConflictsSignals,
                   lookupsSyncService: widget.lookupsSyncService,
                   pendingAttachmentsDao: widget.pendingAttachmentsDao,
+                  teamsSignals: widget.teamsSignals,
                 );
               },
             ),

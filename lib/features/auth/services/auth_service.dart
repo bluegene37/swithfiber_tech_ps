@@ -6,6 +6,8 @@ import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/sync/powersync_gateway_client.dart';
 // Gene - Dec, 11, 2026: sync dynamic PowerSync endpoint updates into AppEnvironment
 import '../../../core/utils/app_environment.dart';
+// Gene - Dec, 13, 2026: import team summary type for session persistence
+import '../../teams/models/team_models.dart';
 import '../models/user_model.dart';
 
 /// Raised when `POST /api/Auth/login` answers HTTP 429 (`RATE_LIMITED`).
@@ -28,11 +30,14 @@ class AuthService {
   final SecureStorageService _storage;
   // Gene - Nov, 27, 2026: Optional PowerSyncGatewayClient to acquire RS256 gateway/PowerSync tokens and canonical lowercase email on login.
   final PowerSyncGatewayClient _gateway;
+  // Gene - Dec, 13, 2026: optional callback so AuthSignals updates when refresh returns updated teams or numericUserId
+  void Function(UserModel updatedUser)? onSessionRefreshed;
 
   AuthService({
     ApiClient? api,
     SecureStorageService? storage,
     PowerSyncGatewayClient? gatewayClient,
+    this.onSessionRefreshed,
   })  : _api = api ?? ApiClient.instance,
         _storage = storage ?? SecureStorageService.instance,
         _gateway = gatewayClient ?? PowerSyncGatewayClient();
@@ -253,12 +258,15 @@ class AuthService {
     await _storage.clearTokensOnly(markReauthPending: false);
     await _storage.delete(AppConstants.keyReauthPending);
     await _storage.delete(AppConstants.keyPowerSyncUserId);
+    // Gene - Dec, 13, 2026: clear cached numericUserId when switching accounts or clearing sync tokens
+    await _storage.delete(AppConstants.keyPowerSyncNumericUserId);
     await _storage.delete(AppConstants.keyPowerSyncEndpoint);
     if (identical(_storage, SecureStorageService.instance)) {
       AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
     }
   }
 
+  /*
   UserModel _withResolvedEmail(UserModel user, String? resolvedEmail) {
     final cleanEmail = resolvedEmail?.trim() ?? '';
     if (user.email.trim().isNotEmpty || cleanEmail.isEmpty) return user;
@@ -273,6 +281,43 @@ class AuthService {
       menus: user.menus,
       contactNumber: user.contactNumber,
       address: user.address,
+    );
+  }
+  */
+  // Gene - Dec, 13, 2026: merge email, numericUserId, and active teams from gateway login/refresh onto UserModel
+  UserModel _mergeGatewayUser(
+    UserModel user,
+    GatewayLoginResult? gwResult, {
+    bool replaceTeamsWhenPresent = false,
+  }) {
+    final candidateEmail =
+        (gwResult?.email ?? gwResult?.powerSync?.userId)?.trim() ?? '';
+    final effectiveEmail =
+        user.email.trim().isNotEmpty ? user.email.trim() : candidateEmail;
+
+    final psNumericId = gwResult?.powerSync?.numericUserId;
+    final resolvedNumericId = (psNumericId != null && psNumericId > 0)
+        ? psNumericId
+        : (user.effectiveNumericUserId > 0 ? user.effectiveNumericUserId : null);
+
+    final hasTeamsKey = gwResult?.rawJson.containsKey('teams') == true ||
+        (gwResult?.rawJson['user'] is Map &&
+            (gwResult!.rawJson['user'] as Map).containsKey('teams'));
+    final gwTeams = gwResult?.teams ?? const <UserTeamSummary>[];
+    final List<UserTeamSummary> resolvedTeams;
+    if (replaceTeamsWhenPresent && hasTeamsKey) {
+      resolvedTeams = gwTeams;
+    } else if (gwTeams.isNotEmpty) {
+      resolvedTeams = gwTeams;
+    } else {
+      resolvedTeams = user.teams;
+    }
+
+    return user.copyWith(
+      id: user.id > 0 ? user.id : (resolvedNumericId ?? 0),
+      numericUserId: resolvedNumericId,
+      email: effectiveEmail,
+      teams: resolvedTeams,
     );
   }
 
@@ -317,6 +362,8 @@ class AuthService {
       await _storage.delete(AppConstants.keyPowerSyncToken);
       await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
       await _storage.delete(AppConstants.keyPowerSyncUserId);
+      // Gene - Dec, 13, 2026: clear stored numericUserId when powersync section is absent
+      await _storage.delete(AppConstants.keyPowerSyncNumericUserId);
       await _storage.delete(AppConstants.keyPowerSyncEndpoint);
       if (identical(_storage, SecureStorageService.instance)) {
         AppEnvironment.instance.setStoredPowerSyncEndpoint(null);
@@ -343,6 +390,15 @@ class AuthService {
       await _storage.write(AppConstants.keyPowerSyncUserId, normalizedUserId);
     } else {
       await _storage.delete(AppConstants.keyPowerSyncUserId);
+    }
+    // Gene - Dec, 13, 2026: save powersync.numericUserId from login and refresh payloads
+    if (ps.numericUserId != null && ps.numericUserId! > 0) {
+      await _storage.write(
+        AppConstants.keyPowerSyncNumericUserId,
+        ps.numericUserId.toString(),
+      );
+    } else {
+      await _storage.delete(AppConstants.keyPowerSyncNumericUserId);
     }
     /*
     if (ps.endpoint.isNotEmpty) {
@@ -400,9 +456,17 @@ class AuthService {
               'Your technician account is inactive. Please contact Dispatch.',
             );
           }
+          /*
           gwUser = _withResolvedEmail(
             gwUser,
             gwResult.email ?? gwResult.powerSync?.userId,
+          );
+          */
+          // Gene - Dec, 13, 2026: attach v14 teams and numericUserId immediately on gateway login
+          gwUser = _mergeGatewayUser(
+            gwUser,
+            gwResult,
+            replaceTeamsWhenPresent: true,
           );
           await _clearStaleSyncTokens();
           await _persistGatewayTokens(gwResult, alsoSaveAsJwt: true);
@@ -530,10 +594,20 @@ class AuthService {
         gwResult,
         alsoSaveAsJwt: token.isEmpty,
       );
+      /*
       user = _withResolvedEmail(
         user,
         gwResult.email ?? gwResult.powerSync?.userId,
       );
+      */
+      // Gene - Dec, 13, 2026: attach v14 teams and numericUserId when legacy login pairs with gateway login
+      user = _mergeGatewayUser(
+        user,
+        gwResult,
+        replaceTeamsWhenPresent: true,
+      );
+    } else if (user.numericUserId == null && user.id > 0) {
+      user = user.copyWith(numericUserId: user.id);
     }
 
     await _storage.saveUserSession(user.toRawJson());
@@ -561,7 +635,26 @@ class AuthService {
     if (bearer.isEmpty) return null;
     final refreshed = await _gateway.refreshSession(bearerToken: bearer);
     await _persistGatewayTokens(refreshed, alsoSaveAsJwt: true);
+    // Gene - Dec, 13, 2026: persist refreshed v14 teams and numericUserId into stored session
+    await _updateStoredSessionFromGateway(refreshed);
     return refreshed;
+  }
+
+  Future<void> _updateStoredSessionFromGateway(
+    GatewayLoginResult gwResult,
+  ) async {
+    final existingJson = await _storage.getUserSession();
+    if (existingJson == null || existingJson.trim().isEmpty) return;
+    try {
+      final existing = UserModel.fromRawJson(existingJson);
+      final updated = _mergeGatewayUser(
+        existing,
+        gwResult,
+        replaceTeamsWhenPresent: true,
+      );
+      await _storage.saveUserSession(updated.toRawJson());
+      onSessionRefreshed?.call(updated);
+    } catch (_) {}
   }
 
   // Gene - Dec, 13, 2026: single-flight proactive POST /api/Auth/refresh when less than 15 minutes remain
@@ -663,6 +756,7 @@ class AuthService {
             (await _storage.read(AppConstants.keyPowerSyncUserId))?.trim() ??
                 '';
         if (storedUserId.isNotEmpty) {
+          /*
           user = UserModel(
             id: user.id,
             username: user.username,
@@ -675,6 +769,24 @@ class AuthService {
             contactNumber: user.contactNumber,
             address: user.address,
           );
+          */
+          // Gene - Dec, 13, 2026: keep numericUserId and teams when filling missing email on cold start
+          user = user.copyWith(email: storedUserId);
+        }
+      }
+      // Gene - Dec, 13, 2026: restore stored numericUserId fallback if session JSON predates v14
+      if (user.numericUserId == null || user.numericUserId! <= 0) {
+        final storedNumeric = int.tryParse(
+          (await _storage.read(AppConstants.keyPowerSyncNumericUserId))
+                  ?.trim() ??
+              '',
+        );
+        final fallbackNumeric =
+            (storedNumeric != null && storedNumeric > 0)
+                ? storedNumeric
+                : (user.id > 0 ? user.id : null);
+        if (fallbackNumeric != null) {
+          user = user.copyWith(numericUserId: fallbackNumeric);
         }
       }
       return user;
@@ -747,6 +859,7 @@ class AuthService {
       throw Exception('Unexpected profile response from server.');
     }
     var user = UserModel.fromJson(data);
+    /*
     if (user.email.trim().isEmpty) {
       String? fallbackEmail;
       UserModel? existingUser;
@@ -781,6 +894,46 @@ class AuthService {
         );
       }
     }
+    */
+    // Gene - Dec, 13, 2026: keep stored numericUserId, teams, and fallback email when GET /api/Users/{id} omits them
+    UserModel? existingUser;
+    final existingJson = await _storage.getUserSession();
+    if (existingJson != null && existingJson.isNotEmpty) {
+      try {
+        existingUser = UserModel.fromRawJson(existingJson);
+      } catch (_) {}
+    }
+    final sameUser = existingUser != null &&
+        (existingUser.id == userId ||
+            existingUser.effectiveNumericUserId == userId);
+    String? resolvedEmail = user.email.trim();
+    if (resolvedEmail.isEmpty) {
+      if (sameUser) {
+        resolvedEmail = existingUser.email.trim();
+      }
+      if (resolvedEmail.isEmpty &&
+          (persistSession || existingUser == null || sameUser)) {
+        resolvedEmail =
+            (await _storage.read(AppConstants.keyPowerSyncUserId))?.trim() ??
+                '';
+      }
+    }
+    final storedNumeric = int.tryParse(
+      (await _storage.read(AppConstants.keyPowerSyncNumericUserId))?.trim() ??
+          '',
+    );
+    final resolvedNumericId = user.numericUserId ??
+        (sameUser ? existingUser.numericUserId : null) ??
+        ((storedNumeric != null && storedNumeric > 0) ? storedNumeric : null) ??
+        (user.id > 0 ? user.id : (userId > 0 ? userId : null));
+    final resolvedTeams = user.teams.isNotEmpty
+        ? user.teams
+        : (sameUser ? existingUser.teams : const <UserTeamSummary>[]);
+    user = user.copyWith(
+      email: resolvedEmail.isNotEmpty ? resolvedEmail : user.email,
+      numericUserId: resolvedNumericId,
+      teams: resolvedTeams,
+    );
     if (persistSession) {
       await _storage.saveUserSession(user.toRawJson());
     }

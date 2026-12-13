@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
+// Gene - Dec, 13, 2026: import UserTeamSummary for v14 auth login and refresh teams list
+import '../../features/teams/models/team_models.dart';
 import '../constants/app_constants.dart';
 import '../database/sql_values.dart';
 import '../network/api_client.dart';
@@ -68,6 +70,7 @@ class GatewayLookupsResult {
   }
 }
 
+/*
 /// PowerSync token payload returned by `GET /api/Auth/powersync-token` or
 /// nested under `powersync` in `POST /api/Auth/login`.
 class PowerSyncTokenResult {
@@ -143,6 +146,102 @@ class GatewayLoginResult {
           : (psMap is Map
               ? PowerSyncTokenResult.fromJson(Map<String, dynamic>.from(psMap))
               : null),
+    );
+  }
+}
+*/
+// Gene - Dec, 13, 2026: parse powersync.numericUserId and auth teams from v14 login and refresh responses
+class PowerSyncTokenResult {
+  final String token;
+  final String userId;
+  final int? numericUserId;
+  final String endpoint;
+  final DateTime? expiresAt;
+
+  const PowerSyncTokenResult({
+    required this.token,
+    required this.userId,
+    this.numericUserId,
+    required this.endpoint,
+    this.expiresAt,
+  });
+
+  factory PowerSyncTokenResult.fromJson(Map<String, dynamic> json) {
+    final rawToken = (json['token'] ?? '').toString().trim();
+    final rawUserId = (json['userId'] ?? json['user_id'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final numericId =
+        rowIntOrNull(json['numericUserId'] ?? json['numeric_user_id']);
+    final rawEndpoint = (json['endpoint'] ?? '').toString().trim();
+    final rawExp = json['expiresAt'] ?? json['expires_at'];
+    return PowerSyncTokenResult(
+      token: rawToken,
+      userId: rawUserId,
+      numericUserId: (numericId != null && numericId > 0) ? numericId : null,
+      endpoint: rawEndpoint,
+      expiresAt: rawExp == null ? null : DateTime.tryParse(rawExp.toString()),
+    );
+  }
+}
+
+/// Gateway login response returned by `POST /api/Auth/login`.
+class GatewayLoginResult {
+  final Map<String, dynamic> rawJson;
+  final String? email;
+  final String sessionToken;
+  final DateTime? tokenExpiresAt;
+  final PowerSyncTokenResult? powerSync;
+  final List<UserTeamSummary> teams;
+
+  const GatewayLoginResult({
+    required this.rawJson,
+    required this.email,
+    required this.sessionToken,
+    this.tokenExpiresAt,
+    this.powerSync,
+    this.teams = const [],
+  });
+
+  factory GatewayLoginResult.fromJson(Map<String, dynamic> json) {
+    String? emailStr = json['email']?.toString().trim();
+    if ((emailStr == null || emailStr.isEmpty) &&
+        json['user'] is Map<String, dynamic>) {
+      emailStr =
+          (json['user'] as Map<String, dynamic>)['email']?.toString().trim();
+    }
+    final normalizedEmail = (emailStr != null && emailStr.isNotEmpty)
+        ? emailStr.toLowerCase()
+        : null;
+
+    final sessionToken =
+        (json['token'] ?? json['accessToken'] ?? '').toString().trim();
+    final expRaw = json['tokenExpiresAt'] ?? json['token_expires_at'];
+    final psMap = json['powersync'];
+    final rawTeams = json['teams'] ??
+        (json['user'] is Map ? (json['user'] as Map)['teams'] : null);
+    final parsedTeams = <UserTeamSummary>[
+      if (rawTeams is List)
+        for (final item in rawTeams)
+          if (item is Map<String, dynamic>)
+            UserTeamSummary.fromJson(item)
+          else if (item is Map)
+            UserTeamSummary.fromJson(Map<String, dynamic>.from(item)),
+    ];
+
+    return GatewayLoginResult(
+      rawJson: json,
+      email: normalizedEmail,
+      sessionToken: sessionToken,
+      tokenExpiresAt:
+          expRaw == null ? null : DateTime.tryParse(expRaw.toString()),
+      powerSync: psMap is Map<String, dynamic>
+          ? PowerSyncTokenResult.fromJson(psMap)
+          : (psMap is Map
+              ? PowerSyncTokenResult.fromJson(Map<String, dynamic>.from(psMap))
+              : null),
+      teams: parsedTeams,
     );
   }
 }

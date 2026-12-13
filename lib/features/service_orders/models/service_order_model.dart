@@ -33,6 +33,8 @@ class ServiceOrderDto {
   final String? visitBy;
   final String? visitRemarks;
   final String? assignedEmail;
+  // Gene - Dec, 13, 2026: store assignedTeamId on ServiceOrderDto from v14 sync rows
+  final int? assignedTeamId;
   final DateTime? createdDate;
   final DateTime? dateInstalled;
 
@@ -107,6 +109,7 @@ class ServiceOrderDto {
     this.visitBy,
     this.visitRemarks,
     this.assignedEmail,
+    this.assignedTeamId,
     this.createdDate,
     this.dateInstalled,
     this.newRouterModemSN,
@@ -158,6 +161,7 @@ class ServiceOrderDto {
     this.visitWithOthers,
     this.visitRemarks,
     this.assignedEmail,
+    this.assignedTeamId,
     this.createdDate,
     this.dateInstalled,
     this.repairCategory,
@@ -220,6 +224,7 @@ class ServiceOrderDto {
     String? visitBy,
     String? visitRemarks,
     String? assignedEmail,
+    int? assignedTeamId,
     DateTime? createdDate,
     DateTime? dateInstalled,
     String? newRouterModemSN,
@@ -271,6 +276,7 @@ class ServiceOrderDto {
     String? visitWithOthers,
     String? visitRemarks,
     String? assignedEmail,
+    int? assignedTeamId,
     DateTime? createdDate,
     DateTime? dateInstalled,
     String? repairCategory,
@@ -332,6 +338,7 @@ class ServiceOrderDto {
       visitWithOthers: visitWithOthers ?? this.visitWithOthers,
       visitRemarks: visitRemarks ?? this.visitRemarks,
       assignedEmail: assignedEmail ?? this.assignedEmail,
+      assignedTeamId: assignedTeamId ?? this.assignedTeamId,
       createdDate: createdDate ?? this.createdDate,
       dateInstalled: dateInstalled ?? this.dateInstalled,
       repairCategory: repairCategory ?? this.repairCategory,
@@ -480,6 +487,8 @@ class ServiceOrderDto {
           rowText(row['visit_with_others']) ?? rawStr('visitWithOthers'),
       visitRemarks: rowText(row['visit_remarks']),
       assignedEmail: rowText(row['assigned_email']),
+      // Gene - Dec, 13, 2026: read assigned_team_id from service_orders row
+      assignedTeamId: rowIntOrNull(row['assigned_team_id']),
       createdDate: rowDate(row['created_date']),
       dateInstalled: rowDate(row['date_installed']),
       repairCategory:
@@ -704,6 +713,8 @@ class ServiceOrderDto {
       'visit_with_others': visitWithOthers,
       'visit_remarks': visitRemarks,
       'assigned_email': assignedEmail,
+      // Gene - Dec, 13, 2026: persist assigned_team_id in local service_orders table
+      'assigned_team_id': assignedTeamId,
       'created_date': dateText(createdDate),
       'date_installed': dateText(dateInstalled),
       'repair_category': repairCategory,
@@ -999,6 +1010,9 @@ class ServiceOrderDto {
       visitWithOthers: json['visitWithOthers']?.toString().trim(),
       visitRemarks: json['visitRemarks']?.toString().trim(),
       assignedEmail: json['assignedEmail']?.toString().trim(),
+      // Gene - Dec, 13, 2026: parse assignedTeamId from API service order JSON
+      assignedTeamId:
+          rowIntOrNull(json['assignedTeamId'] ?? json['assigned_team_id']),
       createdDate: parseDt(json['createdDate']),
       dateInstalled: parseDt(json['dateInstalled']),
       repairCategory: json['repairCategory']?.toString().trim(),
@@ -1179,6 +1193,9 @@ class ServiceOrderDto {
       'addressCoordinates': addressCoordinates,
       'serviceCharge': serviceCharge,
     });
+    // Gene - Dec, 13, 2026: never emit assignedTeamId from technician Service Order updates
+    map.remove('assignedTeamId');
+    map.remove('assigned_team_id');
 
     // Clear previous material slots from rawJson before writing current selections.
     map['itemName'] = null;

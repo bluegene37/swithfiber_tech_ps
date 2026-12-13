@@ -55,11 +55,14 @@ class JobOrdersDao {
     ];
     final params = <Object?>[];
 
+    /*
     final cleanEmail = technicianEmail?.trim().toLowerCase();
     if (cleanEmail != null && cleanEmail.isNotEmpty) {
       whereParts.add("LOWER(COALESCE(assigned_email, '')) = ?");
       params.add(cleanEmail);
     }
+    */
+    // Gene - Dec, 13, 2026: skip SQL assigned_email filter so v14 team-assigned orders remain visible in history
 
     final cleanStatus = statusFilter?.trim().toLowerCase();
     if (cleanStatus != null && cleanStatus.isNotEmpty && cleanStatus != 'all') {
@@ -153,28 +156,20 @@ class JobOrdersDao {
 
   /// Update the technician's on-site status, leaving the office-side `status`
   /// column untouched.
-  Future<void> updateFieldStatus(int id, String onsiteStatus,
-          {bool isSynced = false}) =>
-      _patch(id, {
-        'onsite_status': onsiteStatus,
-        'is_synced': boolInt(isSynced),
-      });
-
-  /// Move an open job between Scheduled and Rescheduled, with the reason
-  /// (or null to clear it), and queue the edit for sync.
-  /*
-  Future<void> updateStatusWithRemarks(
-    int id, {
-    required String status,
-    required String? statusRemarks,
+  Future<void> updateFieldStatus(
+    int id,
+    String onsiteStatus, {
+    String? modifiedBy,
     bool isSynced = false,
   }) =>
       _patch(id, {
-        'status': status,
-        'status_remarks': statusRemarks,
+        'onsite_status': onsiteStatus,
+        // Gene - Dec, 13, 2026: stamp modified_by when present for technician audit
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
         'is_synced': boolInt(isSynced),
       });
-  */
+
   // Gene - Dec, 8, 2026: allow setting start/end timestamps atomically when rescheduling an active job
   Future<void> updateStatusWithRemarks(
     int id, {
@@ -182,6 +177,7 @@ class JobOrdersDao {
     required String? statusRemarks,
     DateTime? startTimeStamp,
     DateTime? endTimeStamp,
+    String? modifiedBy,
     bool isSynced = false,
   }) =>
       _patch(id, {
@@ -189,47 +185,45 @@ class JobOrdersDao {
         'status_remarks': statusRemarks,
         if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
         if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
         'is_synced': boolInt(isSynced),
       });
 
-  Future<void> updateJobStatus(int id, String newStatus,
-          {bool isSynced = false}) =>
-      _patch(id, {'status': newStatus, 'is_synced': boolInt(isSynced)});
+  Future<void> updateJobStatus(
+    int id,
+    String newStatus, {
+    String? modifiedBy,
+    bool isSynced = false,
+  }) =>
+      _patch(id, {
+        'status': newStatus,
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
+        'is_synced': boolInt(isSynced),
+      });
 
   // Gene - Nov, 25, 2026: Persist Start/Finish work timing timestamps on a job_orders row.
   Future<void> updateJobTiming(
     int id, {
     DateTime? startTimeStamp,
     DateTime? endTimeStamp,
+    String? modifiedBy,
     bool? isSynced,
   }) =>
       _patch(id, {
         if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
         if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
         if (isSynced != null) 'is_synced': boolInt(isSynced),
       });
 
-  /// Complete a job: sets status to 'Completed', onsiteStatus to 'Done',
-  /// updates dateInstalled, and marks isSynced = false for sync.
-  /*
-  Future<void> completeJob(
-    int id, {
-    String? assignedEmail,
-    required DateTime installedAt,
-    bool isSynced = false,
-  }) =>
-      _patch(id, {
-        'status': 'Completed',
-        'onsite_status': 'Done',
-        if (assignedEmail != null) 'assigned_email': assignedEmail,
-        'date_installed': dateText(installedAt),
-        'is_synced': boolInt(isSynced),
-      });
-  */
   // Gene - Nov, 30, 2026: Persist optional start/end work timing timestamps when completing a Job Order so duration is accurate and active timing unlocks cleanly.
   Future<void> completeJob(
     int id, {
     String? assignedEmail,
+    String? modifiedBy,
     required DateTime installedAt,
     DateTime? startTimeStamp,
     DateTime? endTimeStamp,
@@ -239,6 +233,8 @@ class JobOrdersDao {
         'status': 'Completed',
         'onsite_status': 'Done',
         if (assignedEmail != null) 'assigned_email': assignedEmail,
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
         'date_installed': dateText(installedAt),
         if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
         if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
@@ -246,12 +242,10 @@ class JobOrdersDao {
       });
 
   /// Mark a job Activated: the technician's terminal stage.
-  ///
-  /// Records who activated it in [assignedEmail] (kept as-is when null) and
-  /// the install date, so the job lands in that technician's history.
   Future<void> activateJob(
     int id, {
     String? assignedEmail,
+    String? modifiedBy,
     required DateTime installedAt,
     bool isSynced = false,
   }) =>
@@ -259,6 +253,8 @@ class JobOrdersDao {
         'status': 'Activated',
         'onsite_status': 'Done',
         if (assignedEmail != null) 'assigned_email': assignedEmail,
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
         'date_installed': dateText(installedAt),
         'is_synced': boolInt(isSynced),
       });
@@ -518,6 +514,7 @@ class JobOrdersDao {
     String? signedContractImage,
     String? houseFront,
     String? assignedEmail,
+    String? modifiedBy,
     Map<String, int>? materialsUsed,
     bool isSynced = false,
     bool omitPhotoColumns = false,
@@ -530,7 +527,8 @@ class JobOrdersDao {
         planName != null ||
         connectionType != null ||
         visitBy != null ||
-        visitWith != null) {
+        visitWith != null ||
+        (modifiedBy != null && modifiedBy.trim().isNotEmpty)) {
       // Gene - Nov, 28, 2026: Read raw_json inside the active transaction when tx != null to prevent sqlite_async LockError.
       final existingRow = tx != null
           ? await tx.getOptional(
@@ -587,6 +585,9 @@ class JobOrdersDao {
       if (visitWith != null) {
         rawMap['visitWith'] = visitWith;
         rawMap['visit_with'] = visitWith;
+      }
+      if (modifiedBy != null && modifiedBy.trim().isNotEmpty) {
+        rawMap['modifiedBy'] = modifiedBy.trim();
       }
       updatedRawJson = jsonEncode(rawMap);
     }
@@ -659,6 +660,9 @@ class JobOrdersDao {
       if (status != null) 'status': status,
       'onsite_status': onsiteStatus,
       if (assignedEmail != null) 'assigned_email': assignedEmail,
+      // Gene - Dec, 13, 2026: stamp modified_by on completion report saves
+      if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+        'modified_by': modifiedBy.trim(),
       'onsite_remarks': onsiteRemarks,
       'optical_power': opticalPower,
       'modem_router_sn': modemRouterSN,

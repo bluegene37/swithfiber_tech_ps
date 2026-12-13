@@ -1,5 +1,7 @@
 // Gene - Nov, 28, 2026: DAO managing the 11 PowerSync v12 local-only lookup tables populated via GET /api/sync/lookups.
 import '../../../features/catalogs/models/catalog_model.dart';
+// Gene - Dec, 13, 2026: import LookupUserDto for the v14 users lookup table
+import '../../../features/teams/models/team_models.dart';
 import '../app_database.dart';
 import '../sql_values.dart';
 
@@ -8,6 +10,7 @@ class LookupsDao {
 
   LookupsDao(this._db);
 
+  /*
   static const List<String> allTableNames = [
     'inventory_items',
     'inventory_categories',
@@ -20,6 +23,22 @@ class LookupsDao {
     'ports',
     'lcpnap_ports',
     'routers',
+  ];
+  */
+  // Gene - Dec, 13, 2026: add users as the 12th local-only lookup table synced from GET /api/sync/lookups
+  static const List<String> allTableNames = [
+    'inventory_items',
+    'inventory_categories',
+    'inventory_logs',
+    'plans',
+    'lcp',
+    'nap',
+    'vlans',
+    'lcpnap',
+    'ports',
+    'lcpnap_ports',
+    'routers',
+    'users',
   ];
 
   static const Map<String, List<String>> tableColumns = {
@@ -129,9 +148,20 @@ class LookupsDao {
       'modified_by',
       'modified_date',
     ],
+    // Gene - Dec, 13, 2026: v14 users lookup columns (password is never synced or stored)
+    'users': [
+      'id',
+      'first_name',
+      'last_name',
+      'full_name',
+      'username',
+      'email',
+      'access_level_id',
+      'active',
+    ],
   };
 
-  /// Atomically replaces all 11 lookup tables inside a single writeTransaction.
+  /// Atomically replaces all 12 lookup tables inside a single writeTransaction.
   Future<void> replaceAllLookups(
     Map<String, List<Map<String, dynamic>>> tables,
   ) async {
@@ -173,6 +203,7 @@ class LookupsDao {
       lowerMap[_canonicalKey(entry.key)] = entry.value;
     }
 
+    /*
     final values = <Object?>[];
     for (final col in cols) {
       if (col == 'id') {
@@ -184,6 +215,42 @@ class LookupsDao {
         continue;
       }
       final val = lowerMap[col.replaceAll('_', '')] ?? raw[col];
+      values.add(_coerceColumnValue(table, col, val));
+    }
+    return values;
+    */
+    // Gene - Dec, 13, 2026: map users field aliases (fname/lname/isactive) and derive full_name if omitted
+    final values = <Object?>[];
+    for (final col in cols) {
+      if (col == 'id') {
+        final rawId = lowerMap['id'] ??
+            lowerMap['${table}_id'] ??
+            lowerMap['itemid'] ??
+            (table == 'users' ? lowerMap['userid'] : null) ??
+            'row_$rowIndex';
+        values.add(rawId.toString());
+        continue;
+      }
+      var val = lowerMap[col.replaceAll('_', '')] ?? raw[col];
+      if (table == 'users') {
+        if (val == null && col == 'first_name') {
+          val = lowerMap['fname'];
+        } else if (val == null && col == 'last_name') {
+          val = lowerMap['lname'];
+        } else if (val == null && col == 'active') {
+          val = lowerMap['isactive'];
+        } else if (col == 'full_name' &&
+            (val == null || val.toString().trim().isEmpty)) {
+          final first =
+              (lowerMap['firstname'] ?? lowerMap['fname'] ?? '').toString().trim();
+          final last =
+              (lowerMap['lastname'] ?? lowerMap['lname'] ?? '').toString().trim();
+          final joined = '$first $last'.trim();
+          val = joined.isNotEmpty
+              ? joined
+              : (lowerMap['username'] ?? lowerMap['email']);
+        }
+      }
       values.add(_coerceColumnValue(table, col, val));
     }
     return values;
@@ -206,8 +273,28 @@ class LookupsDao {
     }
     */
     // Gene - Nov, 28, 2026: Store ports user IDs as text and keep integer lookup counts coerced cleanly; preserve naive Manila timestamps verbatim.
+    /*
     if (col == 'quantity' || col == 'discount_id') {
       return rowIntOrNull(val);
+    }
+    */
+    // Gene - Dec, 13, 2026: coerce users.access_level_id and active (bool/int/string) as integer columns
+    if (col == 'quantity' ||
+        col == 'discount_id' ||
+        col == 'access_level_id') {
+      return rowIntOrNull(val);
+    }
+    if (col == 'active') {
+      if (val is bool) return val ? 1 : 0;
+      if (val is num) return val != 0 ? 1 : 0;
+      final normalized = val.toString().trim().toLowerCase();
+      if (normalized == 'true' || normalized == '1' || normalized == 'yes') {
+        return 1;
+      }
+      if (normalized == 'false' || normalized == '0' || normalized == 'no') {
+        return 0;
+      }
+      return rowIntOrNull(val) ?? 1;
     }
     return val.toString();
   }
@@ -302,11 +389,36 @@ class LookupsDao {
     ];
   }
 
+  /*
   Future<List<Map<String, Object?>>> getRawTable(String tableName) {
     if (!allTableNames.contains(tableName)) {
       throw ArgumentError('Unsupported lookup table: $tableName');
     }
     return _db.getAll('SELECT * FROM $tableName ORDER BY name ASC');
+  }
+  */
+  // Gene - Dec, 13, 2026: support users and inventory_logs ordering in getRawTable and add typed getUsers()
+  Future<List<Map<String, Object?>>> getRawTable(String tableName) {
+    if (!allTableNames.contains(tableName)) {
+      throw ArgumentError('Unsupported lookup table: $tableName');
+    }
+    if (tableName == 'users') {
+      return _db.getAll(
+        "SELECT * FROM users ORDER BY LOWER(COALESCE(NULLIF(TRIM(full_name), ''), username, email, '')) ASC",
+      );
+    }
+    if (tableName == 'inventory_logs') {
+      return _db
+          .getAll('SELECT * FROM inventory_logs ORDER BY created_date DESC');
+    }
+    return _db.getAll('SELECT * FROM $tableName ORDER BY name ASC');
+  }
+
+  Future<List<LookupUserDto>> getUsers() async {
+    final rows = await _db.getAll(
+      "SELECT * FROM users ORDER BY LOWER(COALESCE(NULLIF(TRIM(full_name), ''), username, email, '')) ASC",
+    );
+    return [for (final r in rows) LookupUserDto.fromRow(r)];
   }
 
   Future<List<Map<String, Object?>>> getVlans() => getRawTable('vlans');

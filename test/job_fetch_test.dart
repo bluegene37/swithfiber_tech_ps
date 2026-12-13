@@ -420,7 +420,13 @@ void main() {
     expect(body['status'], JobStatus.activated.wireValue);
     expect(body['status'], 'Activated');
     expect(body['onsiteStatus'], 'Done');
+    /*
     expect(body['assignedEmail'], 'me@switchfiber.ph');
+    */
+    // Gene - Dec, 13, 2026: v14 preserves assignedEmail and records technician email in modifiedBy
+    expect(body['assignedEmail'], '');
+    expect(body['modifiedBy'], 'me@switchfiber.ph');
+    expect(body.containsKey('assignedTeamId'), isFalse);
     expect(body.containsKey('createdBy'), isTrue,
         reason: 'fields the app does not model still round-trip');
     expect(signals.allJobs.value.firstWhere((j) => j.id == 2).isSynced, isTrue);

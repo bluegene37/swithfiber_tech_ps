@@ -443,6 +443,7 @@ class _ServiceOrderHistoryViewState extends State<ServiceOrderHistoryView> {
           signals: widget.signals,
           lcpNapSignals: widget.lcpNapSignals,
           jobsSignals: widget.jobsSignals,
+          teamsSignals: widget.signals.teamsSignals,
           readOnly: true,
           initialOrder: order,
         ),
@@ -760,6 +761,7 @@ class _ServiceOrderHistoryViewState extends State<ServiceOrderHistoryView> {
                       final order = orders[index];
                       return ServiceOrderHistoryTile(
                         order: order,
+                        assignmentSummary: signals.resolveAssignment(order),
                         onTap: () => _openDetails(order),
                       );
                     },

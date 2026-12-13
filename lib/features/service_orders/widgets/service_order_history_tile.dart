@@ -5,16 +5,21 @@ import 'package:intl/intl.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/status_rail_row.dart';
+// Gene - Dec, 13, 2026: import team assignment badge for SO history rows
+import '../../teams/models/team_models.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 import '../models/service_order_model.dart';
 
 class ServiceOrderHistoryTile extends StatelessWidget {
   final ServiceOrderDto order;
   final VoidCallback? onTap;
+  final OrderAssignmentSummary? assignmentSummary;
 
   const ServiceOrderHistoryTile({
     super.key,
     required this.order,
     this.onTap,
+    this.assignmentSummary,
   });
 
   static final _dateFormat = DateFormat('MMM d, yyyy');
@@ -95,6 +100,9 @@ class ServiceOrderHistoryTile extends StatelessWidget {
       railColor: rail,
       statusInk: ink,
       borderColor: AppTheme.serviceOrderSubtleBorderOf(context),
+      headerBadge: (assignmentSummary != null && !assignmentSummary!.isEmpty)
+          ? AssignmentBadge(summary: assignmentSummary!)
+          : null,
       title: order.fullName,
       subtitle: place.isEmpty ? null : place,
       data: dataLine,

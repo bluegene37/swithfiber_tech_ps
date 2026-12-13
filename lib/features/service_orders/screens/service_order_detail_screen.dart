@@ -45,6 +45,9 @@ import '../signals/service_orders_signals.dart';
 import '../widgets/service_order_site_photos_card.dart';
 // Gene - Nov, 29, 2026: Added ServiceOrderStatusChangeSheet for Job Order Rescheduled/Status parity.
 import '../widgets/service_order_status_change_sheet.dart';
+// Gene - Dec, 13, 2026: import TeamsSignals and AssignedToSection for v14 SO detail assignees card
+import '../../teams/signals/teams_signals.dart';
+import '../../teams/widgets/assignment_widgets.dart';
 
 /// Detailed view and completion form for a Service Order (repair, swap, pullout).
 /*
@@ -76,6 +79,7 @@ class ServiceOrderDetailScreen extends StatefulWidget {
   final Future<String?> Function(ImageSource source)? pickImage;
   final LcpNapSignals? lcpNapSignals;
   final JobsSignals? jobsSignals;
+  final TeamsSignals? teamsSignals;
   final bool readOnly;
   final bool automaticallyImplyLeading;
   final ServiceOrderDto? initialOrder;
@@ -88,6 +92,7 @@ class ServiceOrderDetailScreen extends StatefulWidget {
     this.pickImage,
     this.lcpNapSignals,
     this.jobsSignals,
+    this.teamsSignals,
     this.readOnly = false,
     this.automaticallyImplyLeading = true,
     this.initialOrder,
@@ -1033,7 +1038,13 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       serviceCharge: parsedCharge,
       startTimestamp: resolvedStart,
       stopTimestamp: resolvedStop,
+      /*
       modifiedBy: resolvedVisitBy,
+      */
+      // Gene - Dec, 13, 2026: store signed-in technician email in modifiedBy without changing assignedEmail
+      modifiedBy: (techEmail != null && techEmail.isNotEmpty)
+          ? techEmail
+          : resolvedVisitBy,
       modifiedDate: now,
       techModifiedDate: now,
       userEmail: (techEmail != null && techEmail.isNotEmpty)
@@ -1193,8 +1204,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
+                      /*
                       isNotAssigned
                           ? 'This repair ticket was reassigned to another technician.'
+                          : 'This service order was completed or removed from your active queue.',
+                      */
+                      // Gene - Dec, 13, 2026: reflect direct reassignment or team membership change on 403 NOT_ASSIGNED
+                      isNotAssigned
+                          ? 'This repair ticket was reassigned or you are no longer on its assigned team.'
                           : 'This service order was completed or removed from your active queue.',
                       style: context.text.bodySmall!.copyWith(
                         color: AppTheme.secondaryInkOf(context),
@@ -1331,6 +1348,28 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   */
                   _buildSubscriberCard(order, isDark, canAct: canEdit),
                   const SizedBox(height: 16),
+
+                  // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
+                  SignalBuilder(
+                    builder: (context) {
+                      final ts = widget.teamsSignals ?? widget.signals.teamsSignals;
+                      final summary = ts != null
+                          ? ts.resolveOrderAssignment(
+                              entityType: 'SERVICE_ORDER',
+                              entityId: order.id,
+                              assignedTeamId: order.assignedTeamId,
+                              assignedEmail: order.assignedEmail,
+                            )
+                          : widget.signals.resolveAssignment(order);
+                      if (summary.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: AssignedToSection(summary: summary),
+                      );
+                    },
+                  ),
 
                   // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
                   _buildPlantAndHardwareCard(order, isDark, canAct: canEdit),
@@ -1566,6 +1605,28 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   */
                   _buildSubscriberCard(order, isDark, canAct: canEdit),
                   const SizedBox(height: 16),
+
+                  // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
+                  SignalBuilder(
+                    builder: (context) {
+                      final ts = widget.teamsSignals ?? widget.signals.teamsSignals;
+                      final summary = ts != null
+                          ? ts.resolveOrderAssignment(
+                              entityType: 'SERVICE_ORDER',
+                              entityId: order.id,
+                              assignedTeamId: order.assignedTeamId,
+                              assignedEmail: order.assignedEmail,
+                            )
+                          : widget.signals.resolveAssignment(order);
+                      if (summary.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: AssignedToSection(summary: summary),
+                      );
+                    },
+                  ),
 
                   // 2. Plant & Hardware Allocation (2x2 Instrument Grid)
                   _buildPlantAndHardwareCard(order, isDark, canAct: canEdit),

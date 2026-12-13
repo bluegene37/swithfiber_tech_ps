@@ -408,7 +408,15 @@ void main() {
       });
       await tester.pumpAndSettle();
       // Gene - Nov, 26, 2026: ServiceOrderCard now matches JobOrderCard (body tap expands/collapses; Details action opens ServiceOrderDetailScreen).
+      /*
       await tester.tap(find.byKey(const ValueKey('so_action_details_11')));
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 13, 2026: scroll Details and Finish buttons into view now that cards show an AssignmentBadge header row
+      final repairOneDetails = find.byKey(const ValueKey('so_action_details_11'));
+      await tester.ensureVisible(repairOneDetails);
+      await tester.pumpAndSettle();
+      await tester.tap(repairOneDetails);
       await tester.pumpAndSettle();
       expect(find.byType(ServiceOrderDetailScreen), findsOneWidget);
 
@@ -424,9 +432,12 @@ void main() {
         findsOneWidget,
       );
 
+      final repairOneFinish =
+          find.byKey(const ValueKey('service_order_finish_button_11'));
+      await tester.ensureVisible(repairOneFinish);
+      await tester.pumpAndSettle();
       await tester.runAsync(() async {
-        await tester
-            .tap(find.byKey(const ValueKey('service_order_finish_button_11')));
+        await tester.tap(repairOneFinish);
         await Future<void>.delayed(const Duration(milliseconds: 120));
       });
       await tester.pumpAndSettle();

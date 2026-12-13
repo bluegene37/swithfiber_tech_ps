@@ -19,6 +19,9 @@ import '../../../core/widgets/work_timing_bar.dart';
 // import '../../auth/signals/auth_signals.dart';
 // Gene - Nov, 28, 2026: Re-enabled AuthSignals import so REST-mode refresh retries fetchProfile when technicianEmail is missing.
 import '../../auth/signals/auth_signals.dart';
+// Gene - Dec, 13, 2026: import v14 teams models and signals for team-aware scoping and list filter chips
+import '../../teams/models/team_models.dart';
+import '../../teams/signals/teams_signals.dart';
 import '../models/job_order_images_model.dart';
 import '../models/job_order_model.dart';
 import '../repositories/job_repository.dart';
@@ -61,17 +64,12 @@ class JobsSignals {
   StreamSubscription<List<JobOrderDto>>? _driftSubscription;
   // Gene - Nov, 20, 2026: Added storage dependency for persisting read job order IDs across restarts.
   final SecureStorageService _storage;
+  // Gene - Dec, 13, 2026: optional TeamsSignals and replicated-mode flag for v14 team-aware scoping
+  final TeamsSignals? teamsSignals;
+  final bool Function() _isReplicatedMode;
 
-  /*
-  JobsSignals(
-    this.repository, {
-    DateTime Function()? clock,
-    this.onNewJobAlert,
-  }) : clock = clock ?? DateTime.now {
-    _initDriftStream();
-  }
-  */
   // Gene - Nov, 20, 2026: Added optional storage parameter to constructor for read/unread badge persistence and testing.
+  /*
   JobsSignals(
     this.repository, {
     DateTime Function()? clock,
@@ -79,6 +77,23 @@ class JobsSignals {
     SecureStorageService? storage,
   })  : clock = clock ?? DateTime.now,
         _storage = storage ?? SecureStorageService.instance {
+    repository.onJobNotAssigned = markJobNotAssigned;
+    _initDriftStream();
+  }
+  */
+  JobsSignals(
+    this.repository, {
+    DateTime Function()? clock,
+    this.onNewJobAlert,
+    SecureStorageService? storage,
+    this.teamsSignals,
+    bool Function()? isReplicatedMode,
+  })  : clock = clock ?? DateTime.now,
+        _storage = storage ?? SecureStorageService.instance,
+        _isReplicatedMode = isReplicatedMode ??
+            (() =>
+                PowerSyncService.instance.isInitialized &&
+                PowerSyncService.instance.isReplicatedMode) {
     repository.onJobNotAssigned = markJobNotAssigned;
     _initDriftStream();
   }
@@ -100,6 +115,7 @@ class JobsSignals {
   Future<JobOrderDto?> fetchRemoteJobById(int jobId) =>
       repository.fetchRemoteJobById(jobId);
 
+  /*
   Future<List<JobOrderDto>> getHistoryJobsPage({
     int limit = 50,
     int offset = 0,
@@ -116,6 +132,27 @@ class JobsSignals {
         city: city,
         search: search,
       );
+  */
+  // Gene - Dec, 13, 2026: keep replicated history unfiltered by email and scope local-only history via _matchesScope
+  Future<List<JobOrderDto>> getHistoryJobsPage({
+    int limit = 50,
+    int offset = 0,
+    String? technicianEmail,
+    String? statusFilter,
+    String? city,
+    String? search,
+  }) async {
+    final rows = await repository.getHistoryJobsPage(
+      limit: limit,
+      offset: offset,
+      technicianEmail: technicianEmail ?? this.technicianEmail.value,
+      statusFilter: statusFilter,
+      city: city,
+      search: search,
+    );
+    if (_isReplicatedMode()) return rows;
+    return rows.where(_matchesScope).toList();
+  }
   // Defaults to 'scheduled' so technicians immediately see their scheduled work orders.
   final activeFilter = signal<String>(JobStatus.scheduled.name);
   final searchQuery = signal<String>('');
@@ -254,6 +291,8 @@ class JobsSignals {
   // signed-in technician, with their own date, area and search filters so the
   // history and the scheduled queue never fight over one query box.
   final technicianEmail = signal<String?>(null);
+  // Gene - Dec, 13, 2026: assignment filter bar selection (All / Direct / Team / specific team)
+  final assignmentFilter = signal<AssignmentFilter>(const AssignmentFilter.all());
   final historyStatus = signal<HistoryStatusFilter>(HistoryStatusFilter.all);
   final historyRange = signal<HistoryRange>(HistoryRange.all);
   final historyRangeStart = signal<DateTime?>(null);
@@ -261,11 +300,133 @@ class JobsSignals {
   final historyCity = signal<String?>(null);
   final historySearch = signal<String>('');
 
+  void setAssignmentFilter(AssignmentFilter filter) {
+    assignmentFilter.value = filter;
+  }
+
+  /*
   // Gene - Dec, 5, 2026: match open jobs and counters against the signed-in technician email
   bool _matchesScope(JobOrderDto job) {
     final email = technicianEmail.value?.trim() ?? '';
     if (email.isEmpty) return true;
     return job.isAssignedTo(email);
+  }
+  */
+  // Gene - Dec, 13, 2026: trust PowerSync server scoping in replicated mode and include team/work_assignments locally
+  bool _matchesScope(JobOrderDto job) {
+    if (_isReplicatedMode()) return true;
+    final email = technicianEmail.value?.trim() ?? '';
+    if (email.isEmpty) return true;
+    if (job.isAssignedTo(email)) return true;
+
+    final ts = teamsSignals;
+    if (ts != null) {
+      return ts.isOrderAssignedToCurrentUser(
+        entityType: 'JOB_ORDER',
+        entityId: job.id,
+        assignedTeamId: job.assignedTeamId,
+        assignedEmail: job.assignedEmail,
+        userEmail: email,
+        numericUserId:
+            AuthSignals.instance.currentUser.value?.effectiveNumericUserId,
+      );
+    }
+
+    final userTeams = AuthSignals.instance.currentUser.value?.teams ?? const [];
+    if (job.assignedTeamId != null &&
+        job.assignedTeamId! > 0 &&
+        userTeams.any((t) => t.id == job.assignedTeamId)) {
+      return true;
+    }
+    final assignedLower = job.assignedEmail?.trim().toLowerCase() ?? '';
+    if (assignedLower.isNotEmpty &&
+        userTeams.any(
+          (t) => (t.email?.trim().toLowerCase() ?? '') == assignedLower,
+        )) {
+      return true;
+    }
+    return false;
+  }
+
+  OrderAssignmentSummary resolveAssignment(JobOrderDto job) {
+    final ts = teamsSignals;
+    if (ts != null) {
+      return ts.resolveOrderAssignment(
+        entityType: 'JOB_ORDER',
+        entityId: job.id,
+        assignedTeamId: job.assignedTeamId,
+        assignedEmail: job.assignedEmail,
+      );
+    }
+    return _fallbackAssignmentSummary(
+      assignedTeamId: job.assignedTeamId,
+      assignedEmail: job.assignedEmail,
+    );
+  }
+
+  OrderAssignmentSummary _fallbackAssignmentSummary({
+    int? assignedTeamId,
+    String? assignedEmail,
+  }) {
+    final user = AuthSignals.instance.currentUser.value;
+    final teams = user?.teams ?? const <UserTeamSummary>[];
+    if (assignedTeamId != null && assignedTeamId > 0) {
+      final matched = teams.where((t) => t.id == assignedTeamId).firstOrNull;
+      return OrderAssignmentSummary(
+        assignees: [
+          ResolvedAssignee(
+            assigneeType: 'TEAM',
+            isPrimary: true,
+            teamId: assignedTeamId,
+            teamCode: matched?.code,
+            teamName: matched?.displayName ?? 'Team #$assignedTeamId',
+            teamType: matched?.teamType,
+            teamColor: matched?.color,
+            teamEmail: matched?.email,
+            isFallback: true,
+          ),
+        ],
+      );
+    }
+    final cleanEmail = assignedEmail?.trim() ?? '';
+    final lowerEmail = cleanEmail.toLowerCase();
+    if (lowerEmail.isEmpty) return const OrderAssignmentSummary();
+    final matchedTeam = teams
+        .where((t) => (t.email?.trim().toLowerCase() ?? '') == lowerEmail)
+        .firstOrNull;
+    if (matchedTeam != null) {
+      return OrderAssignmentSummary(
+        assignees: [
+          ResolvedAssignee(
+            assigneeType: 'TEAM',
+            isPrimary: true,
+            teamId: matchedTeam.id,
+            teamCode: matchedTeam.code,
+            teamName: matchedTeam.displayName,
+            teamType: matchedTeam.teamType,
+            teamColor: matchedTeam.color,
+            teamEmail: matchedTeam.email,
+            isFallback: true,
+          ),
+        ],
+      );
+    }
+    final myEmail =
+        (technicianEmail.value ?? user?.email ?? '').trim().toLowerCase();
+    final isMe = myEmail.isNotEmpty && lowerEmail == myEmail;
+    return OrderAssignmentSummary(
+      assignees: [
+        ResolvedAssignee(
+          assigneeType: 'USER',
+          isPrimary: true,
+          userId: isMe ? user?.effectiveNumericUserId : null,
+          userName: isMe ? (user?.fullName ?? cleanEmail) : cleanEmail,
+          userEmail: cleanEmail,
+          isCurrentUser: isMe,
+          isFallback: true,
+        ),
+      ],
+    );
   }
 
   // Computeds
@@ -308,9 +469,16 @@ class JobsSignals {
   late final ReadonlySignal<List<JobOrderDto>> filteredJobs = computed(() {
     final jobs = allJobs.value;
     final query = searchQuery.value.trim().toLowerCase();
+    final filter = assignmentFilter.value;
 
     return jobs.where((job) {
       if (!job.isOpen || !_matchesScope(job)) {
+        return false;
+      }
+
+      // Gene - Dec, 13, 2026: apply All / Direct / Team / specific team chip filter
+      if (filter.kind != AssignmentFilterKind.all &&
+          !filter.matches(resolveAssignment(job))) {
         return false;
       }
 
@@ -441,9 +609,21 @@ class JobsSignals {
         .length,
   );
 
+  /*
   late final ReadonlySignal<int> unsyncedCount = computed(
     () => allJobs.value.where((j) => !j.isSynced && _matchesScope(j)).length,
   );
+  */
+  // Gene - Dec, 13, 2026: include offline edits stamped with this technician's modifiedBy even before teams sync
+  late final ReadonlySignal<int> unsyncedCount = computed(() {
+    final email = technicianEmail.value?.trim().toLowerCase() ?? '';
+    return allJobs.value.where((j) {
+      if (j.isSynced) return false;
+      if (_matchesScope(j)) return true;
+      return email.isNotEmpty &&
+          (j.modifiedBy?.trim().toLowerCase() ?? '') == email;
+    }).length;
+  });
 
   /// Every finished job (Activated or Completed) assigned to the signed-in
   /// technician, newest first.
@@ -452,11 +632,17 @@ class JobsSignals {
   /// server, so rows another technician's pull left in the cache never show.
   /// While it is unknown everything cached is shown rather than nothing.
   late final ReadonlySignal<List<JobOrderDto>> assignedJobs = computed(() {
+    /*
     final email = technicianEmail.value?.trim() ?? '';
     final history = allJobs.value
         .where((j) =>
             (j.isActivated || j.isCompleted) &&
             (email.isEmpty || j.isAssignedTo(email)))
+        .toList();
+    */
+    // Gene - Dec, 13, 2026: use team-aware _matchesScope for history jobs too
+    final history = allJobs.value
+        .where((j) => (j.isActivated || j.isCompleted) && _matchesScope(j))
         .toList();
 
     history.sort((a, b) {
@@ -561,7 +747,9 @@ class JobsSignals {
   void _initDriftStream() {
     _driftSubscription?.cancel();
     _driftSubscription = repository.watchJobs().listen((jobs) {
+      /*
       final email = technicianEmail.value?.trim();
+      */
 
       /*
       // Prune cached IDs if jobs were removed from local cache
@@ -593,8 +781,12 @@ class JobsSignals {
         }
         _knownJobIds.addAll(jobs.map((j) => j.id));
         for (final job in jobs) {
+          /*
           final matchesTech =
               email == null || email.isEmpty || job.isAssignedTo(email);
+          */
+          // Gene - Dec, 13, 2026: match team and work_assignments jobs on initial snapshot
+          final matchesTech = _matchesScope(job);
           if (matchesTech) {
             _myAssignedJobIds.add(job.id);
           }
@@ -606,8 +798,12 @@ class JobsSignals {
       // Check for newly added open jobs or newly assigned jobs
       final newOpenJobs = <JobOrderDto>[];
       for (final job in jobs) {
+        /*
         final matchesTech =
             email == null || email.isEmpty || job.isAssignedTo(email);
+        */
+        // Gene - Dec, 13, 2026: include team-assigned jobs in new job alerts
+        final matchesTech = _matchesScope(job);
         final isNewSynced = !_knownJobIds.contains(job.id);
         final isNewlyAssigned = _knownJobIds.contains(job.id) &&
             !_myAssignedJobIds.contains(job.id) &&

@@ -241,8 +241,12 @@ void main() {
       /*
       expect(powerSyncReplicatedSchema.tables.length, 19);
       */
+      /*
       // Gene - Dec, 11, 2026: count includes local-only app_preferences table
       expect(powerSyncReplicatedSchema.tables.length, 20);
+      */
+      // Gene - Dec, 13, 2026: v14 adds teams, team_members, work_assignments, and local users tables
+      expect(powerSyncReplicatedSchema.tables.length, 24);
 
       final jobs = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'job_orders');
@@ -256,13 +260,25 @@ void main() {
           .firstWhere((t) => t.name == 'work_timing_history');
       final appPrefs = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'app_preferences');
+      final teams = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'teams');
+      final teamMembers = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'team_members');
+      final workAssignments = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'work_assignments');
+      final users = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'users');
 
       expect(jobs.localOnly, isFalse);
       expect(repairs.localOnly, isFalse);
       expect(plant.localOnly, isFalse);
+      expect(teams.localOnly, isFalse);
+      expect(teamMembers.localOnly, isFalse);
+      expect(workAssignments.localOnly, isFalse);
       expect(errorLogs.localOnly, isTrue);
       expect(timingHistory.localOnly, isTrue);
       expect(appPrefs.localOnly, isTrue);
+      expect(users.localOnly, isTrue);
 
       final jobCols = jobs.columns.map((c) => c.name).toSet();
       expect(

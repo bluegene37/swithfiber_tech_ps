@@ -316,6 +316,10 @@ class JobOrderDto {
   /// Email of the technician the office assigned this job to.
   final String? assignedEmail;
 
+  // Gene - Dec, 13, 2026: store assignedTeamId for display and modifiedBy for audit payloads
+  final int? assignedTeamId;
+  final String? modifiedBy;
+
   /// When the server record was last changed.
   final DateTime? modifiedDate;
 
@@ -363,6 +367,8 @@ class JobOrderDto {
     this.houseFront,
     this.materialsUsed = const {},
     this.assignedEmail,
+    this.assignedTeamId,
+    this.modifiedBy,
     this.modifiedDate,
     this.startTimeStamp,
     this.endTimeStamp,
@@ -418,6 +424,8 @@ class JobOrderDto {
     this.houseFront,
     this.materialsUsed = const {},
     this.assignedEmail,
+    this.assignedTeamId,
+    this.modifiedBy,
     this.modifiedDate,
     this.startTimeStamp,
     this.endTimeStamp,
@@ -1141,6 +1149,11 @@ class JobOrderDto {
         return materials;
       }(),
       assignedEmail: json['assignedEmail']?.toString(),
+      // Gene - Dec, 13, 2026: parse assignedTeamId and modifiedBy from API JSON
+      assignedTeamId:
+          rowIntOrNull(json['assignedTeamId'] ?? json['assigned_team_id']),
+      modifiedBy:
+          _cleanValue((json['modifiedBy'] ?? json['modified_by'])?.toString()),
       modifiedDate: json['modifiedDate'] != null
           ? DateTime.tryParse(json['modifiedDate'].toString())
           : null,
@@ -1279,6 +1292,24 @@ class JobOrderDto {
       return null;
     }();
 
+    // Gene - Dec, 13, 2026: read modified_by from row or decoded raw_json without calling instance _rawText in factory
+    final String? rowModifiedBy = () {
+      final direct = rowText(row['modified_by'])?.trim();
+      if (direct != null && direct.isNotEmpty) return direct;
+      if (rawJson != null && rawJson.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawJson);
+          if (decoded is Map<String, dynamic>) {
+            final val = decoded['modifiedBy'] ?? decoded['modified_by'];
+            if (val != null && val.toString().trim().isNotEmpty) {
+              return val.toString().trim();
+            }
+          }
+        } catch (_) {}
+      }
+      return null;
+    }();
+
     return JobOrderDto(
       id: rowInt(row['id']),
       ticketNumber: rowText(row['ticket_number']) ?? '',
@@ -1340,6 +1371,9 @@ class JobOrderDto {
       houseFront: photo('house_front'),
       materialsUsed: materials,
       assignedEmail: rowText(row['assigned_email']),
+      // Gene - Dec, 13, 2026: read assigned_team_id and modified_by from SQLite row
+      assignedTeamId: rowIntOrNull(row['assigned_team_id']),
+      modifiedBy: _cleanValue(rowModifiedBy),
       modifiedDate: rowDate(row['modified_date']),
       // Gene - Nov, 25, 2026: Hydrate Start/Finish timestamps from SQLite columns.
       startTimeStamp: normalizeTimingTimestamp(rowDate(row['start_timestamp'])),
@@ -1572,6 +1606,9 @@ class JobOrderDto {
       'signed_contract_image': signedContractImage,
       'house_front': houseFront,
       'assigned_email': assignedEmail,
+      // Gene - Dec, 13, 2026: persist assigned_team_id locally and include modified_by audit column
+      'assigned_team_id': assignedTeamId,
+      'modified_by': modifiedBy,
       // Gene - Nov, 25, 2026: Persist Start/Finish timestamps to job_orders SQLite columns.
       'start_timestamp': dateText(startTimeStamp),
       'end_timestamp': dateText(endTimeStamp),
@@ -1800,6 +1837,12 @@ class JobOrderDto {
               server.assignedEmail!.trim().isNotEmpty)
           ? server.assignedEmail
           : assignedEmail,
+      // Gene - Dec, 13, 2026: preserve assignedTeamId and modifiedBy across server merges
+      assignedTeamId: server.assignedTeamId ?? assignedTeamId,
+      modifiedBy:
+          (server.modifiedBy != null && server.modifiedBy!.trim().isNotEmpty)
+              ? server.modifiedBy
+              : modifiedBy,
       modifiedDate: server.modifiedDate ?? modifiedDate,
       // Gene - Nov, 25, 2026: Preserve non-sentinel Start/Finish timestamps when merging server rows.
       /*
@@ -2090,9 +2133,14 @@ class JobOrderDto {
       if (connectionType.isNotEmpty) 'connectionType': connectionType,
       if (visitBy.isNotEmpty) 'visitBy': visitBy,
       if (visitWith.isNotEmpty) 'visitWith': visitWith,
+      /*
       // Stamped on activation. Left out when unknown so a cached row from
       // before this column existed never blanks the office's assignment.
       if (assignedEmail != null) 'assignedEmail': assignedEmail,
+      */
+      // Gene - Dec, 13, 2026: record modifiedBy on tech updates instead of overwriting assignedEmail
+      if (modifiedBy != null && modifiedBy!.trim().isNotEmpty)
+        'modifiedBy': modifiedBy!.trim(),
       // Gene - Nov, 25, 2026: Include recorded Start/Finish timestamps in UpdateJobOrderRequest edits when present.
       if (startTimeStamp != null)
         'startTimeStamp': startTimeStamp!.toUtc().toIso8601String(),
@@ -2166,6 +2214,9 @@ class JobOrderDto {
         'dateInstalled': dateInstalled!.toIso8601String(),
       if (opticalPower != null) 'opticalPower': opticalPower,
     };
+    // Gene - Dec, 13, 2026: never send assignedTeamId back in technician mutation payloads
+    payload.remove('assignedTeamId');
+    payload.remove('assigned_team_id');
     _preserveVitalFields(payload);
     return normalizeForApi(payload);
   }

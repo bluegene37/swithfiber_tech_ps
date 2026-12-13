@@ -95,9 +95,17 @@ void main() {
     await settle();
 
     final updated = signals.allJobs.value.firstWhere((j) => j.id == 1);
+    /*
     expect(updated.assignedEmail, 'tech@switchfiber.ph');
     expect(updated.toApiJson()['assignedEmail'], 'tech@switchfiber.ph',
         reason: 'the stamp must reach the server');
+    */
+    // Gene - Dec, 13, 2026: v14 records tech email in modified_by without overwriting assigned_email or sending assigned_team_id
+    expect(updated.assignedEmail, 'office.assigned@switchfiber.ph');
+    expect(updated.modifiedBy, 'tech@switchfiber.ph');
+    expect(updated.toApiJson()['modifiedBy'], 'tech@switchfiber.ph',
+        reason: 'the tech email audit stamp must reach the server');
+    expect(updated.toApiJson().containsKey('assignedTeamId'), isFalse);
   });
 
   test('an existing install date is kept on activation', () async {
@@ -131,7 +139,12 @@ void main() {
     await signals.activateJob(once);
     await settle();
     final twice = signals.allJobs.value.firstWhere((j) => j.id == 1);
+    /*
     expect(twice.assignedEmail, 'tech@switchfiber.ph');
+    */
+    // Gene - Dec, 13, 2026: activation still preserves assignedEmail and keeps first modifiedBy on no-op
+    expect(twice.assignedEmail, 'office.assigned@switchfiber.ph');
+    expect(twice.modifiedBy, 'tech@switchfiber.ph');
   });
 
   test(
@@ -150,7 +163,12 @@ void main() {
     expect(reportFiled.isScheduled, isTrue,
         reason: 'report does not auto-update status');
     expect(reportFiled.onsiteStatus, 'Done');
+    /*
     expect(reportFiled.assignedEmail, 'tech@switchfiber.ph');
+    */
+    // Gene - Dec, 13, 2026: report submission stamps modifiedBy instead of overwriting assignedEmail
+    expect(reportFiled.assignedEmail, 'office.assigned@switchfiber.ph');
+    expect(reportFiled.modifiedBy, 'tech@switchfiber.ph');
     expect(reportFiled.hasCompletedReport, isTrue);
 
     // Let the Mark as Completed action do the work:

@@ -27,8 +27,12 @@ void main() {
       /*
       expect(powerSyncSchema.tables.length, 19);
       */
+      /*
       // Gene - Dec, 11, 2026: count includes local-only app_preferences table
       expect(powerSyncSchema.tables.length, 20);
+      */
+      // Gene - Dec, 13, 2026: v14 adds teams, team_members, work_assignments, and local users lookup tables
+      expect(powerSyncSchema.tables.length, 24);
 
       final tableNames = powerSyncSchema.tables.map((t) => t.name).toList();
       expect(tableNames, contains('job_orders'));
@@ -51,6 +55,10 @@ void main() {
       expect(tableNames, contains('sync_conflicts'));
       expect(tableNames, contains('local_id_map'));
       expect(tableNames, contains('app_preferences'));
+      expect(tableNames, contains('teams'));
+      expect(tableNames, contains('team_members'));
+      expect(tableNames, contains('work_assignments'));
+      expect(tableNames, contains('users'));
 
       // Verify PowerSync v13 column types
       final jobOrders =
@@ -58,6 +66,11 @@ void main() {
       final jobColTypes = {
         for (final c in jobOrders.columns) c.name: c.type,
       };
+      expect(jobColTypes['assigned_team_id'], ColumnType.integer);
+      expect(
+        jobOrders.indexes.map((i) => i.name),
+        contains('idx_jo_assigned_team_id'),
+      );
       for (final col in [
         'plan_id',
         'lcp_id',
@@ -81,6 +94,11 @@ void main() {
       final soColTypes = {
         for (final c in serviceOrders.columns) c.name: c.type,
       };
+      expect(soColTypes['assigned_team_id'], ColumnType.integer);
+      expect(
+        serviceOrders.indexes.map((i) => i.name),
+        contains('idx_so_assigned_team_id'),
+      );
       expect(soColTypes['item_name'], ColumnType.text);
       expect(soColTypes['item_quantity'], ColumnType.integer);
       expect(soColTypes['item_quantity_1'], ColumnType.integer);
@@ -98,10 +116,26 @@ void main() {
           .firstWhere((t) => t.name == 'work_timing_history');
       final appPrefs = powerSyncSchema.tables
           .firstWhere((t) => t.name == 'app_preferences');
+      final users = powerSyncSchema.tables.firstWhere((t) => t.name == 'users');
       expect(jobOrders.localOnly, isTrue);
       expect(serviceOrders.localOnly, isTrue);
       expect(timingHistory.localOnly, isTrue);
       expect(appPrefs.localOnly, isTrue);
+      expect(users.localOnly, isTrue);
+      expect(users.columns.map((c) => c.name), isNot(contains('password')));
+
+      final replicatedUsers = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'users');
+      final replicatedTeams = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'teams');
+      final replicatedMembers = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'team_members');
+      final replicatedAssignments = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'work_assignments');
+      expect(replicatedUsers.localOnly, isTrue);
+      expect(replicatedTeams.localOnly, isFalse);
+      expect(replicatedMembers.localOnly, isFalse);
+      expect(replicatedAssignments.localOnly, isFalse);
 
       expect(() => powerSyncSchema.validate(), returnsNormally);
     });

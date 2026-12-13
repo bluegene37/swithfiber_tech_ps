@@ -63,6 +63,8 @@ class AppConstants {
       'powersync_gateway_url_override';
   static const String keyPowerSyncTokenExpiresAt = 'powersync_token_expires_at';
   static const String keyPowerSyncUserId = 'powersync_user_id';
+  // Gene - Dec, 13, 2026: store powersync.numericUserId from login and refresh responses
+  static const String keyPowerSyncNumericUserId = 'powersync_numeric_user_id';
   static const String keyPowerSyncEndpoint = 'powersync_endpoint';
   // Gene - Dec, 5, 2026: track the last account that synced local SQLite so account switches wipe old rows
   static const String keyLastSyncedUserEmail = 'last_synced_user_email';
