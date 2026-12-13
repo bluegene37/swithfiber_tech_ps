@@ -9,9 +9,14 @@ import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/loading_states.dart';
 // Gene - Nov, 28, 2026: Import WorkTimingBar/ActiveWorkOrderBanner to surface active running orders directly on the Repairs header.
 import '../../../core/widgets/work_timing_bar.dart';
+/*
 // Gene - Nov, 26, 2026: Import WorkTimingEntry, WorkTimingHistoryScreen, and TodayGlancePanel for Job Order visual parity + timing history access.
 import '../../../core/database/models/work_timing_entry.dart';
+*/
+// Gene - Dec, 13, 2026: use WorkClock v2 entity types and shared signals for My Clock History
+import '../../../core/database/models/work_clock_session.dart';
 import '../../diagnostics/screens/work_timing_history_screen.dart';
+import '../../work_clocks/signals/work_clock_signals.dart';
 import '../../auth/signals/auth_signals.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../jobs/widgets/today_glance_panel.dart';
@@ -35,6 +40,7 @@ class ServiceOrdersScreen extends StatefulWidget {
   final LcpNapSignals? lcpNapSignals;
   final JobsSignals? jobsSignals;
   final TeamsSignals? teamsSignals;
+  final WorkClockSignals? workClockSignals;
   final TileProvider? mapTileProvider;
 
   const ServiceOrdersScreen({
@@ -43,6 +49,7 @@ class ServiceOrdersScreen extends StatefulWidget {
     this.lcpNapSignals,
     this.jobsSignals,
     this.teamsSignals,
+    this.workClockSignals,
     this.mapTileProvider,
   });
 
@@ -388,8 +395,14 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                           MaterialPageRoute(
                             builder: (_) => WorkTimingHistoryScreen(
                               dao: dao,
+                              workClockSignals:
+                                  widget.workClockSignals ?? signals.workClocks,
+                              jobsSignals: widget.jobsSignals,
+                              serviceOrdersSignals: signals,
+                              lcpNapSignals: widget.lcpNapSignals,
+                              teamsSignals: widget.teamsSignals,
                               initialOrderType:
-                                  WorkTimingEntry.orderTypeServiceOrder,
+                                  WorkClockEntityType.serviceOrder,
                             ),
                           ),
                         );
@@ -485,7 +498,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                   return ActiveWorkOrderBanner(
                     key: const ValueKey('active_work_order_banner'),
                     orderLabel: label,
-                    startTime: activeOrder.startTimestamp,
+                    startTime: activeOrder.effectiveTimingStart,
                     isBusy: busy,
                     isServiceOrder: true,
                     onFinish: () async {
@@ -508,7 +521,7 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                 return ActiveWorkOrderBanner(
                   key: const ValueKey('active_work_order_banner'),
                   orderLabel: 'JO #${job.id} · ${job.customerName}',
-                  startTime: job.startTimeStamp,
+                  startTime: job.effectiveTimingStart,
                   isBusy: busy,
                   isServiceOrder: false,
                   onFinish: () async {

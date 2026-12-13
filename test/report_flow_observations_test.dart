@@ -12,6 +12,8 @@ import 'package:path/path.dart' as p;
 import 'package:powersync/powersync.dart' hide Column;
 import 'package:swithfiber_tech_ps/core/constants/app_constants.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+// Gene - Dec, 13, 2026: import WorkClock v2 constants for JO-41 running clock seed
+import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
@@ -90,6 +92,7 @@ class _SilentJobOrdersApi extends JobOrdersApi {
   @override
   Future<void> update(int id, Map<String, dynamic> body) async {}
 
+  /*
   @override
   Future<void> createTiming({
     required int joId,
@@ -107,6 +110,8 @@ class _SilentJobOrdersApi extends JobOrdersApi {
     required DateTime endTime,
     String? idempotencyKey,
   }) async {}
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 final _pngSignature = DataUrl.encode(
@@ -692,6 +697,12 @@ void main() {
             assignedEmail: 'tech@example.com',
           ),
         ]);
+        // Gene - Dec, 13, 2026: seed active v2 clock row for JO-41 so Finish stops the v2 session without mutating job_orders
+        await db.workClockSessionsDao.startSession(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: 41,
+          userId: 0,
+        );
         jobsSignals = JobsSignals(
           JobRepository(
             db.jobOrdersDao,

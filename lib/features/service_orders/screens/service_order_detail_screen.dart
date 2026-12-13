@@ -23,9 +23,15 @@ import '../../../core/widgets/status_stamp.dart';
 import '../../../core/widgets/sticky_action_bar.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingLockBanner to communicate Start/Finish lock state on Service Order details.
 import '../../../core/widgets/work_timing_bar.dart';
+/*
 // Gene - Nov, 26, 2026: Added WorkTimingEntry and OrderTimingHistoryCard for Service Order session history.
 import '../../../core/database/models/work_timing_entry.dart';
 import '../../diagnostics/screens/work_timing_history_screen.dart';
+*/
+// Gene - Dec, 13, 2026: import v15 WorkClock models, signals, and shared card
+import '../../../core/database/models/work_clock_session.dart';
+import '../../work_clocks/signals/work_clock_signals.dart';
+import '../../work_clocks/widgets/work_clock_card.dart';
 import '../../auth/signals/auth_signals.dart';
 import '../../catalogs/models/catalog_model.dart';
 import '../../catalogs/services/catalog_service.dart';
@@ -82,6 +88,7 @@ class ServiceOrderDetailScreen extends StatefulWidget {
   final LcpNapSignals? lcpNapSignals;
   final JobsSignals? jobsSignals;
   final TeamsSignals? teamsSignals;
+  final WorkClockSignals? workClockSignals;
   final bool readOnly;
   final bool automaticallyImplyLeading;
   final ServiceOrderDto? initialOrder;
@@ -97,6 +104,7 @@ class ServiceOrderDetailScreen extends StatefulWidget {
     this.lcpNapSignals,
     this.jobsSignals,
     this.teamsSignals,
+    this.workClockSignals,
     this.readOnly = false,
     this.automaticallyImplyLeading = true,
     this.initialOrder,
@@ -136,7 +144,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   String? _newPort;
   String? _newPlan;
   bool _plantReassignmentExpanded = false;
+  /*
   late final DateTime _reportStartedAt;
+  */
   // Gene - Dec, 13, 2026: cached port occupancy and initial relocation values so unrelated edits never block
   BoxPortAvailability? _newBoxAvailability;
   bool _loadingNewPortAvailability = false;
@@ -327,7 +337,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   void initState() {
     super.initState();
     final order = _findOrder();
+    /*
     _reportStartedAt = order?.startTimestamp ?? DateTime.now();
+    */
     _remarksController = TextEditingController(text: order?.visitRemarks ?? '');
     _newSnController =
         TextEditingController(text: order?.newRouterModemSN ?? '');
@@ -1087,6 +1099,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             techEmail ??
             order.visitBy ??
             'Technician');
+    /*
     final resolvedStart = normalizeTimingTimestamp(order.startTimestamp) ??
         _reportStartedAt.toUtc();
     DateTime? resolvedStop = order.stopTimestamp;
@@ -1096,60 +1109,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         end = resolvedStart.add(const Duration(seconds: 1));
       }
       resolvedStop = end;
-      /*
-      if (order.isTimingInProgress) {
-        await widget.signals.timingHistory?.recordFinish(
-          orderType: WorkTimingEntry.orderTypeServiceOrder,
-          orderId: order.id,
-          orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
-          customerName: order.fullName,
-          userId: resolveTimingUserId(fallbackEmail: techEmail),
-          userName: resolvedVisitBy,
-          startTime: resolvedStart,
-          endTime: end,
-          isSynced: false,
-        );
-      }
-      */
-      // Gene - Nov, 30, 2026: Record finish timing entry ID and perform best-effort api.updateTiming + markSynced on online completion/reschedule for parity with JobRepository.completeJob.
-      if (order.isTimingInProgress) {
-        final resolvedTechId = resolveTimingUserId(fallbackEmail: techEmail);
-        final entryId = await widget.signals.timingHistory?.recordFinish(
-          orderType: WorkTimingEntry.orderTypeServiceOrder,
-          orderId: order.id,
-          orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
-          customerName: order.fullName,
-          userId: resolvedTechId,
-          userName: resolvedVisitBy,
-          startTime: resolvedStart,
-          endTime: end,
-          isSynced: false,
-        );
-        try {
-          final ok = await widget.signals.api.updateTiming(
-            joId: order.id,
-            techId: resolvedTechId,
-            startTime: resolvedStart,
-            endTime: end,
-            idempotencyKey:
-                'so_${order.id}_update_${end.toUtc().millisecondsSinceEpoch}',
-          );
-          if (ok && entryId != null) {
-            await widget.signals.timingHistory?.markSynced(
-              entryId,
-              isSynced: true,
-            );
-          }
-        /*
-        } catch (_) {
-          // Best-effort timing sync; local finish entry stays recorded.
-        }
-        */
-        // Gene - Dec, 13, 2026: record 403 NOT_ASSIGNED on best-effort finish timing update without clearing DB
-        } catch (e) {
-          widget.signals.markOrderNotAssignedIfForbidden(order.id, e);
-        }
-      }
+      ...
+    }
+    */
+    // Gene - Dec, 13, 2026: close active v2 work clock session when completing/rescheduling without mutating service_orders timing columns
+    if (isDone || isReschedule) {
+      await widget.signals.finishOrder(
+        order,
+        pauseReason: isReschedule ? 'Rescheduled' : 'Completed',
+      );
     }
 
     final updated = order.copyWith(
@@ -1176,8 +1144,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       pulloutCPESN: _pulloutCpeSnController.text.trim(),
       pulloutRemarks: _pulloutRemarksController.text.trim(),
       serviceCharge: parsedCharge,
+      /*
       startTimestamp: resolvedStart,
       stopTimestamp: resolvedStop,
+      */
       /*
       modifiedBy: resolvedVisitBy,
       */
@@ -1731,8 +1701,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     WorkTimingLockBanner(
                       key: const ValueKey('service_order_timing_lock_banner'),
                       status: order.workTimingStatus,
-                      startTime: order.startTimestamp,
-                      endTime: order.stopTimestamp,
+                      startTime: order.effectiveTimingStart,
+                      endTime: order.effectiveTimingEnd,
                       finishLabel: 'Finish',
                     ),
                   // 1. Concern & Subscriber Card
@@ -1745,6 +1715,57 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   */
                   _buildSubscriberCard(order, isDark, canAct: canEdit),
                   const SizedBox(height: 16),
+
+                  // Gene - Dec, 13, 2026: shared WorkClock v2 card for Service Order timing and session history
+                  Watch((context) {
+                    final wc = widget.workClockSignals ??
+                        widget.signals.workClocks;
+                    final hasOther = wc.myActiveSessions.value.any(
+                      (s) => !(s.isServiceOrder && s.entityId == order.id),
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: WorkClockCard(
+                        entityType: WorkClockEntityType.serviceOrder,
+                        entityId: order.id,
+                        orderLabel:
+                            'SO-${order.id.toString().padLeft(4, '0')} · ${order.fullName}',
+                        workClockSignals: wc,
+                        canStartClock: !widget.readOnly && order.canWork,
+                        hasOtherActiveOrder: hasOther,
+                        accentColor: AppTheme.serviceOrderAccent,
+                        onStartClock: (startNotes) {
+                          widget.signals.markOrderAsRead(order.id);
+                          return widget.signals.startOrder(
+                            order,
+                            hasOtherActiveOrder: hasOther,
+                            startNotes: startNotes,
+                          );
+                        },
+                        onStopClock: (stopNotes, pauseReason) {
+                          widget.signals.markOrderAsRead(order.id);
+                          return widget.signals.finishOrder(
+                            order,
+                            stopNotes: stopNotes,
+                            pauseReason: pauseReason,
+                          );
+                        },
+                        onCancelClock: (uid, stopNotes, pauseReason) =>
+                            widget.signals.cancelOrderClock(
+                          order,
+                          sessionUid: uid,
+                          stopNotes: stopNotes,
+                          pauseReason: pauseReason,
+                        ),
+                        fallbackStartTime: order.startTimestamp,
+                        fallbackEndTime: order.stopTimestamp,
+                        fallbackUserLabel:
+                            (order.visitBy?.trim().isNotEmpty == true)
+                                ? order.visitBy!.trim()
+                                : order.assignedEmail,
+                      ),
+                    );
+                  }),
 
                   // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
                   SignalBuilder(
@@ -1862,6 +1883,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   _buildWorkflowStatusCard(order, isDark, canEdit: canEdit),
                   */
 
+                  /*
                   // 10. Work Timing History
                   if ((widget.signals.timingHistory ??
                               widget.jobsSignals?.timingHistory) !=
@@ -1883,6 +1905,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                           : order.assignedEmail,
                     ),
                   ],
+                  */
+                  // Gene - Dec, 13, 2026: timing history now displayed in shared WorkClockCard above
                 ],
               ),
             ),

@@ -249,9 +249,14 @@ void main() {
       expect(powerSyncSchema.tables.length, 24);
       expect(powerSyncReplicatedSchema.tables.length, 24);
       */
+      /*
       // Gene - Dec, 13, 2026: count includes local-only used_ports table
       expect(powerSyncSchema.tables.length, 25);
       expect(powerSyncReplicatedSchema.tables.length, 25);
+      */
+      // Gene - Dec, 13, 2026: PowerSync v15 adds synced work_clock_sessions table
+      expect(powerSyncSchema.tables.length, 26);
+      expect(powerSyncReplicatedSchema.tables.length, 26);
       expect(() => powerSyncSchema.validate(), returnsNormally);
       expect(() => powerSyncReplicatedSchema.validate(), returnsNormally);
 

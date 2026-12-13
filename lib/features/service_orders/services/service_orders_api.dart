@@ -311,6 +311,7 @@ class ServiceOrdersApi {
     return response.statusCode == 200 || response.statusCode == 204;
   }
 
+  /*
   // Gene - Nov, 25, 2026: Added POST /ServiceOrders/createtiming and PUT /ServiceOrders/updatetiming for Start/Finish tracking.
   // Gene - Nov, 28, 2026: Include deterministic Idempotency-Key headers on ServiceOrders timing mutations per hardened gateway contract.
   Future<bool> createTiming({
@@ -370,4 +371,6 @@ class ServiceOrdersApi {
     );
     return response.statusCode == 200 || response.statusCode == 204;
   }
+  */
+  // Gene - Dec, 13, 2026: legacy SO timing endpoints removed; replaced by /api/v2/WorkClocks and work_clock_sessions
 }

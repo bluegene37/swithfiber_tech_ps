@@ -106,7 +106,10 @@ ResponseBody _jsonResponse(dynamic body, {int statusCode = 200}) {
 class _RejectingJobsApi extends JobOrdersApi {
   int fetchCalls = 0;
   int updateCalls = 0;
+  /*
   int timingCalls = 0;
+  */
+  // Gene - Dec, 13, 2026: unused timingCalls field disabled after Work Clocks v2 migration
 
   @override
   Future<List<Map<String, dynamic>>> fetchByStatus(String status) async {
@@ -134,6 +137,7 @@ class _RejectingJobsApi extends JobOrdersApi {
     throw StateError('REST update should not be called in replicated mode');
   }
 
+  /*
   @override
   Future<void> createTiming({
     required int joId,
@@ -157,12 +161,16 @@ class _RejectingJobsApi extends JobOrdersApi {
     timingCalls++;
     throw StateError('Simulated offline timing error');
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 class _RejectingServiceOrdersApi extends ServiceOrdersApi {
   int fetchCalls = 0;
   int updateCalls = 0;
+  /*
   int timingCalls = 0;
+  */
 
   @override
   Future<List<ServiceOrderDto>> fetchServiceOrders() async {
@@ -176,6 +184,7 @@ class _RejectingServiceOrdersApi extends ServiceOrdersApi {
     throw StateError('REST updateServiceOrder should not be called');
   }
 
+  /*
   @override
   Future<bool> createTiming({
     required int joId,
@@ -199,6 +208,8 @@ class _RejectingServiceOrdersApi extends ServiceOrdersApi {
     timingCalls++;
     throw StateError('Upstream column jo_id failure');
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 void main() {
@@ -249,8 +260,12 @@ void main() {
       // Gene - Dec, 13, 2026: v14 adds teams, team_members, work_assignments, and local users tables
       expect(powerSyncReplicatedSchema.tables.length, 24);
       */
+      /*
       // Gene - Dec, 13, 2026: added local-only used_ports table
       expect(powerSyncReplicatedSchema.tables.length, 25);
+      */
+      // Gene - Dec, 13, 2026: PowerSync v15 adds synced work_clock_sessions table
+      expect(powerSyncReplicatedSchema.tables.length, 26);
 
       final jobs = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'job_orders');

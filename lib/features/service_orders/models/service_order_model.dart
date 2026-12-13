@@ -82,6 +82,11 @@ class ServiceOrderDto {
 
   final bool isSynced;
   final DateTime? updatedAt;
+  // Gene - Dec, 13, 2026: transient v2 clock state overlay (not persisted in service_orders)
+  final WorkTimingStatus? clockTimingStatusOverride;
+  final DateTime? clockStartedAtUtc;
+  final DateTime? clockStoppedAtUtc;
+  final int? clockSessionCount;
 
   /*
   const ServiceOrderDto({
@@ -196,6 +201,10 @@ class ServiceOrderDto {
     this.rawJson,
     this.isSynced = true,
     this.updatedAt,
+    this.clockTimingStatusOverride,
+    this.clockStartedAtUtc,
+    this.clockStoppedAtUtc,
+    this.clockSessionCount,
   }) : _supportRemarks = supportRemarks;
 
   /*
@@ -310,6 +319,11 @@ class ServiceOrderDto {
     String? rawJson,
     bool? isSynced,
     DateTime? updatedAt,
+    WorkTimingStatus? clockTimingStatusOverride,
+    DateTime? clockStartedAtUtc,
+    DateTime? clockStoppedAtUtc,
+    int? clockSessionCount,
+    bool clearClockOverlay = false,
   }) {
     return ServiceOrderDto(
       id: id ?? this.id,
@@ -372,6 +386,18 @@ class ServiceOrderDto {
       rawJson: rawJson ?? this.rawJson,
       isSynced: isSynced ?? this.isSynced,
       updatedAt: updatedAt ?? this.updatedAt,
+      clockTimingStatusOverride: clearClockOverlay
+          ? null
+          : (clockTimingStatusOverride ?? this.clockTimingStatusOverride),
+      clockStartedAtUtc: clearClockOverlay
+          ? null
+          : (clockStartedAtUtc ?? this.clockStartedAtUtc),
+      clockStoppedAtUtc: clearClockOverlay
+          ? null
+          : (clockStoppedAtUtc ?? this.clockStoppedAtUtc),
+      clockSessionCount: clearClockOverlay
+          ? null
+          : (clockSessionCount ?? this.clockSessionCount),
     );
   }
 
@@ -894,8 +920,107 @@ class ServiceOrderDto {
   DateTime? get scheduledDate => createdDate ?? modifiedDate ?? updatedAt;
 
   // Gene - Nov, 25, 2026: Added Start/Finish work timing status getters to gate editing until Start and re-lock on Finish.
+  /*
   WorkTimingStatus get workTimingStatus =>
       resolveWorkTimingStatus(startTimestamp, stopTimestamp);
+  */
+  // Gene - Dec, 13, 2026: prefer v2 work_clock_sessions state when available, falling back to synced timestamps
+  WorkTimingStatus get workTimingStatus =>
+      clockTimingStatusOverride ??
+      resolveWorkTimingStatus(startTimestamp, stopTimestamp);
+
+  DateTime? get effectiveTimingStart => clockStartedAtUtc ?? startTimestamp;
+  DateTime? get effectiveTimingEnd => clockStoppedAtUtc ?? stopTimestamp;
+
+  ServiceOrderDto withClockOverlay({
+    WorkTimingStatus? statusOverride,
+    DateTime? startedAtUtc,
+    DateTime? stoppedAtUtc,
+    int? sessionCount,
+    bool clear = false,
+  }) {
+    if (clear) {
+      if (clockTimingStatusOverride == null &&
+          clockStartedAtUtc == null &&
+          clockStoppedAtUtc == null &&
+          clockSessionCount == null) {
+        return this;
+      }
+      return copyWith(clearClockOverlay: true);
+    }
+    if (clockTimingStatusOverride == statusOverride &&
+        clockStartedAtUtc == startedAtUtc &&
+        clockStoppedAtUtc == stoppedAtUtc &&
+        clockSessionCount == sessionCount) {
+      return this;
+    }
+    return ServiceOrderDto(
+      id: id,
+      accountNumber: accountNumber,
+      fullName: fullName,
+      contactNumber: contactNumber,
+      emailAddress: emailAddress,
+      address: address,
+      barangay: barangay,
+      city: city,
+      provider: provider,
+      plan: plan,
+      username: username,
+      connectionType: connectionType,
+      routerModemSN: routerModemSN,
+      lcp: lcp,
+      nap: nap,
+      port: port,
+      vlan: vlan,
+      supportStatus: supportStatus,
+      concern: concern,
+      priorityLevel: priorityLevel,
+      visitStatus: visitStatus,
+      visitBy: visitBy,
+      visitWith: visitWith,
+      visitWithOthers: visitWithOthers,
+      visitRemarks: visitRemarks,
+      assignedEmail: assignedEmail,
+      assignedTeamId: assignedTeamId,
+      createdDate: createdDate,
+      dateInstalled: dateInstalled,
+      repairCategory: repairCategory,
+      connectionRemarks: connectionRemarks,
+      supportRemarks: _supportRemarks,
+      newRouterModemSN: newRouterModemSN,
+      newLCP: newLCP,
+      newNAP: newNAP,
+      newPORT: newPORT,
+      newVLAN: newVLAN,
+      newPLAN: newPLAN,
+      routerModel: routerModel,
+      pulloutRouterModel: pulloutRouterModel,
+      pulloutRouterModelSN: pulloutRouterModelSN,
+      pulloutCPESN: pulloutCPESN,
+      pulloutRemarks: pulloutRemarks,
+      startTimestamp: startTimestamp,
+      stopTimestamp: stopTimestamp,
+      modifiedBy: modifiedBy,
+      modifiedDate: modifiedDate,
+      techModifiedDate: techModifiedDate,
+      userEmail: userEmail,
+      materialsUsed: materialsUsed,
+      clientSignature: clientSignature,
+      image1: image1,
+      image2: image2,
+      image3: image3,
+      houseFrontPicture: houseFrontPicture,
+      addressCoordinates: addressCoordinates,
+      serviceCharge: serviceCharge,
+      rawJson: rawJson,
+      isSynced: isSynced,
+      updatedAt: updatedAt,
+      clockTimingStatusOverride: statusOverride,
+      clockStartedAtUtc: startedAtUtc,
+      clockStoppedAtUtc: stoppedAtUtc,
+      clockSessionCount: sessionCount,
+    );
+  }
 
   bool get isTimingStarted => workTimingStatus != WorkTimingStatus.notStarted;
   bool get isTimingInProgress =>

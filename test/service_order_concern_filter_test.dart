@@ -198,6 +198,13 @@ void main() {
 
       // Pullout remarks field exists
       final remarksFinder = find.byKey(const ValueKey('pullout_remarks_field'));
+      // Gene - Dec, 13, 2026: scroll lazy ListView until pullout remarks field renders below WorkClockCard
+      await tester.scrollUntilVisible(
+        remarksFinder,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(remarksFinder, findsOneWidget);
 
       // Enter remarks
@@ -209,20 +216,28 @@ void main() {
       final completeButton = find.text('Complete service order');
       expect(completeButton, findsOneWidget);
       await tester.tap(completeButton);
-      await tester.pumpAndSettle();
+      await tester.pump();
 
       // Check SQLite order was updated with pulloutRemarks
       // The tap's write and this read both run on PowerSync's isolate, on
-      // real time, so wait outside the fake-async zone and give the write a
-      // moment to commit before reading it back.
-      final updatedInDb = await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        return db.serviceOrdersDao.getOrderById(101);
-      });
+      // real time, so poll cleanly across async frames until SQLite persists.
+      ServiceOrderDto? updatedInDb;
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          updatedInDb = await db.serviceOrdersDao.getOrderById(101);
+        });
+        await tester.pump();
+        if (updatedInDb?.visitStatus == 'Done' &&
+            updatedInDb?.pulloutRemarks != null) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
       expect(updatedInDb, isNotNull);
       expect(updatedInDb!.pulloutRemarks,
           'Recovered ONU SN HWTC123 with 12V adapter.');
-      expect(updatedInDb.visitStatus, 'Done');
+      expect(updatedInDb!.visitStatus, 'Done');
     });
 
     test(

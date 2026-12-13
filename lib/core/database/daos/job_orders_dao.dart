@@ -15,6 +15,9 @@ class JobOrdersDao {
 
   JobOrdersDao(this._db);
 
+  // Gene - Dec, 13, 2026: expose underlying AppDatabase so repositories can share workClockSessionsDao
+  AppDatabase get database => _db;
+
   static const String table = 'job_orders';
 
   /// Ids are stored as text, so numeric order needs the cast.

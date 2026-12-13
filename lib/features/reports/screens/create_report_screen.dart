@@ -1147,8 +1147,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                       WorkTimingLockBanner(
                         key: const ValueKey('report_timing_lock_banner'),
                         status: selectedJob.workTimingStatus,
-                        startTime: selectedJob.startTimeStamp,
-                        endTime: selectedJob.endTimeStamp,
+                        startTime: selectedJob.effectiveTimingStart,
+                        endTime: selectedJob.effectiveTimingEnd,
                       ),
                     _buildDraftRestoredBanner(rep),
                     _buildJobOrderSummary(rep),

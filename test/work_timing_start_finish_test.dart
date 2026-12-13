@@ -7,9 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+// Gene - Dec, 13, 2026: import WorkClocks v2 models, gateway client, repository, and signals
+import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/database/models/work_timing_entry.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
+import 'package:swithfiber_tech_ps/core/sync/powersync_gateway_client.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/core/widgets/status_rail_row.dart';
 import 'package:swithfiber_tech_ps/core/widgets/sticky_action_bar.dart';
@@ -31,6 +34,8 @@ import 'package:swithfiber_tech_ps/features/service_orders/screens/service_order
 import 'package:swithfiber_tech_ps/features/service_orders/services/service_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/signals/service_orders_signals.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order_card.dart';
+import 'package:swithfiber_tech_ps/features/work_clocks/repositories/work_clock_repository.dart';
+import 'package:swithfiber_tech_ps/features/work_clocks/signals/work_clock_signals.dart';
 
 class _CapturingHttpAdapter implements HttpClientAdapter {
   RequestOptions? lastOptions;
@@ -62,8 +67,10 @@ class _CapturingHttpAdapter implements HttpClientAdapter {
 }
 
 class _TimingRecordingJobApi extends JobOrdersApi {
+  /*
   final List<Map<String, dynamic>> created = [];
   final List<Map<String, dynamic>> updated = [];
+  */
 
   @override
   Future<List<Map<String, dynamic>>> fetchByStatus(String status) async => [];
@@ -74,6 +81,7 @@ class _TimingRecordingJobApi extends JobOrdersApi {
   @override
   Future<void> update(int id, Map<String, dynamic> body) async {}
 
+  /*
   @override
   Future<void> createTiming({
     required int joId,
@@ -105,15 +113,20 @@ class _TimingRecordingJobApi extends JobOrdersApi {
       'endTime': endTime,
     });
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 class _TimingRecordingServiceOrdersApi extends ServiceOrdersApi {
+  /*
   final List<Map<String, dynamic>> created = [];
   final List<Map<String, dynamic>> updated = [];
+  */
 
   @override
   Future<List<ServiceOrderDto>> fetchServiceOrders() async => [];
 
+  /*
   @override
   Future<bool> createTiming({
     required int joId,
@@ -147,6 +160,8 @@ class _TimingRecordingServiceOrdersApi extends ServiceOrdersApi {
     });
     return true;
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 void main() {
@@ -236,6 +251,7 @@ void main() {
   });
 
   group('Timing API wire-contract tests', () {
+    /*
     test(
         'JobOrdersApi & ServiceOrdersApi send expected POST createtiming and PUT updatetiming JSON payloads',
         () async {
@@ -313,6 +329,159 @@ void main() {
         });
       } finally {
         ApiClient.instance.dio.httpClientAdapter = originalAdapter;
+        ApiClient.blockNetworkForTesting = originalBlock;
+      }
+    });
+    */
+    // Gene - Dec, 13, 2026: verify Gateway Work Clocks v2 wire contracts and ensure order tables are not mutated locally
+    test(
+        'PowerSyncGatewayClient sends expected Work Clocks v2 sync/stop/cancel payloads without mutating order timestamps',
+        () async {
+      final originalBlock = ApiClient.blockNetworkForTesting;
+      final adapter = _CapturingHttpAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+      final gwClient = PowerSyncGatewayClient(
+        baseUrl: 'https://gateway.example.com',
+        dio: dio,
+      );
+      ApiClient.blockNetworkForTesting = false;
+      final db = AppDatabase.forTesting();
+
+      try {
+        final start = DateTime.utc(2026, 12, 13, 8, 0);
+        final end = DateTime.utc(2026, 12, 13, 9, 0);
+
+        await gwClient.syncWorkClock(
+          session: WorkClockSession(
+            id: 'uid-401',
+            entityType: WorkClockEntityType.jobOrder,
+            entityId: 401,
+            userId: 7,
+            status: WorkClockStatus.completed,
+            startedAtUtc: start,
+            stoppedAtUtc: end,
+            durationSeconds: 3600,
+            startNotes: 'On site',
+            stopNotes: 'Done cabling',
+            pauseReason: 'Completed',
+            source: workClockSourceMobile,
+            createdAtUtc: start,
+            modifiedAtUtc: end,
+          ),
+          bearerToken: 'test-token',
+          idempotencyKey: 'key-sync-401',
+        );
+        expect(adapter.lastOptions?.method, 'POST');
+        expect(adapter.lastOptions?.uri.path, '/api/v2/WorkClocks/sync');
+        expect(adapter.lastOptions?.headers['Authorization'], 'Bearer test-token');
+        expect(adapter.lastOptions?.headers['Idempotency-Key'], 'key-sync-401');
+        expect(jsonDecode(adapter.capturedBody!), {
+          'sessionUid': 'uid-401',
+          'entityType': 'JOB_ORDER',
+          'entityId': 401,
+          'status': 'COMPLETED',
+          'startedAtUtc': start.toIso8601String(),
+          'stoppedAtUtc': end.toIso8601String(),
+          'startNotes': 'On site',
+          'stopNotes': 'Done cabling',
+          'pauseReason': 'Completed',
+        });
+
+        await gwClient.stopWorkClockByUid(
+          sessionUid: 'uid-501',
+          stoppedAtUtc: end,
+          stopNotes: 'Waiting for parts',
+          pauseReason: 'Waiting for Parts',
+          bearerToken: 'test-token',
+          idempotencyKey: 'key-stop-501',
+        );
+        expect(adapter.lastOptions?.method, 'POST');
+        expect(
+          adapter.lastOptions?.uri.path,
+          '/api/v2/WorkClocks/by-uid/uid-501/stop',
+        );
+        expect(adapter.lastOptions?.headers['Idempotency-Key'], 'key-stop-501');
+        expect(jsonDecode(adapter.capturedBody!), {
+          'stoppedAtUtc': end.toIso8601String(),
+          'stopNotes': 'Waiting for parts',
+          'pauseReason': 'Waiting for Parts',
+        });
+
+        await gwClient.cancelWorkClockByUid(
+          sessionUid: 'uid-502',
+          stopNotes: 'Wrong order tapped',
+          pauseReason: 'Cancelled',
+          bearerToken: 'test-token',
+          idempotencyKey: 'key-cancel-502',
+        );
+        expect(adapter.lastOptions?.method, 'POST');
+        expect(
+          adapter.lastOptions?.uri.path,
+          '/api/v2/WorkClocks/by-uid/uid-502/cancel',
+        );
+        expect(adapter.lastOptions?.headers['Idempotency-Key'], 'key-cancel-502');
+        expect(jsonDecode(adapter.capturedBody!), {
+          'stopNotes': 'Wrong order tapped',
+          'pauseReason': 'Cancelled',
+        });
+
+        // Verify local clock actions do not overwrite job_orders/service_orders timestamp columns.
+        final clockRepo = WorkClockRepository(
+          db.workClockSessionsDao,
+          isReplicatedMode: () => false,
+        );
+        await db.jobOrdersDao.insertOrUpdateJob(
+          JobOrderDto(
+            id: 401,
+            ticketNumber: 'JO-401',
+            customerName: 'Test JO',
+            address: '1 St',
+            status: 'Scheduled',
+          ),
+          synced: true,
+        );
+        await db.serviceOrdersDao.insertOrUpdateOrder(
+          const ServiceOrderDto(
+            id: 501,
+            accountNumber: 'SO-501',
+            fullName: 'Test SO',
+            contactNumber: '09170000501',
+            emailAddress: 'so501@example.com',
+            address: '2 St',
+            concern: 'LOS',
+            supportStatus: 'Open',
+            visitStatus: 'Scheduled',
+          ),
+          synced: true,
+        );
+        final s1 = await clockRepo.startClock(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: 401,
+          userId: 7,
+        );
+        await clockRepo.stopClock(
+          sessionUid: s1.id,
+          pauseReason: 'Completed',
+        );
+        final s2 = await clockRepo.startClock(
+          entityType: WorkClockEntityType.serviceOrder,
+          entityId: 501,
+          userId: 7,
+        );
+        await clockRepo.stopClock(
+          sessionUid: s2.id,
+          pauseReason: 'Break',
+        );
+
+        final joRow = await db.jobOrdersDao.getJobById(401);
+        final soRow = await db.serviceOrdersDao.getOrderById(501);
+        expect(joRow?.startTimeStamp, isNull);
+        expect(joRow?.endTimeStamp, isNull);
+        expect(joRow?.duration, isNull);
+        expect(soRow?.startTimestamp, isNull);
+        expect(soRow?.stopTimestamp, isNull);
+      } finally {
+        await db.close();
         ApiClient.blockNetworkForTesting = originalBlock;
       }
     });
@@ -402,9 +571,23 @@ void main() {
       });
       await tester.pumpAndSettle();
 
-      // 2. In progress: API called, Finish button shown, shortcut enabled.
+      // 2. In progress: v2 work_clock_sessions created (job_orders columns untouched), Finish button shown, shortcut enabled.
+      /*
       expect(api.created.length, 1);
       expect(api.created.first['joId'], 101);
+      */
+      // Gene - Dec, 13, 2026: verify v2 RUNNING session created without mutating job_orders columns
+      final joStartedRows = await tester.runAsync(
+        () => db.workClockSessionsDao.getOrderSessions(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: 101,
+        ),
+      );
+      expect(joStartedRows, hasLength(1));
+      expect(joStartedRows!.single.status, WorkClockStatus.running);
+      final rawJoAfterStart =
+          await tester.runAsync(() => db.jobOrdersDao.getJobById(101));
+      expect(rawJoAfterStart?.startTimeStamp, isNull);
       final finishFinder = find.byKey(const ValueKey('job_finish_button_101'));
       expect(finishFinder, findsOneWidget);
       expect(tester.widget<InkWell>(shortcutFinder).onTap, isNotNull);
@@ -447,11 +630,31 @@ void main() {
       });
       await tester.pumpAndSettle();
 
-      // 3. Finished: updatetiming called with endTime > startTime, Start Again button shown, re-locked.
+      // 3. Finished: v2 session marked COMPLETED with stop UTC timestamp, Start Again button shown, re-locked.
+      /*
       expect(api.updated.length, 1);
       final updStart = api.updated.first['startTime'] as DateTime;
       final updEnd = api.updated.first['endTime'] as DateTime;
       expect(updEnd.isAfter(updStart), isTrue);
+      */
+      // Gene - Dec, 13, 2026: verify v2 work_clock_sessions COMPLETED without mutating job_orders columns
+      final joFinishedRows = await tester.runAsync(
+        () => db.workClockSessionsDao.getOrderSessions(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: 101,
+        ),
+      );
+      expect(joFinishedRows, hasLength(1));
+      expect(joFinishedRows!.single.status, WorkClockStatus.completed);
+      expect(joFinishedRows.single.stoppedAtUtc, isNotNull);
+      expect(
+        joFinishedRows.single.stoppedAtUtc!
+            .isBefore(joFinishedRows.single.startedAtUtc),
+        isFalse,
+      );
+      final rawJoAfterFinish =
+          await tester.runAsync(() => db.jobOrdersDao.getJobById(101));
+      expect(rawJoAfterFinish?.endTimeStamp, isNull);
 
       final restartFinder = find.byKey(const ValueKey('job_start_button_101'));
       expect(restartFinder, findsOneWidget);
@@ -517,6 +720,13 @@ void main() {
       expect(find.text('Save repair report'), findsNothing);
       expect(find.text('Complete service order'), findsNothing);
       final remarksFinder = find.byKey(const ValueKey('pullout_remarks_field'));
+      // Gene - Dec, 13, 2026: scroll lazy ListView until pullout remarks card is materialized below WorkClockCard
+      await tester.scrollUntilVisible(
+        remarksFinder,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(remarksFinder, findsOneWidget);
       final ignoreAncestor = tester.widget<IgnorePointer>(find
           .ancestor(
@@ -541,8 +751,22 @@ void main() {
       await tester.tap(startFinder);
       await tester.pumpAndSettle();
 
+      /*
       expect(api.created.length, 1);
       expect(api.created.first['joId'], 201);
+      */
+      // Gene - Dec, 13, 2026: verify in-memory v2 RUNNING session created for SO 201 without mutating order columns
+      final soStartedRows = signals.workClocks.allSessions.value
+          .where(
+            (s) =>
+                s.entityType == WorkClockEntityType.serviceOrder &&
+                s.entityId == 201,
+          )
+          .toList();
+      expect(soStartedRows, hasLength(1));
+      expect(soStartedRows.single.status, WorkClockStatus.running);
+      expect(signals.allOrders.value.first.isTimingInProgress, isTrue);
+      expect(signals.allOrders.value.first.startTimestamp, isNull);
 
       // Rebuild card with updated signal order -> Finish button appears.
       await tester.pumpWidget(MaterialApp(
@@ -568,6 +792,12 @@ void main() {
       expect(find.byKey(const ValueKey('service_order_timing_lock_banner')),
           findsNothing);
       expect(find.text('Complete service order'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        remarksFinder,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       final unlockedIgnore = tester.widget<IgnorePointer>(find
           .ancestor(
             of: remarksFinder,
@@ -591,10 +821,29 @@ void main() {
       await tester.tap(finishFinder);
       await tester.pumpAndSettle();
 
+      /*
       expect(api.updated.length, 1);
       final soStart = api.updated.first['startTime'] as DateTime;
       final soEnd = api.updated.first['endTime'] as DateTime;
       expect(soEnd.isAfter(soStart), isTrue);
+      */
+      // Gene - Dec, 13, 2026: verify in-memory v2 clock session COMPLETED for SO 201
+      final soFinishedRows = signals.workClocks.allSessions.value
+          .where(
+            (s) =>
+                s.entityType == WorkClockEntityType.serviceOrder &&
+                s.entityId == 201,
+          )
+          .toList();
+      expect(soFinishedRows, hasLength(1));
+      expect(soFinishedRows.single.status, WorkClockStatus.completed);
+      expect(soFinishedRows.single.stoppedAtUtc, isNotNull);
+      expect(
+        soFinishedRows.single.stoppedAtUtc!
+            .isBefore(soFinishedRows.single.startedAtUtc),
+        isFalse,
+      );
+      expect(signals.allOrders.value.first.stopTimestamp, isNull);
 
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
@@ -696,11 +945,27 @@ void main() {
       await tester.pump();
       expect(detailsTapped, isFalse);
 
+      /*
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('job_start_button_101')));
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 13, 2026: wait for async startJob SQLite write cleanly without pumpAndSettle timeout
+      await tester.tap(find.byKey(const ValueKey('job_start_button_101')));
+      await tester.pump();
+      for (var i = 0;
+          i < 40 &&
+              (signals.busyTimingJobIds.value.contains(101) ||
+                  signals.activeStartedJob.value?.id != 101);
+          i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 200));
 
       for (final keyName in [
         'job_action_navigate_101',
@@ -975,11 +1240,27 @@ void main() {
           find.byKey(const ValueKey('job_start_button_102')), findsOneWidget);
 
       // Start JO 101 -> JO 101 shows Finish, JO 102 Start is hidden.
+      /*
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('job_start_button_101')));
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 13, 2026: wait for async startJob SQLite write cleanly without pumpAndSettle timeout
+      await tester.tap(find.byKey(const ValueKey('job_start_button_101')));
+      await tester.pump();
+      for (var i = 0;
+          i < 40 &&
+              (jobsSignals.busyTimingJobIds.value.contains(101) ||
+                  jobsSignals.activeStartedJob.value?.id != 101);
+          i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 200));
       expect(
           find.byKey(const ValueKey('job_finish_button_101')), findsOneWidget);
       expect(find.byKey(const ValueKey('job_start_button_102')), findsNothing);
@@ -1086,8 +1367,14 @@ void main() {
         assignedEmail: 'tech42@example.com',
       );
       await db.jobOrdersDao.insertOrUpdateJob(job, synced: true);
+      await db.execute(
+        'INSERT OR REPLACE INTO users (id, first_name, last_name, full_name, username, email, access_level_id, active) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        ['42', 'Juan', 'Tech', 'Juan Tech', 'tech42', 'tech42@example.com', 2, 1],
+      );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
+      /*
       await jobsSignals.startJob(job);
       expect(jobApi.created.length, 1);
       expect(jobApi.created.first['techId'], '42');
@@ -1100,6 +1387,27 @@ void main() {
       final finishedJob = (await db.jobOrdersDao.getJobById(301))!;
       final jobPutJson = finishedJob.toApiJson();
       expect(int.tryParse(jobPutJson['duration'].toString()), isNotNull);
+      */
+      // Gene - Dec, 13, 2026: verify v2 JO clock session captures userId 42 and leaves job_orders timestamps untouched
+      await jobsSignals.startJob(job);
+      final startedJob =
+          jobsSignals.allJobs.value.firstWhere((j) => j.id == 301);
+      expect(startedJob.isTimingInProgress, isTrue);
+      await jobsSignals.finishJob(startedJob);
+
+      final joSessions301 = await db.workClockSessionsDao.getOrderSessions(
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: 301,
+      );
+      expect(joSessions301, hasLength(1));
+      expect(joSessions301.single.userId, 42);
+      expect(joSessions301.single.userFullName, 'Juan Tech');
+      expect(joSessions301.single.status, WorkClockStatus.completed);
+      expect(joSessions301.single.durationSeconds, isNotNull);
+      expect(joSessions301.single.source, workClockSourceMobile);
+      final rawJo301 = await db.jobOrdersDao.getJobById(301);
+      expect(rawJo301?.startTimeStamp, isNull);
+      expect(rawJo301?.endTimeStamp, isNull);
 
       const order = ServiceOrderDto(
         id: 401,
@@ -1116,15 +1424,12 @@ void main() {
       await db.serviceOrdersDao.insertOrUpdateOrder(order, synced: true);
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
+      /*
       await soSignals.startOrder(order);
       expect(soApi.created.length, 1);
       expect(soApi.created.first['techId'], '42');
 
       final startedOrder = (await db.serviceOrdersDao.getOrderById(401))!;
-      /*
-      expect(startedOrder.modifiedBy, 'Juan Tech');
-      */
-      // Gene - Dec, 13, 2026: v14 audit metadata records technician email in modified_by
       expect(startedOrder.modifiedBy, 'tech42@example.com');
       expect(startedOrder.userEmail, 'tech42@example.com');
       expect(startedOrder.modifiedDate, isNotNull);
@@ -1137,12 +1442,28 @@ void main() {
       final finishedOrder = (await db.serviceOrdersDao.getOrderById(401))!;
       final soPutJson = finishedOrder.toJson();
       expect(int.tryParse(soPutJson['duration'].toString()), isNotNull);
-      /*
-      expect(soPutJson['modifiedBy'], 'Juan Tech');
-      */
-      // Gene - Dec, 13, 2026: v14 audit metadata records technician email in modified_by
       expect(soPutJson['modifiedBy'], 'tech42@example.com');
       expect(soPutJson['userEmail'], 'tech42@example.com');
+      */
+      // Gene - Dec, 13, 2026: verify v2 SO clock session captures userId 42 and leaves service_orders timestamps untouched
+      await soSignals.startOrder(order);
+      final startedOrder =
+          soSignals.allOrders.value.firstWhere((o) => o.id == 401);
+      expect(startedOrder.isTimingInProgress, isTrue);
+      await soSignals.finishOrder(startedOrder);
+
+      final soSessions401 = await db.workClockSessionsDao.getOrderSessions(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: 401,
+      );
+      expect(soSessions401, hasLength(1));
+      expect(soSessions401.single.userId, 42);
+      expect(soSessions401.single.userEmail, 'tech42@example.com');
+      expect(soSessions401.single.status, WorkClockStatus.completed);
+      expect(soSessions401.single.durationSeconds, isNotNull);
+      final rawSo401 = await db.serviceOrdersDao.getOrderById(401);
+      expect(rawSo401?.startTimestamp, isNull);
+      expect(rawSo401?.stopTimestamp, isNull);
     });
 
     // Gene - Nov, 26, 2026: Verify CreateReportScreen locks and disables Save report when Job Order is not started.
@@ -1312,23 +1633,33 @@ void main() {
       final db = AppDatabase.forTesting();
       final jobApi = _TimingRecordingJobApi();
       final soApi = _TimingRecordingServiceOrdersApi();
+      // Gene - Dec, 13, 2026: share a single WorkClockSignals instance across JO, SO, and history screen
+      final clockRepo = WorkClockRepository(
+        db.workClockSessionsDao,
+        isReplicatedMode: () => false,
+      );
+      final sharedClocks = WorkClockSignals(clockRepo);
       final jobsSignals = JobsSignals(
         JobRepository(
           db.jobOrdersDao,
           api: jobApi,
           timingHistory: db.workTimingHistoryDao,
+          workClocks: clockRepo,
         ),
+        workClockSignals: sharedClocks,
       );
       final soSignals = ServiceOrdersSignals(
         api: soApi,
         dao: db.serviceOrdersDao,
         timingHistory: db.workTimingHistoryDao,
+        workClockSignals: sharedClocks,
       );
       jobsSignals.setTechnicianEmail('alex77@example.com');
       soSignals.setTechnicianEmail('alex77@example.com');
       addTearDown(() async {
         await jobsSignals.dispose();
         soSignals.dispose();
+        sharedClocks.dispose();
         await db.close();
       });
 
@@ -1356,47 +1687,79 @@ void main() {
       await tester.runAsync(() async {
         await db.jobOrdersDao.insertOrUpdateJob(job, synced: true);
         await db.serviceOrdersDao.insertOrUpdateOrder(order, synced: true);
+        // Gene - Dec, 13, 2026: wait for watchAllJobs/watchAllOrders streams to emit before firstWhere lookups
+        for (var i = 0;
+            i < 40 &&
+                (!jobsSignals.allJobs.value.any((j) => j.id == 701) ||
+                    !soSignals.allOrders.value.any((o) => o.id == 801));
+            i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
 
         // Session 1 on Job 701: Start -> Finish
         await jobsSignals.startJob(job);
-        final jStarted1 = (await db.jobOrdersDao.getJobById(701))!;
+        final jStarted1 =
+            jobsSignals.allJobs.value.firstWhere((j) => j.id == 701);
         await jobsSignals.finishJob(jStarted1);
-        final jFinished1 = (await db.jobOrdersDao.getJobById(701))!;
+        final jFinished1 =
+            jobsSignals.allJobs.value.firstWhere((j) => j.id == 701);
         expect(jFinished1.workTimingStatus, WorkTimingStatus.finished);
 
         // Session 2 on Job 701: Start Again -> Finish
         await jobsSignals.startJob(jFinished1);
-        final jStarted2 = (await db.jobOrdersDao.getJobById(701))!;
+        final jStarted2 =
+            jobsSignals.allJobs.value.firstWhere((j) => j.id == 701);
         expect(jStarted2.workTimingStatus, WorkTimingStatus.inProgress);
         await jobsSignals.finishJob(jStarted2);
 
         // Session 1 on Service Order 801: Start -> Stop
         await soSignals.startOrder(order);
-        final oStarted = (await db.serviceOrdersDao.getOrderById(801))!;
+        final oStarted =
+            soSignals.allOrders.value.firstWhere((o) => o.id == 801);
         expect(oStarted.workTimingStatus, WorkTimingStatus.inProgress);
         await soSignals.finishOrder(oStarted);
 
         // Also seed a session from another userId and another date to verify strict userId + date filtering.
-        await db.workTimingHistoryDao.recordStart(
-          orderType: WorkTimingEntry.orderTypeJobOrder,
-          orderId: 999,
-          orderReference: 'SF-999',
-          customerName: 'Other User Job',
-          userId: '88',
-          startTime: DateTime.now().toUtc(),
-          isSynced: true,
+        final nowUtc = DateTime.now().toUtc();
+        await db.workClockSessionsDao.upsertLocalSession(
+          WorkClockSession(
+            id: 'other-user-88',
+            entityType: WorkClockEntityType.jobOrder,
+            entityId: 999,
+            userId: 88,
+            status: WorkClockStatus.completed,
+            startedAtUtc: nowUtc.subtract(const Duration(minutes: 20)),
+            stoppedAtUtc: nowUtc.subtract(const Duration(minutes: 10)),
+            durationSeconds: 600,
+            source: workClockSourceMobile,
+            createdAtUtc: nowUtc.subtract(const Duration(minutes: 20)),
+            modifiedAtUtc: nowUtc.subtract(const Duration(minutes: 10)),
+            orderReference: 'SF-999',
+            customerName: 'Other User Job',
+          ),
         );
-        await db.workTimingHistoryDao.recordStart(
-          orderType: WorkTimingEntry.orderTypeServiceOrder,
-          orderId: 998,
-          orderReference: 'SO-0998',
-          customerName: 'Yesterday Repair',
-          userId: '77',
-          startTime: DateTime.now().toUtc().subtract(const Duration(days: 2)),
-          isSynced: true,
+        final twoDaysAgoStart = nowUtc.subtract(const Duration(days: 2));
+        await db.workClockSessionsDao.upsertLocalSession(
+          WorkClockSession(
+            id: 'yesterday-user-77',
+            entityType: WorkClockEntityType.serviceOrder,
+            entityId: 998,
+            userId: 77,
+            status: WorkClockStatus.completed,
+            startedAtUtc: twoDaysAgoStart,
+            stoppedAtUtc: twoDaysAgoStart.add(const Duration(minutes: 15)),
+            durationSeconds: 900,
+            source: workClockSourceMobile,
+            createdAtUtc: twoDaysAgoStart,
+            modifiedAtUtc: twoDaysAgoStart.add(const Duration(minutes: 15)),
+            orderReference: 'SO-0998',
+            customerName: 'Yesterday Repair',
+          ),
         );
+        await sharedClocks.reloadFromLocal();
       });
 
+      /*
       expect(jobApi.created.length, 2);
       expect(jobApi.updated.length, 2);
       expect(soApi.created.length, 1);
@@ -1408,6 +1771,22 @@ void main() {
       expect(todayForUser77!.length, 3);
       expect(todayForUser77.any((e) => e.orderReference == 'SF-999'), isFalse);
       expect(todayForUser77.any((e) => e.orderReference == 'SO-0998'), isFalse);
+      */
+      final todayKey = formatTimingDateKey(DateTime.now());
+      final todayForUser77 = sharedClocks.allSessions.value
+          .where(
+            (s) =>
+                s.userId == 77 &&
+                formatTimingDateKey(s.startedAtUtc) == todayKey,
+          )
+          .toList();
+      expect(todayForUser77, hasLength(3));
+      expect(
+        sharedClocks.allSessions.value
+            .where((s) => s.entityId == 701)
+            .toList(),
+        hasLength(2),
+      );
 
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(402, 950);
@@ -1415,17 +1794,24 @@ void main() {
 
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
-        home: WorkTimingHistoryScreen(dao: db.workTimingHistoryDao),
+        home: WorkTimingHistoryScreen(
+          dao: db.workTimingHistoryDao,
+          workClockSignals: sharedClocks,
+          initialDate: DateTime.now(),
+        ),
       ));
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pumpAndSettle();
 
+      /*
       expect(find.text('User ID: 77 · Alex Rivera'), findsOneWidget);
+      */
+      expect(find.text('Alex Rivera · ID 77'), findsOneWidget);
       expect(find.text('SF-701'), findsNWidgets(2));
       expect(find.text('SO-0801'), findsOneWidget);
-      expect(find.text('Other User Job'), findsNothing);
-      expect(find.text('Yesterday Repair'), findsNothing);
+      expect(find.text('SF-999'), findsNothing);
+      expect(find.text('SO-0998'), findsNothing);
 
       // Filter to Service Orders only.
       await tester
@@ -1434,13 +1820,18 @@ void main() {
       expect(find.text('SO-0801'), findsOneWidget);
       expect(find.text('SF-701'), findsNothing);
 
-      // Switch to All Dates -> Yesterday Repair appears for User ID 77 (Other User Job stays hidden).
+      // Switch to All Dates -> SO-0998 appears for User ID 77 (Other User Job stays hidden).
       await tester
           .tap(find.byKey(const ValueKey('timing_history_filter_all_dates')));
       await tester.pumpAndSettle();
       expect(find.text('SO-0801'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('SO-0998'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('SO-0998'), findsOneWidget);
-      expect(find.text('Other User Job'), findsNothing);
+      expect(find.text('SF-999'), findsNothing);
     });
 
     testWidgets(

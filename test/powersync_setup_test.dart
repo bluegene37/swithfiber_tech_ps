@@ -35,8 +35,12 @@ void main() {
       // Gene - Dec, 13, 2026: v14 adds teams, team_members, work_assignments, and local users lookup tables
       expect(powerSyncSchema.tables.length, 24);
       */
+      /*
       // Gene - Dec, 13, 2026: added local-only used_ports table
       expect(powerSyncSchema.tables.length, 25);
+      */
+      // Gene - Dec, 13, 2026: PowerSync v15 adds synced work_clock_sessions table
+      expect(powerSyncSchema.tables.length, 26);
 
       final tableNames = powerSyncSchema.tables.map((t) => t.name).toList();
       expect(tableNames, contains('job_orders'));
@@ -64,6 +68,7 @@ void main() {
       expect(tableNames, contains('work_assignments'));
       expect(tableNames, contains('users'));
       expect(tableNames, contains('used_ports'));
+      expect(tableNames, contains('work_clock_sessions'));
 
       // Verify PowerSync v13 column types
       final jobOrders =
@@ -151,6 +156,37 @@ void main() {
       expect(replicatedTeams.localOnly, isFalse);
       expect(replicatedMembers.localOnly, isFalse);
       expect(replicatedAssignments.localOnly, isFalse);
+
+      // Gene - Dec, 13, 2026: verify v15 work_clock_sessions schema columns, indexes, and replicated status
+      final localClockTable = powerSyncSchema.tables
+          .firstWhere((t) => t.name == 'work_clock_sessions');
+      final replicatedClockTable = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'work_clock_sessions');
+      expect(localClockTable.localOnly, isTrue);
+      expect(replicatedClockTable.localOnly, isFalse);
+      expect(
+        localClockTable.columns.map((c) => c.name).toList(),
+        equals([
+          'server_id',
+          'entity_type',
+          'entity_id',
+          'user_id',
+          'status',
+          'started_at_utc',
+          'stopped_at_utc',
+          'duration_seconds',
+          'start_notes',
+          'stop_notes',
+          'pause_reason',
+          'source',
+          'created_at_utc',
+          'modified_at_utc',
+        ]),
+      );
+      expect(
+        localClockTable.indexes.map((i) => i.name),
+        containsAll(['idx_wcs_entity', 'idx_wcs_user_status']),
+      );
 
       expect(() => powerSyncSchema.validate(), returnsNormally);
     });

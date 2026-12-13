@@ -62,6 +62,7 @@ class _RecordingJobApi implements JobOrdersApi {
     multipartUpdates[id] = formData;
   }
 
+  /*
   // Gene - Nov, 25, 2026: Stubbed timing methods on _RecordingJobApi test double.
   @override
   Future<void> createTiming({
@@ -84,6 +85,8 @@ class _RecordingJobApi implements JobOrdersApi {
   }) async {
     calls.add('updateTiming($joId)');
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 JobOrderDto _createJob({

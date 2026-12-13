@@ -8,6 +8,9 @@ class ServiceOrdersDao {
 
   ServiceOrdersDao(this._db);
 
+  // Gene - Dec, 13, 2026: expose underlying AppDatabase so signals can share workClockSessionsDao
+  AppDatabase get database => _db;
+
   static const String table = 'service_orders';
   static const String _byIdDesc = 'ORDER BY CAST(id AS INTEGER) DESC';
 

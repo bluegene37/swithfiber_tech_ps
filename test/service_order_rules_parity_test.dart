@@ -4,12 +4,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+// Gene - Dec, 13, 2026: import WorkClock v2 models for SO reschedule assertions
+import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
+/*
 import 'package:swithfiber_tech_ps/core/database/models/work_timing_entry.dart';
+*/
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/location_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/core/widgets/status_rail_row.dart';
 import 'package:swithfiber_tech_ps/core/widgets/work_timing_bar.dart';
+import 'package:swithfiber_tech_ps/features/auth/models/user_model.dart';
+import 'package:swithfiber_tech_ps/features/auth/signals/auth_signals.dart';
 import 'package:swithfiber_tech_ps/features/jobs/signals/jobs_signals.dart'
     show HistoryRange;
 import 'package:swithfiber_tech_ps/features/service_orders/models/service_order_model.dart';
@@ -22,8 +28,10 @@ import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order
 import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order_status_change_sheet.dart';
 
 class _RecordingServiceOrdersApi extends ServiceOrdersApi {
+  /*
   final List<Map<String, dynamic>> createdTimings = [];
   final List<Map<String, dynamic>> updatedTimings = [];
+  */
   final List<Map<String, dynamic>> updatedOrders = [];
 
   @override
@@ -35,6 +43,7 @@ class _RecordingServiceOrdersApi extends ServiceOrdersApi {
   @override
   Future<Map<String, dynamic>?> fetchServiceOrderImages(int id) async => null;
 
+  /*
   @override
   Future<bool> createTiming({
     required int joId,
@@ -68,6 +77,8 @@ class _RecordingServiceOrdersApi extends ServiceOrdersApi {
     });
     return true;
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 
   @override
   Future<bool> updateServiceOrder(int id, Map<String, dynamic> payload) async {
@@ -240,12 +251,24 @@ void main() {
       expect(reschedErr, contains('view-only'));
       final doneErr = await signals.startOrder(done);
       expect(doneErr, contains('Finished'));
+      /*
       expect(api.createdTimings, isEmpty);
+      */
+      // Gene - Dec, 13, 2026: verify no v2 clock sessions created on blocked view-only/finished orders
+      expect(signals.workClocks.allSessions.value, isEmpty);
     });
 
     test(
         'changeOrderStatus to Rescheduled auto-finishes active timing and logs history',
         () async {
+      final prevUser = AuthSignals.instance.currentUser.value;
+      AuthSignals.instance.currentUser.value = UserModel(
+        id: 7,
+        username: 'tech7',
+        fname: 'Tech',
+        lname: 'Seven',
+        email: 'tech@example.com',
+      );
       final db = AppDatabase.forTesting();
       final api = _RecordingServiceOrdersApi();
       final signals = ServiceOrdersSignals(
@@ -256,6 +279,7 @@ void main() {
       );
       signals.setTechnicianEmail('tech@example.com');
       addTearDown(() async {
+        AuthSignals.instance.currentUser.value = prevUser;
         signals.dispose();
         await db.close();
       });
@@ -268,6 +292,11 @@ void main() {
         startTimestamp: startedAt,
       );
       await db.serviceOrdersDao.insertOrUpdateOrder(order, synced: true);
+      await db.workClockSessionsDao.startSession(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: 20,
+        userId: 7,
+      );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       final ok = await signals.changeOrderStatus(
@@ -282,6 +311,7 @@ void main() {
       expect(saved!.isRescheduled, isTrue);
       expect(saved.visitStatus, 'Rescheduled');
       expect(saved.visitRemarks, 'Customer Requested');
+      /*
       expect(saved.stopTimestamp, isNotNull);
       expect(saved.stopTimestamp!.isAfter(saved.startTimestamp!), isTrue);
       expect(saved.isTimingInProgress, isFalse);
@@ -294,6 +324,17 @@ void main() {
       expect(entries, isNotEmpty);
       expect(entries.first.isInProgress, isFalse);
       expect(entries.first.endTime, isNotNull);
+      */
+      // Gene - Dec, 13, 2026: assert v2 work_clock_sessions completion on SO reschedule
+      final sessions = await db.workClockSessionsDao.getOrderSessions(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: 20,
+      );
+      expect(sessions, hasLength(1));
+      expect(sessions.single.status, WorkClockStatus.completed);
+      expect(sessions.single.stoppedAtUtc, isNotNull);
+      expect(sessions.single.pauseReason, 'Rescheduled');
+      expect(sessions.single.stopNotes, 'Customer Requested');
     });
 
     test(

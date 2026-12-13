@@ -15,7 +15,11 @@ import 'package:path/path.dart' as p;
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 import 'package:swithfiber_tech_ps/core/constants/app_constants.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+// Gene - Dec, 13, 2026: import WorkClock v2 models for QA timing assertions
+import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
+/*
 import 'package:swithfiber_tech_ps/core/database/models/work_timing_entry.dart';
+*/
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/network/network_connectivity_service.dart';
 import 'package:swithfiber_tech_ps/core/network/network_exceptions.dart';
@@ -29,7 +33,9 @@ import 'package:swithfiber_tech_ps/core/sync/powersync_gateway_client.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_schema.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/core/utils/data_url.dart';
+import 'package:swithfiber_tech_ps/features/auth/models/user_model.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
+import 'package:swithfiber_tech_ps/features/auth/signals/auth_signals.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 import 'package:swithfiber_tech_ps/features/jobs/repositories/job_repository.dart';
 import 'package:swithfiber_tech_ps/features/jobs/screens/job_order_detail_screen.dart';
@@ -213,8 +219,10 @@ class _QaJobOrdersApi extends JobOrdersApi {
   final Map<int, Map<String, dynamic>> imagesStore = {};
   final List<_UploadedMultipartCapture> multipartUploads = [];
   final List<Map<String, dynamic>> jsonUpdates = [];
+  /*
   final List<Map<String, dynamic>> createdTimings = [];
   final List<Map<String, dynamic>> updatedTimings = [];
+  */
   bool offline = false;
   Completer<void>? holdFirstMultipartUpload;
   int _multipartCount = 0;
@@ -352,6 +360,7 @@ class _QaJobOrdersApi extends JobOrdersApi {
     );
   }
 
+  /*
   @override
   Future<void> createTiming({
     required int joId,
@@ -384,6 +393,8 @@ class _QaJobOrdersApi extends JobOrdersApi {
       'endTime': endTime,
     });
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 class _RecordedSoHttpPut {
@@ -403,7 +414,9 @@ class _MockSoHttpAdapter implements HttpClientAdapter {
   final Map<int, Map<String, dynamic>> remoteImages = {};
   final List<_RecordedSoHttpPut> recordedPuts = [];
   // Gene - Nov, 30, 2026: Record createtiming / updatetiming endpoints hit by ServiceOrdersApi.
+  /*
   final List<String> recordedTimingPaths = [];
+  */
 
   @override
   void close({bool force = false}) {}
@@ -504,10 +517,12 @@ class _MockSoHttpAdapter implements HttpClientAdapter {
       }
       return jsonResp({'ok': true});
     }
+    /*
     if (path.endsWith('/createtiming') || path.endsWith('/updatetiming')) {
       recordedTimingPaths.add(path);
       return jsonResp({'ok': true});
     }
+    */
     if (path.endsWith('/Plans') ||
         path.endsWith('/RouterModels') ||
         path.endsWith('/LCPNapLocations') ||
@@ -522,8 +537,10 @@ class _MockSoHttpAdapter implements HttpClientAdapter {
 class _DelayedSoApi extends ServiceOrdersApi {
   final Map<int, ServiceOrderDto> remoteOrders = {};
   final List<Map<String, dynamic>> pushedPayloads = [];
+  /*
   // Gene - Nov, 30, 2026: Track updateTiming calls for online reschedule/completion timing parity tests.
   final List<Map<String, dynamic>> updatedTimings = [];
+  */
   bool offline = false;
   Completer<void>? holdFirstUpdate;
   int _updateCount = 0;
@@ -543,6 +560,7 @@ class _DelayedSoApi extends ServiceOrdersApi {
   @override
   Future<Map<String, dynamic>?> fetchServiceOrderImages(int id) async => null;
 
+  /*
   @override
   Future<bool> createTiming({
     required int joId,
@@ -571,6 +589,8 @@ class _DelayedSoApi extends ServiceOrdersApi {
     });
     return true;
   }
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 
   @override
   Future<bool> updateServiceOrder(int id, Map<String, dynamic> payload) async {
@@ -1077,6 +1097,7 @@ void main() {
           await tester.runAsync(() => db.jobOrdersDao.getJobById(1001));
       expect(completedRow!.status, 'Completed');
       expect(completedRow.isSynced, isTrue);
+      /*
       expect(completedRow.startTimeStamp, isNotNull);
       expect(completedRow.endTimeStamp, isNotNull);
       expect(completedRow.endTimeStamp!.isAfter(completedRow.startTimeStamp!),
@@ -1090,6 +1111,18 @@ void main() {
         ),
       );
       expect(historyEntries!.any((e) => e.endTime != null), isTrue);
+      */
+      // Gene - Dec, 13, 2026: verify v2 work_clock_sessions completion without mutating job_orders timing columns
+      final joClockSessions = await tester.runAsync(
+        () => db.workClockSessionsDao.getOrderSessions(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: 1001,
+        ),
+      );
+      expect(joClockSessions, hasLength(1));
+      expect(joClockSessions!.single.status, WorkClockStatus.completed);
+      expect(joClockSessions.single.stoppedAtUtc, isNotNull);
+      expect(joClockSessions.single.pauseReason, 'Completed');
 
       // Disk cache must have been invalidated after sync and JobSitePhotosCard reloads fresh photos.
       await tester.pumpWidget(
@@ -1300,6 +1333,14 @@ void main() {
     );
 
     final db = AppDatabase.forTesting();
+    final prevAuthUser = AuthSignals.instance.currentUser.value;
+    AuthSignals.instance.currentUser.value = UserModel(
+      id: 7,
+      username: 'tech7',
+      fname: 'Tech',
+      lname: 'Seven',
+      email: _techEmail,
+    );
     final soApi = ServiceOrdersApi(ApiClient.instance);
     final soSignals = ServiceOrdersSignals(
       api: soApi,
@@ -1309,6 +1350,11 @@ void main() {
 
     try {
       await tester.runAsync(() async {
+        await db.workClockSessionsDao.startSession(
+          entityType: WorkClockEntityType.serviceOrder,
+          entityId: 2001,
+          userId: 7,
+        );
         await soSignals.fetchRemote();
         await _waitUntil(() => soSignals.allOrders.value.isNotEmpty);
       });
@@ -1423,7 +1469,9 @@ void main() {
       expect(wirePut.queryParameters['VisitStatus'], 'Done');
       expect(wirePut.queryParameters['SupportStatus'], 'Resolved');
       expect(wirePut.queryParameters['StartTimestamp'], isNotEmpty);
+      /*
       expect(wirePut.queryParameters['StopTimestamp'], isNotEmpty);
+      */
       /*
       expect(wirePut.queryParameters['Duration'], isNotEmpty);
       */
@@ -1436,6 +1484,7 @@ void main() {
       expect(wirePut.rawMultipartBody, contains('name="HouseFrontPicture"'));
       expect(wirePut.rawMultipartBody,
           contains('name="ClientSignature"; filename="clientsignature.png"'));
+      /*
       // Gene - Nov, 30, 2026: Verify ServiceOrderDetailScreen online completion calls updatetiming and marks timing history synced.
       expect(
         mockHttp.recordedTimingPaths.any((p) => p.endsWith('/updatetiming')),
@@ -1448,6 +1497,17 @@ void main() {
       );
       expect(timingRows, isNotEmpty);
       expect(timingRows!.first.isSynced, isTrue);
+      */
+      final soClockRows = await tester.runAsync(
+        () => db.workClockSessionsDao.getOrderSessions(
+          entityType: WorkClockEntityType.serviceOrder,
+          entityId: 2001,
+        ),
+      );
+      expect(soClockRows, hasLength(1));
+      expect(soClockRows!.single.status, WorkClockStatus.completed);
+      expect(soClockRows.single.stoppedAtUtc, isNotNull);
+      expect(soClockRows.single.pauseReason, 'Completed');
 
       expect(soSignals.filteredOrders.value.any((o) => o.id == 2001), isFalse);
       expect(
@@ -1474,6 +1534,7 @@ void main() {
       );
       expect(find.text('5 / 5'), findsOneWidget);
     } finally {
+      AuthSignals.instance.currentUser.value = prevAuthUser;
       await tester.runAsync(() async {
         soSignals.dispose();
         await db.close();
@@ -1951,6 +2012,14 @@ void main() {
     );
     api.remoteOrders[2099] = order;
 
+    final prevAuthUser = AuthSignals.instance.currentUser.value;
+    AuthSignals.instance.currentUser.value = UserModel(
+      id: 7,
+      username: 'tech7',
+      fname: 'Tech',
+      lname: 'Seven',
+      email: _techEmail,
+    );
     final signals = ServiceOrdersSignals(
       api: api,
       dao: db.serviceOrdersDao,
@@ -1958,6 +2027,11 @@ void main() {
     )..setTechnicianEmail(_techEmail);
 
     try {
+      await db.workClockSessionsDao.startSession(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: 2099,
+        userId: 7,
+      );
       await signals.fetchRemote();
       await _waitUntil(() => signals.allOrders.value.any((o) => o.id == 2099));
       final loaded = signals.allOrders.value.firstWhere((o) => o.id == 2099);
@@ -1967,6 +2041,7 @@ void main() {
         visitRemarks: 'Customer requested next slot',
       );
       expect(ok, isTrue);
+      /*
       expect(api.updatedTimings, hasLength(1));
       expect(api.updatedTimings.single['joId'], 2099);
 
@@ -1976,7 +2051,19 @@ void main() {
       expect(rows, hasLength(1));
       expect(rows.single.orderId, 2099);
       expect(rows.single.isSynced, isTrue);
+      */
+      // Gene - Dec, 13, 2026: assert active v2 clock closes on SO 2099 reschedule
+      final rows = await db.workClockSessionsDao.getOrderSessions(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: 2099,
+      );
+      expect(rows, hasLength(1));
+      expect(rows.single.status, WorkClockStatus.completed);
+      expect(rows.single.stoppedAtUtc, isNotNull);
+      expect(rows.single.pauseReason, 'Rescheduled');
+      expect(rows.single.stopNotes, 'Customer requested next slot');
     } finally {
+      AuthSignals.instance.currentUser.value = prevAuthUser;
       signals.dispose();
       await db.close();
     }

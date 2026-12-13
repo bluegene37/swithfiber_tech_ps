@@ -14,9 +14,14 @@ import '../../../core/widgets/loading_states.dart';
 import '../../../core/widgets/status_rail_row.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingBar for Start/Finish controls on Job Order list rows.
 import '../../../core/widgets/work_timing_bar.dart';
+/*
 // Gene - Nov, 26, 2026: Added WorkTimingEntry and WorkTimingHistoryScreen imports for Start/Finish history access.
 import '../../../core/database/models/work_timing_entry.dart';
+*/
+// Gene - Dec, 13, 2026: use WorkClock v2 entity types and shared signals for My Clock History
+import '../../../core/database/models/work_clock_session.dart';
 import '../../diagnostics/screens/work_timing_history_screen.dart';
+import '../../work_clocks/signals/work_clock_signals.dart';
 import '../../auth/signals/auth_signals.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
 import '../../service_orders/signals/service_orders_signals.dart';
@@ -52,6 +57,7 @@ class JobOrdersScreen extends StatefulWidget {
   final LcpNapSignals? lcpNapSignals;
   final ServiceOrdersSignals? serviceOrdersSignals;
   final TeamsSignals? teamsSignals;
+  final WorkClockSignals? workClockSignals;
   final void Function(JobOrderDto job)? onSelectJobForDetails;
   final void Function(JobOrderDto job)? onSelectJobForReport;
 
@@ -62,6 +68,7 @@ class JobOrdersScreen extends StatefulWidget {
     this.lcpNapSignals,
     this.serviceOrdersSignals,
     this.teamsSignals,
+    this.workClockSignals,
     this.onSelectJobForDetails,
     this.onSelectJobForReport,
   });
@@ -708,7 +715,13 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
                         builder: (_) => WorkTimingHistoryScreen(
                           dao: signals.timingHistory ??
                               widget.serviceOrdersSignals?.timingHistory,
-                          initialOrderType: WorkTimingEntry.orderTypeJobOrder,
+                          workClockSignals:
+                              widget.workClockSignals ?? signals.workClocks,
+                          jobsSignals: signals,
+                          serviceOrdersSignals: widget.serviceOrdersSignals,
+                          lcpNapSignals: widget.lcpNapSignals,
+                          teamsSignals: widget.teamsSignals,
+                          initialOrderType: WorkClockEntityType.jobOrder,
                         ),
                       ),
                     );
@@ -807,7 +820,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
               return ActiveWorkOrderBanner(
                 key: const ValueKey('active_work_order_banner'),
                 orderLabel: 'JO #${activeJob.id} · ${activeJob.customerName}',
-                startTime: activeJob.startTimeStamp,
+                startTime: activeJob.effectiveTimingStart,
                 isBusy: busy,
                 isServiceOrder: false,
                 onFinish: () async {
@@ -834,7 +847,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             return ActiveWorkOrderBanner(
               key: const ValueKey('active_work_order_banner'),
               orderLabel: label,
-              startTime: order.startTimestamp,
+              startTime: order.effectiveTimingStart,
               isBusy: busy,
               isServiceOrder: true,
               onFinish: () async {
@@ -2223,8 +2236,9 @@ class _JobRowState extends State<_JobRow> {
                       activeServiceOrder != null;
               return WorkTimingBar(
                 status: job.workTimingStatus,
-                startTime: job.startTimeStamp,
-                endTime: job.endTimeStamp,
+                startTime: job.effectiveTimingStart,
+                endTime: job.effectiveTimingEnd,
+                sessionCount: job.clockSessionCount,
                 isBusy: busy,
                 hideStart: hasOtherActiveOrder,
                 startButtonKey: ValueKey('job_start_button_${job.id}'),
@@ -2264,8 +2278,9 @@ class _JobRowState extends State<_JobRow> {
                       : 'Finish active order first';
               return WorkTimingBar(
                 status: job.workTimingStatus,
-                startTime: job.startTimeStamp,
-                endTime: job.endTimeStamp,
+                startTime: job.effectiveTimingStart,
+                endTime: job.effectiveTimingEnd,
+                sessionCount: job.clockSessionCount,
                 isBusy: busy,
                 hideStart: hasOtherActiveOrder,
                 lockedHint: lockedHint,

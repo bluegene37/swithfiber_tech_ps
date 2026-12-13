@@ -7,6 +7,8 @@ import 'package:dio/io.dart';
 // Gene - Dec, 13, 2026: import UserTeamSummary for v14 auth login and refresh teams list
 import '../../features/teams/models/team_models.dart';
 import '../constants/app_constants.dart';
+// Gene - Dec, 13, 2026: import work clock session models for v2 REST gateway APIs
+import '../database/models/work_clock_session.dart';
 import '../database/sql_values.dart';
 import '../network/api_client.dart';
 // Gene - Dec, 11, 2026: resolve active Staging/Live gateway URL dynamically from AppEnvironment
@@ -286,6 +288,12 @@ class PowerSyncUploadException implements Exception {
   bool get isNotAssigned =>
       statusCode == 403 && (errorCode == null || errorCode == 'NOT_ASSIGNED');
 
+  // Gene - Dec, 13, 2026: expose 403 USER_MISMATCH and 409 activeSession for work clock conflicts
+  bool get isForbidden => statusCode == 403;
+
+  bool get isUserMismatch =>
+      statusCode == 403 && errorCode == 'USER_MISMATCH';
+
   // Gene - Nov, 28, 2026: Identify non-blocking 409 Conflict responses (REASSIGNED / CANCELLED) and expose parsed serverRecord metadata.
   bool get isConflict => statusCode == 409;
 
@@ -298,6 +306,9 @@ class PowerSyncUploadException implements Exception {
 
   Map<String, dynamic>? get serverRecord =>
       _asMapStatic(_responseMap?['serverRecord']);
+
+  Map<String, dynamic>? get activeSession =>
+      _asMapStatic(_responseMap?['activeSession']);
 
   String? get conflictAssignedEmail =>
       _responseMap?['assignedEmail']?.toString().trim();
@@ -556,6 +567,7 @@ class PowerSyncGatewayClient {
   }
 
   /// Sends one or more PowerSync scalar CRUD operations to `POST /api/powersync/upload`.
+  /*
   Future<void> uploadBatch({
     required List<Map<String, dynamic>> operations,
     required String bearerToken,
@@ -571,6 +583,39 @@ class PowerSyncGatewayClient {
         options: Options(
           contentType: 'application/json',
           headers: {'Authorization': 'Bearer ${bearerToken.trim()}'},
+        ),
+      );
+    } on DioException catch (e) {
+      throw _mapDioError(
+        e,
+        method: 'POST',
+        url: url,
+        requestBody: body,
+      );
+    }
+  }
+  */
+  // Gene - Dec, 13, 2026: support optional Idempotency-Key header on /api/powersync/upload batch calls
+  Future<void> uploadBatch({
+    required List<Map<String, dynamic>> operations,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    if (operations.isEmpty) return;
+    final url = _endpoint('/api/powersync/upload');
+    _guardNetwork('POST', url);
+    final body = {'operations': operations};
+    try {
+      await _dio.post<dynamic>(
+        url,
+        data: body,
+        options: Options(
+          contentType: 'application/json',
+          headers: {
+            'Authorization': 'Bearer ${bearerToken.trim()}',
+            if (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
+              'Idempotency-Key': idempotencyKey.trim(),
+          },
         ),
       );
     } on DioException catch (e) {
@@ -760,6 +805,7 @@ class PowerSyncGatewayClient {
     }
   }
 
+  /*
   static int? _parsePositiveInt(dynamic raw) {
     if (raw is int) return raw > 0 ? raw : null;
     if (raw is num) {
@@ -827,6 +873,438 @@ class PowerSyncGatewayClient {
         url: url,
         requestBody: body,
       );
+    }
+  }
+  */
+
+  // Gene - Dec, 13, 2026: Work Clocks v2 Gateway REST endpoints replacing legacy createtiming/updatetiming
+  Future<Map<String, dynamic>?> _workClockWrite({
+    required String method,
+    required String apiPath,
+    Map<String, dynamic>? body,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    final cleanToken = bearerToken.trim();
+    if (cleanToken.isEmpty) {
+      throw const PowerSyncUploadException(
+        statusCode: 401,
+        message: 'Missing bearer token for work clock request.',
+      );
+    }
+    final upperMethod = method.toUpperCase();
+    final url = _endpoint(apiPath);
+    _guardNetwork(upperMethod, url);
+    try {
+      final response = await _dio.request<dynamic>(
+        url,
+        data: body,
+        options: Options(
+          method: upperMethod,
+          contentType: 'application/json',
+          headers: {
+            'Authorization': 'Bearer $cleanToken',
+            if (idempotencyKey != null && idempotencyKey.trim().isNotEmpty)
+              'Idempotency-Key': idempotencyKey.trim(),
+          },
+        ),
+      );
+      return _asMap(response.data);
+    } on DioException catch (e) {
+      throw _mapDioError(
+        e,
+        method: upperMethod,
+        url: url,
+        requestBody: body,
+      );
+    }
+  }
+
+  WorkClockSession? _extractWorkClockSession(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final nested = json['session'] ?? json['activeSession'] ?? json['data'];
+    if (nested is Map<String, dynamic>) {
+      return WorkClockSession.fromApiJson(nested);
+    }
+    if (nested is Map) {
+      return WorkClockSession.fromApiJson(Map<String, dynamic>.from(nested));
+    }
+    if (json.containsKey('sessionUid') ||
+        json.containsKey('session_uid') ||
+        json.containsKey('startedAtUtc') ||
+        json.containsKey('started_at_utc')) {
+      return WorkClockSession.fromApiJson(json);
+    }
+    return null;
+  }
+
+  Future<WorkClockSession?> startWorkClock({
+    required String entityType,
+    required int entityId,
+    String? sessionUid,
+    DateTime? startedAtUtc,
+    String? startNotes,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    // Gene - Dec, 13, 2026: reject invalid order ID before touching network
+    if (entityId <= 0) {
+      throw ArgumentError.value(
+        entityId,
+        'entityId',
+        'Work clock request requires a positive integer order ID',
+      );
+    }
+    final cleanNotes = clipWorkClockText(startNotes, 500);
+    final body = <String, dynamic>{
+      'entityType': WorkClockEntityType.normalize(entityType),
+      'entityId': entityId,
+      if (sessionUid != null && sessionUid.trim().isNotEmpty)
+        'sessionUid': sessionUid.trim(),
+      if (startedAtUtc != null)
+        'startedAtUtc': startedAtUtc.toUtc().toIso8601String(),
+      if (cleanNotes != null) 'startNotes': cleanNotes,
+    };
+    final res = await _workClockWrite(
+      method: 'POST',
+      apiPath: '/api/v2/WorkClocks/start',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey ?? sessionUid,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<WorkClockSession?> stopWorkClock({
+    String? sessionUid,
+    String? entityType,
+    int? entityId,
+    DateTime? stoppedAtUtc,
+    String? stopNotes,
+    String? pauseReason,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    // Gene - Dec, 13, 2026: require a sessionUid or positive entityId before calling stop
+    final hasUid = sessionUid != null && sessionUid.trim().isNotEmpty;
+    if (!hasUid && (entityId == null || entityId <= 0)) {
+      throw ArgumentError(
+        'Stop work clock requires sessionUid or positive entityId',
+      );
+    }
+    final cleanNotes = clipWorkClockText(stopNotes, 500);
+    final cleanReason = clipWorkClockText(pauseReason, 100);
+    final body = <String, dynamic>{
+      if (sessionUid != null && sessionUid.trim().isNotEmpty)
+        'sessionUid': sessionUid.trim(),
+      if (entityType != null && entityType.trim().isNotEmpty)
+        'entityType': WorkClockEntityType.normalize(entityType),
+      if (entityId != null && entityId > 0) 'entityId': entityId,
+      if (stoppedAtUtc != null)
+        'stoppedAtUtc': stoppedAtUtc.toUtc().toIso8601String(),
+      if (cleanNotes != null) 'stopNotes': cleanNotes,
+      if (cleanReason != null) 'pauseReason': cleanReason,
+    };
+    final res = await _workClockWrite(
+      method: 'POST',
+      apiPath: '/api/v2/WorkClocks/stop',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<WorkClockSession?> stopWorkClockById({
+    required int serverId,
+    DateTime? stoppedAtUtc,
+    String? stopNotes,
+    String? pauseReason,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    if (serverId <= 0) {
+      throw ArgumentError.value(
+        serverId,
+        'serverId',
+        'Work clock serverId must be positive',
+      );
+    }
+    final cleanNotes = clipWorkClockText(stopNotes, 500);
+    final cleanReason = clipWorkClockText(pauseReason, 100);
+    final body = <String, dynamic>{
+      if (stoppedAtUtc != null)
+        'stoppedAtUtc': stoppedAtUtc.toUtc().toIso8601String(),
+      if (cleanNotes != null) 'stopNotes': cleanNotes,
+      if (cleanReason != null) 'pauseReason': cleanReason,
+    };
+    final res = await _workClockWrite(
+      method: 'POST',
+      apiPath: '/api/v2/WorkClocks/$serverId/stop',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<WorkClockSession?> stopWorkClockByUid({
+    required String sessionUid,
+    DateTime? stoppedAtUtc,
+    String? stopNotes,
+    String? pauseReason,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    if (sessionUid.trim().isEmpty) {
+      throw ArgumentError.value(
+        sessionUid,
+        'sessionUid',
+        'sessionUid must not be empty',
+      );
+    }
+    final cleanNotes = clipWorkClockText(stopNotes, 500);
+    final cleanReason = clipWorkClockText(pauseReason, 100);
+    final body = <String, dynamic>{
+      if (stoppedAtUtc != null)
+        'stoppedAtUtc': stoppedAtUtc.toUtc().toIso8601String(),
+      if (cleanNotes != null) 'stopNotes': cleanNotes,
+      if (cleanReason != null) 'pauseReason': cleanReason,
+    };
+    final res = await _workClockWrite(
+      method: 'POST',
+      apiPath: '/api/v2/WorkClocks/by-uid/${Uri.encodeComponent(sessionUid)}/stop',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<WorkClockSession?> syncWorkClock({
+    required WorkClockSession session,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    if (session.entityId <= 0) {
+      throw ArgumentError.value(
+        session.entityId,
+        'session.entityId',
+        'Work clock sync requires a positive integer order ID',
+      );
+    }
+    final cleanStartNotes = clipWorkClockText(session.startNotes, 500);
+    final cleanStopNotes = clipWorkClockText(session.stopNotes, 500);
+    final cleanReason = clipWorkClockText(session.pauseReason, 100);
+    final body = <String, dynamic>{
+      'sessionUid': session.id,
+      'entityType': WorkClockEntityType.normalize(session.entityType),
+      'entityId': session.entityId,
+      'status': WorkClockStatus.normalize(session.status),
+      'startedAtUtc': session.startedAtUtc.toUtc().toIso8601String(),
+      if (session.stoppedAtUtc != null)
+        'stoppedAtUtc': session.stoppedAtUtc!.toUtc().toIso8601String(),
+      if (cleanStartNotes != null) 'startNotes': cleanStartNotes,
+      if (cleanStopNotes != null) 'stopNotes': cleanStopNotes,
+      if (cleanReason != null) 'pauseReason': cleanReason,
+    };
+    final res = await _workClockWrite(
+      method: 'POST',
+      apiPath: '/api/v2/WorkClocks/sync',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey ?? session.id,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<WorkClockSession?> cancelWorkClockByUid({
+    required String sessionUid,
+    String? stopNotes,
+    String? pauseReason,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    if (sessionUid.trim().isEmpty) {
+      throw ArgumentError.value(
+        sessionUid,
+        'sessionUid',
+        'sessionUid must not be empty',
+      );
+    }
+    final cleanNotes = clipWorkClockText(stopNotes, 500);
+    final cleanReason = clipWorkClockText(pauseReason, 100);
+    final body = <String, dynamic>{
+      if (cleanNotes != null) 'stopNotes': cleanNotes,
+      if (cleanReason != null) 'pauseReason': cleanReason,
+    };
+    final res = await _workClockWrite(
+      method: 'POST',
+      apiPath:
+          '/api/v2/WorkClocks/by-uid/${Uri.encodeComponent(sessionUid)}/cancel',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<WorkClockSession?> patchWorkClock({
+    required int serverId,
+    String? startNotes,
+    String? stopNotes,
+    String? pauseReason,
+    required String bearerToken,
+    String? idempotencyKey,
+  }) async {
+    if (serverId <= 0) {
+      throw ArgumentError.value(
+        serverId,
+        'serverId',
+        'Work clock serverId must be positive',
+      );
+    }
+    final cleanStart = clipWorkClockText(startNotes, 500);
+    final cleanStop = clipWorkClockText(stopNotes, 500);
+    final cleanReason = clipWorkClockText(pauseReason, 100);
+    final body = <String, dynamic>{
+      if (cleanStart != null) 'startNotes': cleanStart,
+      if (cleanStop != null) 'stopNotes': cleanStop,
+      if (cleanReason != null) 'pauseReason': cleanReason,
+    };
+    final res = await _workClockWrite(
+      method: 'PATCH',
+      apiPath: '/api/v2/WorkClocks/$serverId',
+      body: body,
+      bearerToken: bearerToken,
+      idempotencyKey: idempotencyKey,
+    );
+    return _extractWorkClockSession(res);
+  }
+
+  Future<List<WorkClockSession>> fetchActiveWorkClocks({
+    required String bearerToken,
+  }) async {
+    final cleanToken = bearerToken.trim();
+    if (cleanToken.isEmpty) {
+      throw const PowerSyncUploadException(
+        statusCode: 401,
+        message: 'Missing bearer token for active clocks request.',
+      );
+    }
+    final url = _endpoint('/api/v2/WorkClocks/active');
+    _guardNetwork('GET', url);
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        options: Options(
+          headers: {'Authorization': 'Bearer $cleanToken'},
+        ),
+      );
+      final map = _asMap(response.data);
+      final rawItems = map?['items'];
+      return <WorkClockSession>[
+        if (rawItems is List)
+          for (final item in rawItems)
+            if (item is Map<String, dynamic>)
+              WorkClockSession.fromApiJson(item)
+            else if (item is Map)
+              WorkClockSession.fromApiJson(Map<String, dynamic>.from(item)),
+      ];
+    } on DioException catch (e) {
+      throw _mapDioError(e, method: 'GET', url: url);
+    }
+  }
+
+  Future<WorkClockHistoryPage> fetchWorkClockHistory({
+    required String bearerToken,
+    String? entityType,
+    int? entityId,
+    String? status,
+    DateTime? fromUtc,
+    DateTime? toUtc,
+    String? search,
+    int pageNumber = 1,
+    int pageSize = 50,
+  }) async {
+    final cleanToken = bearerToken.trim();
+    if (cleanToken.isEmpty) {
+      throw const PowerSyncUploadException(
+        statusCode: 401,
+        message: 'Missing bearer token for clock history request.',
+      );
+    }
+    final url = _endpoint('/api/v2/WorkClocks/history');
+    _guardNetwork('GET', url);
+    final query = <String, dynamic>{
+      'pageNumber': pageNumber,
+      'pageSize': pageSize,
+      if (entityType != null && entityType.trim().isNotEmpty)
+        'entityType': WorkClockEntityType.normalize(entityType),
+      if (entityId != null && entityId > 0) 'entityId': entityId,
+      if (status != null && status.trim().isNotEmpty)
+        'status': WorkClockStatus.normalize(status),
+      if (fromUtc != null) 'fromUtc': fromUtc.toUtc().toIso8601String(),
+      if (toUtc != null) 'toUtc': toUtc.toUtc().toIso8601String(),
+      if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+    };
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        queryParameters: query,
+        options: Options(
+          headers: {'Authorization': 'Bearer $cleanToken'},
+        ),
+      );
+      final map = _asMap(response.data) ?? const <String, dynamic>{};
+      return WorkClockHistoryPage.fromApiJson(map);
+    } on DioException catch (e) {
+      throw _mapDioError(e, method: 'GET', url: url);
+    }
+  }
+
+  Future<OrderClockSummary> fetchOrderWorkClocks({
+    required String entityType,
+    required int entityId,
+    required int currentUserId,
+    required String bearerToken,
+  }) async {
+    if (entityId <= 0) {
+      throw ArgumentError.value(
+        entityId,
+        'entityId',
+        'Order ID must be positive',
+      );
+    }
+    final cleanToken = bearerToken.trim();
+    if (cleanToken.isEmpty) {
+      throw const PowerSyncUploadException(
+        statusCode: 401,
+        message: 'Missing bearer token for order clocks request.',
+      );
+    }
+    final normalizedType = WorkClockEntityType.normalize(entityType);
+    final segment = normalizedType == WorkClockEntityType.serviceOrder
+        ? 'ServiceOrders'
+        : 'JobOrders';
+    final url = _endpoint('/api/v2/$segment/$entityId/clocks');
+    _guardNetwork('GET', url);
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        options: Options(
+          headers: {'Authorization': 'Bearer $cleanToken'},
+        ),
+      );
+      final map = _asMap(response.data) ?? const <String, dynamic>{};
+      return OrderClockSummary.fromApiJson(
+        map,
+        entityType: normalizedType,
+        entityId: entityId,
+        currentUserId: currentUserId,
+      );
+    } on DioException catch (e) {
+      throw _mapDioError(e, method: 'GET', url: url);
     }
   }
 

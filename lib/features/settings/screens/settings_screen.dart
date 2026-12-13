@@ -38,6 +38,8 @@ import '../../service_orders/signals/service_orders_signals.dart';
 import '../../teams/models/team_models.dart';
 import '../../teams/signals/teams_signals.dart';
 import '../../teams/widgets/assignment_widgets.dart';
+// Gene - Dec, 13, 2026: import shared WorkClockSignals for My Clock History screen
+import '../../work_clocks/signals/work_clock_signals.dart';
 
 /// Settings & Technician Terminal Diagnostics screen.
 class SettingsScreen extends StatefulWidget {
@@ -50,6 +52,7 @@ class SettingsScreen extends StatefulWidget {
   final SyncConflictsSignals? syncConflictsSignals;
   final LookupsSyncService? lookupsSyncService;
   final TeamsSignals? teamsSignals;
+  final WorkClockSignals? workClockSignals;
 
   const SettingsScreen({
     super.key,
@@ -60,6 +63,7 @@ class SettingsScreen extends StatefulWidget {
     this.syncConflictsSignals,
     this.lookupsSyncService,
     this.teamsSignals,
+    this.workClockSignals,
   });
 
   @override
@@ -1046,7 +1050,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       widget.serviceOrdersSignals?.timingHistory;
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => WorkTimingHistoryScreen(dao: dao),
+                      builder: (_) => WorkTimingHistoryScreen(
+                        dao: dao,
+                        workClockSignals: widget.workClockSignals ??
+                            widget.jobsSignals.workClocks,
+                        jobsSignals: widget.jobsSignals,
+                        serviceOrdersSignals: widget.serviceOrdersSignals,
+                        lcpNapSignals: widget.lcpNapSignals,
+                        teamsSignals: widget.teamsSignals,
+                      ),
                     ),
                   );
                 },

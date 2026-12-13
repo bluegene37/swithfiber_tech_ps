@@ -515,6 +515,7 @@ const Schema powerSyncReplicatedSchema = Schema([
 ]);
 */
 // Gene - Dec, 13, 2026: add local-only used_ports table for offline port occupancy checks
+/*
 const Schema powerSyncSchema = Schema([
   jobOrdersTable,
   serviceOrdersTable,
@@ -569,6 +570,65 @@ const Schema powerSyncReplicatedSchema = Schema([
   workAssignmentsReplicatedTable,
   usersTable,
   usedPortsTable,
+]);
+*/
+// Gene - Dec, 13, 2026: register v15 work_clock_sessions synced table for unified JO/SO work clocks
+const Schema powerSyncSchema = Schema([
+  jobOrdersTable,
+  serviceOrdersTable,
+  lcpNapLocationsTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+  teamsTable,
+  teamMembersTable,
+  workAssignmentsTable,
+  usersTable,
+  usedPortsTable,
+  workClockSessionsLocalTable,
+]);
+
+const Schema powerSyncReplicatedSchema = Schema([
+  jobOrdersReplicatedTable,
+  serviceOrdersReplicatedTable,
+  lcpNapLocationsReplicatedTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+  teamsReplicatedTable,
+  teamMembersReplicatedTable,
+  workAssignmentsReplicatedTable,
+  usersTable,
+  usedPortsTable,
+  workClockSessionsTable,
 ]);
 
 /// Returns [powerSyncReplicatedSchema] when PowerSync cloud sync is active,
@@ -943,4 +1003,47 @@ const Table usedPortsTable = Table.localOnly(
     ]),
     Index('idx_used_ports_combo', [IndexedColumn('lcp_nap_port')]),
   ],
+);
+
+// Gene - Dec, 13, 2026: PowerSync v15 work_clock_sessions columns and indexes (UUID primary key id auto-added)
+const List<Column> _workClockSessionsColumns = [
+  Column.integer('server_id'),
+  Column.text('entity_type'),
+  Column.integer('entity_id'),
+  Column.integer('user_id'),
+  Column.text('status'),
+  Column.text('started_at_utc'),
+  Column.text('stopped_at_utc'),
+  Column.integer('duration_seconds'),
+  Column.text('start_notes'),
+  Column.text('stop_notes'),
+  Column.text('pause_reason'),
+  Column.text('source'),
+  Column.text('created_at_utc'),
+  Column.text('modified_at_utc'),
+];
+
+const List<Index> _workClockSessionsIndexes = [
+  Index('idx_wcs_entity', [
+    IndexedColumn('entity_type'),
+    IndexedColumn('entity_id'),
+    IndexedColumn('started_at_utc'),
+  ]),
+  Index('idx_wcs_user_status', [
+    IndexedColumn('user_id'),
+    IndexedColumn('status'),
+    IndexedColumn('started_at_utc'),
+  ]),
+];
+
+const Table workClockSessionsLocalTable = Table.localOnly(
+  'work_clock_sessions',
+  _workClockSessionsColumns,
+  indexes: _workClockSessionsIndexes,
+);
+
+const Table workClockSessionsTable = Table(
+  'work_clock_sessions',
+  _workClockSessionsColumns,
+  indexes: _workClockSessionsIndexes,
 );

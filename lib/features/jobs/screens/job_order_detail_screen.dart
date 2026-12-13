@@ -19,9 +19,16 @@ import '../../../core/widgets/status_stamp.dart';
 import '../../../core/widgets/sticky_action_bar.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingLockBanner to show Start/Finish lock state on Job Order details.
 import '../../../core/widgets/work_timing_bar.dart';
+/*
 // Gene - Nov, 26, 2026: Added WorkTimingEntry and OrderTimingHistoryCard for Job Order session history.
 import '../../../core/database/models/work_timing_entry.dart';
 import '../../diagnostics/screens/work_timing_history_screen.dart';
+*/
+// Gene - Dec, 13, 2026: import v15 WorkClock models, signals, card, and stop sheet
+import '../../../core/database/models/work_clock_session.dart';
+import '../../work_clocks/signals/work_clock_signals.dart';
+import '../../work_clocks/widgets/work_clock_card.dart';
+import '../../work_clocks/widgets/work_clock_stop_sheet.dart';
 import '../widgets/job_contact.dart';
 import '../widgets/job_navigation.dart';
 import '../../diagnostics/widgets/radius_connection_card.dart';
@@ -67,6 +74,7 @@ class JobOrderDetailScreen extends StatelessWidget {
   final JobsSignals jobsSignals;
   final LcpNapSignals? lcpNapSignals;
   final TeamsSignals? teamsSignals;
+  final WorkClockSignals? workClockSignals;
   final void Function(JobOrderDto job)? onOpenReport;
   final bool readOnly;
   final bool automaticallyImplyLeading;
@@ -77,6 +85,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     required this.jobsSignals,
     this.lcpNapSignals,
     this.teamsSignals,
+    this.workClockSignals,
     this.onOpenReport,
     this.readOnly = false,
     this.automaticallyImplyLeading = true,
@@ -94,7 +103,26 @@ class JobOrderDetailScreen extends StatelessWidget {
     JobOrderDto job,
   ) async {
     if (!job.canActivate || !job.isTimingInProgress) return;
+    /*
     final warning = await jobsSignals.finishJob(job);
+    */
+    // Gene - Dec, 13, 2026: prompt for optional pauseReason and stopNotes when finishing via sticky bar
+    final wc = workClockSignals ?? jobsSignals.workClocks;
+    final active = wc.myActiveSessionFor(WorkClockEntityType.jobOrder, job.id);
+    final picked = await showWorkClockStopSheet(
+      context,
+      initialPauseReason: job.hasCompletedReport
+          ? WorkClockPauseReasons.completed
+          : null,
+      orderLabel: job.ticketNumber,
+      elapsedSeconds: active?.elapsedSecondsAt(DateTime.now().toUtc()),
+    );
+    if (picked == null || !context.mounted) return;
+    final warning = await jobsSignals.finishJob(
+      job,
+      stopNotes: picked.stopNotes,
+      pauseReason: picked.pauseReason,
+    );
     await jobsSignals.reloadFromLocal();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -380,8 +408,8 @@ class JobOrderDetailScreen extends StatelessWidget {
                 WorkTimingLockBanner(
                   key: const ValueKey('job_timing_lock_banner'),
                   status: job.workTimingStatus,
-                  startTime: job.startTimeStamp,
-                  endTime: job.endTimeStamp,
+                  startTime: job.effectiveTimingStart,
+                  endTime: job.effectiveTimingEnd,
                 ),
               // Read first: who and where, then the two actions the thumb
               // needs on arrival.
@@ -391,6 +419,57 @@ class JobOrderDetailScreen extends StatelessWidget {
               // Gene - Dec, 12, 2026: hide header address until record is started
               _buildHeader(context, job, isDark, canAct: _canActOnJob(job)),
               const SizedBox(height: 14),
+
+              // Gene - Dec, 13, 2026: shared WorkClock v2 card replacing legacy timing summary card
+              Watch((context) {
+                final wc = workClockSignals ?? jobsSignals.workClocks;
+                final hasOther = wc.myActiveSessions.value.any(
+                  (s) => !(s.isJobOrder && s.entityId == job.id),
+                );
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: WorkClockCard(
+                    entityType: WorkClockEntityType.jobOrder,
+                    entityId: job.id,
+                    orderLabel: '${job.ticketNumber} · ${job.customerName}',
+                    workClockSignals: wc,
+                    canStartClock: !readOnly && job.canActivate,
+                    hasOtherActiveOrder: hasOther,
+                    defaultStopReason: job.hasCompletedReport
+                        ? WorkClockPauseReasons.completed
+                        : null,
+                    onStartClock: (startNotes) {
+                      jobsSignals.markJobAsRead(job.id);
+                      return jobsSignals.startJob(
+                        job,
+                        hasOtherActiveOrder: hasOther,
+                        startNotes: startNotes,
+                      );
+                    },
+                    onStopClock: (stopNotes, pauseReason) {
+                      jobsSignals.markJobAsRead(job.id);
+                      return jobsSignals.finishJob(
+                        job,
+                        stopNotes: stopNotes,
+                        pauseReason: pauseReason,
+                      );
+                    },
+                    onCancelClock: (uid, stopNotes, pauseReason) =>
+                        jobsSignals.cancelJobClock(
+                      job,
+                      sessionUid: uid,
+                      stopNotes: stopNotes,
+                      pauseReason: pauseReason,
+                    ),
+                    fallbackStartTime: job.startTimeStamp,
+                    fallbackEndTime: job.endTimeStamp,
+                    fallbackUserLabel:
+                        (job.visitBy.trim().isNotEmpty && job.visitBy != 'None')
+                            ? job.visitBy
+                            : job.assignedEmail,
+                  ),
+                );
+              }),
 
               // What the technician reads on the ladder.
               /*
@@ -505,6 +584,7 @@ class JobOrderDetailScreen extends StatelessWidget {
                 ),
               ],
               */
+              /*
               // Gene - Nov, 28, 2026: Always show OrderTimingHistoryCard when local history exists OR when server-synced startTimeStamp is present.
               if (jobsSignals.timingHistory != null ||
                   job.startTimeStamp != null) ...[
@@ -524,6 +604,8 @@ class JobOrderDetailScreen extends StatelessWidget {
                           : job.assignedEmail,
                 ),
               ],
+              */
+              // Gene - Dec, 13, 2026: timing sessions now live in WorkClockCard near the top of the screen
             ],
           ),
         );

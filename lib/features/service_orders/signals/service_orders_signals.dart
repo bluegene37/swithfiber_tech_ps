@@ -22,7 +22,9 @@ import '../../../core/database/daos/sync_error_logs_dao.dart';
 // Gene - Nov, 26, 2026: Added WorkTimingHistoryDao and WorkTimingEntry imports for logging Service Order Start/Stop sessions.
 import '../../../core/database/daos/work_timing_history_dao.dart';
 import '../../../core/database/models/pending_attachment.dart';
+/*
 import '../../../core/database/models/work_timing_entry.dart';
+*/
 import '../../../core/services/photo_storage_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 // Gene - Nov, 27, 2026: Added PowerSyncService import for replicated mode awareness.
@@ -35,6 +37,10 @@ import '../../jobs/signals/jobs_signals.dart' show HistoryRange;
 // Gene - Dec, 13, 2026: import v14 team models and signals for team-aware scoping and filters
 import '../../teams/models/team_models.dart';
 import '../../teams/signals/teams_signals.dart';
+// Gene - Dec, 13, 2026: import WorkClock v2 models, repository, and signals
+import '../../../core/database/models/work_clock_session.dart';
+import '../../work_clocks/repositories/work_clock_repository.dart';
+import '../../work_clocks/signals/work_clock_signals.dart';
 import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import '../services/service_orders_api.dart';
@@ -157,26 +163,11 @@ class ServiceOrdersSignals {
   */
   // Gene - Dec, 13, 2026: optional TeamsSignals for v14 team and work_assignments scoping and badges
   final TeamsSignals? teamsSignals;
+  // Gene - Dec, 13, 2026: v15 WorkClockSignals overlay for SERVICE_ORDER live timing state
+  late final WorkClockSignals workClocks;
+  final bool _ownsWorkClocks;
+  void Function()? _disposeClockOverlayEffect;
 
-  // Gene - Nov, 29, 2026: Accept optional clock parameter alongside existing DAOs and callbacks.
-  /*
-  ServiceOrdersSignals({
-    ServiceOrdersApi? api,
-    this.dao,
-    this.onNewOrderAlert,
-    SecureStorageService? storage,
-    SyncErrorLogsDao? errorLog,
-    this.timingHistory,
-    this.pendingAttachments,
-    this.runInTransaction,
-    bool Function()? isReplicatedMode,
-    DateTime Function()? clock,
-  })  : api = api ?? ServiceOrdersApi(),
-        _storage = storage ?? SecureStorageService.instance,
-        _isReplicatedMode = isReplicatedMode ??
-            (() => PowerSyncService.instance.isReplicatedMode),
-        clock = clock ?? DateTime.now {
-  */
   ServiceOrdersSignals({
     ServiceOrdersApi? api,
     this.dao,
@@ -189,13 +180,25 @@ class ServiceOrdersSignals {
     bool Function()? isReplicatedMode,
     DateTime Function()? clock,
     this.teamsSignals,
+    WorkClockSignals? workClockSignals,
   })  : api = api ?? ServiceOrdersApi(),
         _storage = storage ?? SecureStorageService.instance,
+        _ownsWorkClocks = workClockSignals == null,
         _isReplicatedMode = isReplicatedMode ??
             (() =>
                 PowerSyncService.instance.isInitialized &&
                 PowerSyncService.instance.isReplicatedMode),
         clock = clock ?? DateTime.now {
+    workClocks = workClockSignals ??
+        (dao != null
+            ? WorkClockSignals(
+                WorkClockRepository(
+                  dao!.database.workClockSessionsDao,
+                  isReplicatedMode: _isReplicatedMode,
+                ),
+              )
+            : WorkClockSignals.inMemory());
+    _initClockOverlayEffect();
     if (dao != null) {
       /*
       syncWorker = ServiceOrdersSyncWorker(
@@ -239,6 +242,7 @@ class ServiceOrdersSignals {
     }
   }
 
+  /*
   Future<String?> _handleTimingFailure(
     ServiceOrderDto updated,
     Object error, {
@@ -269,6 +273,7 @@ class ServiceOrdersSignals {
     }
     return '$fallbackPrefix · sync pending ($error)';
   }
+  */
 
   Future<ServiceOrderDto?> fetchRemoteOrderById(int orderId) async {
     if (isOrderNotAssigned(orderId)) return null;
@@ -346,8 +351,9 @@ class ServiceOrdersSignals {
       city: city,
       search: search,
     );
-    if (_isReplicatedMode()) return rows;
-    return rows.where(_matchesScope).toList();
+    final overlaid = _applyClockOverlays(rows);
+    if (_isReplicatedMode()) return overlaid;
+    return overlaid.where(_matchesScope).toList();
   }
 
   /// Clear in-memory and disk service order photo caches (for tests, sync, or manual refresh).
@@ -511,10 +517,62 @@ class ServiceOrdersSignals {
   final readOrderIds = signal<Set<int>>(<int>{});
   int _readLoadEpoch = 0;
 
+  // Gene - Dec, 13, 2026: project v15 work_clock_sessions state onto ServiceOrderDto list without mutating DB columns
+  List<ServiceOrderDto> _applyClockOverlays(List<ServiceOrderDto> orders) {
+    if (orders.isEmpty) return orders;
+    return [
+      for (final order in orders) _overlaySingleOrder(order),
+    ];
+  }
+
+  ServiceOrderDto _overlaySingleOrder(ServiceOrderDto order) {
+    final overlay = workClocks.overlayForOrder(
+      WorkClockEntityType.serviceOrder,
+      order.id,
+    );
+    if (overlay.statusOverride == null) {
+      return order.withClockOverlay(clear: true);
+    }
+    return order.withClockOverlay(
+      statusOverride: overlay.statusOverride,
+      startedAtUtc: overlay.startedAt,
+      stoppedAtUtc: overlay.stoppedAt,
+      sessionCount: overlay.sessionCount,
+    );
+  }
+
+  void _initClockOverlayEffect() {
+    _disposeClockOverlayEffect?.call();
+    _disposeClockOverlayEffect = effect(() {
+      workClocks.allSessions.value;
+      AuthSignals.instance.currentUser.value;
+      final current = allOrders.peek();
+      if (current.isEmpty) return;
+      final next = _applyClockOverlays(current);
+      var changed = false;
+      for (var i = 0; i < current.length; i++) {
+        if (!identical(current[i], next[i])) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        allOrders.value = next;
+      }
+    });
+  }
+
+  void _refreshClockOverlaysNow() {
+    final current = allOrders.peek();
+    if (current.isEmpty) return;
+    allOrders.value = _applyClockOverlays(current);
+  }
+
   void _initDriftStream() {
     if (dao == null) return;
     _driftSubscription?.cancel();
-    _driftSubscription = dao!.watchAllOrders().listen((rows) {
+    _driftSubscription = dao!.watchAllOrders().listen((rawRows) {
+      final rows = _applyClockOverlays(rawRows);
       /*
       final email = technicianEmail.value?.trim();
       */
@@ -665,8 +723,14 @@ class ServiceOrdersSignals {
     }
   }
 
-  void dispose() {
-    _driftSubscription?.cancel();
+  Future<void> dispose() async {
+    _disposeClockOverlayEffect?.call();
+    _disposeClockOverlayEffect = null;
+    if (_ownsWorkClocks) {
+      await workClocks.dispose();
+    }
+    await _driftSubscription?.cancel();
+    _driftSubscription = null;
   }
 
   /// All service orders currently loaded
@@ -1425,7 +1489,7 @@ class ServiceOrdersSignals {
           }
         }
       } else {
-        allOrders.value = scopedList;
+        allOrders.value = _applyClockOverlays(scopedList);
       }
     } catch (e) {
       syncError.value = 'Failed to load service orders: $e';
@@ -1756,11 +1820,13 @@ class ServiceOrdersSignals {
     return '0';
   }
   */
+  /*
   // Gene - Nov, 26, 2026: Use shared resolveTimingUserId so Service Order timing and history share the exact same userId.
   String _resolveTechId([String? override]) => resolveTimingUserId(
         override: override,
         fallbackEmail: technicianEmail.value,
       );
+  */
 
   /*
   // Gene - Nov, 26, 2026: Helpers to resolve technician identity/email metadata for Service Order audit fields.
@@ -1792,12 +1858,13 @@ class ServiceOrdersSignals {
   }
 
   void _upsertInMemoryOrder(ServiceOrderDto order) {
+    final nextOrder = _overlaySingleOrder(order);
     final list = List<ServiceOrderDto>.from(allOrders.value);
-    final idx = list.indexWhere((o) => o.id == order.id);
+    final idx = list.indexWhere((o) => o.id == nextOrder.id);
     if (idx != -1) {
-      list[idx] = order;
+      list[idx] = nextOrder;
     } else {
-      list.insert(0, order);
+      list.insert(0, nextOrder);
     }
     allOrders.value = list;
   }
@@ -1877,6 +1944,109 @@ class ServiceOrdersSignals {
     }
   }
   */
+  // Gene - Dec, 13, 2026: migrate ServiceOrder start, finish, and cancel timing to v15 work_clock_sessions
+  Future<String?> startOrder(
+    ServiceOrderDto order, {
+    String? techId,
+    bool hasOtherActiveOrder = false,
+    String? startNotes,
+  }) async {
+    if (!order.canWork) {
+      return order.isRescheduled
+          ? 'Rescheduled service orders are view-only.'
+          : 'Finished service orders cannot be started.';
+    }
+    if (order.id <= 0) {
+      return 'Could not sync timing: invalid service order ID.';
+    }
+    if (busyTimingOrderIds.value.contains(order.id)) return null;
+    final currentActive = activeStartedOrder.value;
+    final hasOtherBusyStart =
+        busyTimingOrderIds.value.any((id) => id != order.id);
+    if (hasOtherActiveOrder ||
+        hasOtherBusyStart ||
+        (currentActive != null && currentActive.id != order.id)) {
+      return 'Finish the active order before starting another.';
+    }
+    busyTimingOrderIds.value = {...busyTimingOrderIds.value, order.id};
+    try {
+      final parsedExplicitUid = int.tryParse(techId?.trim() ?? '');
+      final res = await workClocks.startClock(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: order.id,
+        startNotes: startNotes,
+        userId: parsedExplicitUid,
+        orderReference: 'SO-${order.id.toString().padLeft(4, '0')}',
+        customerName: order.fullName,
+      );
+      if (res.isNotAssigned) {
+        clearImagesCache(order.id);
+        _markOrderNotAssigned(order.id);
+      }
+      _refreshClockOverlaysNow();
+      return res.error;
+    } finally {
+      busyTimingOrderIds.value = {...busyTimingOrderIds.value}
+        ..remove(order.id);
+    }
+  }
+
+  Future<String?> finishOrder(
+    ServiceOrderDto order, {
+    String? techId,
+    String? stopNotes,
+    String? pauseReason,
+  }) async {
+    if (order.id <= 0) {
+      return 'Could not sync timing: invalid service order ID.';
+    }
+    if (busyTimingOrderIds.value.contains(order.id)) return null;
+    busyTimingOrderIds.value = {...busyTimingOrderIds.value, order.id};
+    try {
+      final parsedExplicitUid = int.tryParse(techId?.trim() ?? '');
+      final res = await workClocks.stopActiveClockForOrder(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: order.id,
+        stopNotes: stopNotes,
+        pauseReason: pauseReason,
+        userId: parsedExplicitUid,
+      );
+      if (res.isNotAssigned) {
+        clearImagesCache(order.id);
+        _markOrderNotAssigned(order.id);
+      }
+      _refreshClockOverlaysNow();
+      return res.error;
+    } finally {
+      busyTimingOrderIds.value = {...busyTimingOrderIds.value}
+        ..remove(order.id);
+    }
+  }
+
+  Future<String?> cancelOrderClock(
+    ServiceOrderDto order, {
+    required String sessionUid,
+    String? stopNotes,
+    String? pauseReason,
+  }) async {
+    if (busyTimingOrderIds.value.contains(order.id)) return null;
+    busyTimingOrderIds.value = {...busyTimingOrderIds.value, order.id};
+    try {
+      final res = await workClocks.cancelClock(
+        sessionUid: sessionUid,
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: order.id,
+        stopNotes: stopNotes,
+        pauseReason: pauseReason,
+      );
+      _refreshClockOverlaysNow();
+      return res.error;
+    } finally {
+      busyTimingOrderIds.value = {...busyTimingOrderIds.value}
+        ..remove(order.id);
+    }
+  }
+  /*
   // Gene - Nov, 26, 2026: Enforce single active order guard in startOrder, support restarting stopped orders (resetting stopTimestamp = now), and record Start/Stop history.
   Future<String?> startOrder(
     ServiceOrderDto order, {
@@ -2065,7 +2235,57 @@ class ServiceOrdersSignals {
         ..remove(order.id);
     }
   }
+  */
 
+  // Gene - Dec, 13, 2026: stop active v2 clock on reschedule without mutating service_orders timestamps or calling legacy updatetiming
+  Future<bool> changeOrderStatus(
+    ServiceOrderDto order, {
+    required String visitStatus,
+    String? visitRemarks,
+  }) async {
+    if (order.isHistory || order.isRescheduled) {
+      syncError.value =
+          'This service order is view-only and cannot be modified.';
+      return false;
+    }
+    final normalized = visitStatus.trim();
+    final isReschedule = normalized.toLowerCase().startsWith('reschedule');
+    final now = DateTime.now().toUtc();
+    final resolvedUserName = _resolveModifiedBy(order);
+    final resolvedEmail = _resolveUserEmail(order);
+
+    if (isReschedule) {
+      await workClocks.stopActiveClockForOrder(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: order.id,
+        pauseReason: WorkClockPauseReasons.rescheduled,
+        stopNotes: visitRemarks,
+      );
+      _refreshClockOverlaysNow();
+    }
+
+    final cleanRemarks = visitRemarks?.trim();
+    final updated = order.copyWith(
+      visitStatus: isReschedule ? 'Rescheduled' : normalized,
+      visitRemarks: isReschedule
+          ? (cleanRemarks != null && cleanRemarks.isNotEmpty
+              ? cleanRemarks
+              : order.visitRemarks)
+          : order.visitRemarks,
+      supportStatus: normalized.toLowerCase() == 'in progress'
+          ? 'In Progress'
+          : (order.supportStatus.toLowerCase() == 'in progress' && !isReschedule
+              ? 'Open'
+              : order.supportStatus),
+      modifiedBy: resolvedUserName,
+      modifiedDate: now,
+      techModifiedDate: now,
+      userEmail: resolvedEmail,
+      updatedAt: now,
+    );
+    return submitCompletion(updated);
+  }
+  /*
   // Gene - Nov, 29, 2026: Move an open Service Order between Scheduled, In Progress, and Rescheduled (with reason in visitRemarks), auto-finishing any active timing session when Rescheduled.
   Future<bool> changeOrderStatus(
     ServiceOrderDto order, {
@@ -2167,4 +2387,5 @@ class ServiceOrdersSignals {
     );
     return submitCompletion(updated);
   }
+  */
 }

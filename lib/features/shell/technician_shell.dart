@@ -35,6 +35,8 @@ import '../service_orders/screens/service_order_detail_screen.dart';
 import '../settings/screens/settings_screen.dart';
 // Gene - Dec, 13, 2026: import TeamsSignals to thread v14 team data through tabs and detail routes
 import '../teams/signals/teams_signals.dart';
+// Gene - Dec, 13, 2026: import shared WorkClockSignals for v15 work clocks across tabs
+import '../work_clocks/signals/work_clock_signals.dart';
 import '../toolkit/screens/toolkit_screen.dart';
 
 /// Main technician navigation shell: five bottom tabs, one shared bar on both
@@ -49,6 +51,7 @@ class TechnicianShell extends StatefulWidget {
   final LookupsSyncService? lookupsSyncService;
   final PendingAttachmentsDao? pendingAttachmentsDao;
   final TeamsSignals? teamsSignals;
+  final WorkClockSignals? workClockSignals;
   final bool enableAutoSync;
 
   // Gene - Nov, 28, 2026: Accept optional SyncConflictsSignals, LookupsSyncService, and PendingAttachmentsDao for v12 conflict review, lookups refresh, and pending upload counters.
@@ -62,6 +65,7 @@ class TechnicianShell extends StatefulWidget {
     this.lookupsSyncService,
     this.pendingAttachmentsDao,
     this.teamsSignals,
+    this.workClockSignals,
     this.enableAutoSync = true,
   });
 
@@ -602,6 +606,7 @@ class _TechnicianShellState extends State<TechnicianShell>
         lcpNapSignals: widget.lcpNapSignals,
         serviceOrdersSignals: _serviceOrdersSignals,
         teamsSignals: widget.teamsSignals,
+        workClockSignals: widget.workClockSignals ?? jobs.workClocks,
         onSelectJobForReport: _openReportForJob,
       ),
       /*
@@ -621,6 +626,7 @@ class _TechnicianShellState extends State<TechnicianShell>
         lcpNapSignals: widget.lcpNapSignals,
         jobsSignals: jobs,
         teamsSignals: widget.teamsSignals,
+        workClockSignals: widget.workClockSignals ?? jobs.workClocks,
       ),
       LcpNapListScreen(
         signals: widget.lcpNapSignals,
@@ -636,6 +642,7 @@ class _TechnicianShellState extends State<TechnicianShell>
         syncConflictsSignals: widget.syncConflictsSignals,
         lookupsSyncService: widget.lookupsSyncService,
         teamsSignals: widget.teamsSignals,
+        workClockSignals: widget.workClockSignals ?? jobs.workClocks,
       ),
     ];
 

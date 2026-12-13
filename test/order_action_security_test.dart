@@ -11,6 +11,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+// Gene - Dec, 13, 2026: import WorkClockEntityType and WorkClockStatus for v2 clock assertions
+import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/exif_service.dart';
@@ -51,7 +53,9 @@ import 'package:swithfiber_tech_ps/features/shell/technician_shell.dart';
 
 class _RecordingJobsApi extends JobOrdersApi {
   final List<Map<String, dynamic>> updates = [];
+  /*
   final List<Map<String, dynamic>> timingUpdates = [];
+  */
 
   @override
   Future<List<Map<String, dynamic>>> fetchByStatus(String status) async => [];
@@ -79,6 +83,7 @@ class _RecordingJobsApi extends JobOrdersApi {
     updates.add({'id': id, ...body});
   }
 
+  /*
   @override
   Future<void> updateTiming({
     required int joId,
@@ -94,11 +99,15 @@ class _RecordingJobsApi extends JobOrdersApi {
       'endTime': endTime,
     });
   }
+  */
+  // Gene - Dec, 13, 2026: legacy updateTiming override removed after Work Clocks v2 migration
 }
 
 class _RecordingServiceApi extends ServiceOrdersApi {
   final List<Map<String, dynamic>> updatedOrders = [];
+  /*
   final List<Map<String, dynamic>> updatedTimings = [];
+  */
 
   @override
   Future<List<ServiceOrderDto>> fetchServiceOrders() async => [];
@@ -115,6 +124,7 @@ class _RecordingServiceApi extends ServiceOrdersApi {
     return true;
   }
 
+  /*
   @override
   Future<bool> updateTiming({
     required int joId,
@@ -131,6 +141,8 @@ class _RecordingServiceApi extends ServiceOrdersApi {
     });
     return true;
   }
+  */
+  // Gene - Dec, 13, 2026: legacy updateTiming override removed after Work Clocks v2 migration
 }
 
 class _FakeAuthService extends AuthService {
@@ -929,6 +941,12 @@ void main() {
       expect(await reportSignals.submitReport(repo), isFalse);
 
       // Rescheduling a started Scheduled JO must auto-finish timing and delete its saved draft.
+      // Gene - Dec, 13, 2026: seed active work_clock_sessions row for JO 603 and verify v2 completion on reschedule
+      await db.workClockSessionsDao.startSession(
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: 603,
+        userId: 99,
+      );
       await DraftStorageService.instance
           .saveDraft('job_report_603', {'remarks': 'draft note'});
       expect(await DraftStorageService.instance.loadDraft('job_report_603'),
@@ -942,10 +960,23 @@ void main() {
       );
       final updated603 = (await db.jobOrdersDao.getJobById(603))!;
       expect(updated603.status, 'Rescheduled');
+      /*
       expect(updated603.endTimeStamp, isNotNull);
+      */
       expect(await DraftStorageService.instance.loadDraft('job_report_603'),
           isNull);
+      /*
       expect(jobsApi.timingUpdates, isNotEmpty);
+      */
+      final sessions603 = await db.workClockSessionsDao.getOrderSessions(
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: 603,
+      );
+      expect(sessions603, hasLength(1));
+      expect(sessions603.single.status, WorkClockStatus.completed);
+      expect(sessions603.single.stoppedAtUtc, isNotNull);
+      expect(sessions603.single.pauseReason, 'Rescheduled');
+      expect(sessions603.single.stopNotes, 'No Available Slot');
 
       // ServiceOrdersSignals tamper guards + draft cleanup.
       final reschedSo = const ServiceOrderDto(
@@ -1395,6 +1426,7 @@ void main() {
           findsOneWidget);
 
       // Detail screen started at 200% text scale.
+      /*
       await tester.runAsync(() async {
         await db.jobOrdersDao.insertOrUpdateJob(startedJob, synced: true);
         for (var i = 0; i < 40; i++) {
@@ -1403,6 +1435,14 @@ void main() {
               jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
           if (current != null && current.isWorkUnlocked) break;
         }
+      });
+      */
+      // Gene - Dec, 13, 2026: start v2 work clock session so JO 801 unlocks for detail contact visibility check
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(startedJob, synced: true);
+        final current =
+            jobsSignals.allJobs.value.firstWhere((j) => j.id == 801);
+        await jobsSignals.startJob(current);
       });
       await tester.pumpWidget(MediaQuery(
         data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
@@ -1435,6 +1475,7 @@ void main() {
       expect(find.text('Landmark: Blue Gate'), findsOneWidget);
 
       // 3. JobsMapView popup hides address on unstarted job and shows it when started.
+      /*
       await tester.runAsync(() async {
         await db.jobOrdersDao.insertOrUpdateJob(unstartedJob, synced: true);
         for (var i = 0; i < 40; i++) {
@@ -1443,6 +1484,14 @@ void main() {
               jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
           if (current != null && !current.isWorkUnlocked) break;
         }
+      });
+      */
+      // Gene - Dec, 13, 2026: stop v2 clock session so JO 801 re-locks before unstarted map popup check
+      await tester.runAsync(() async {
+        final current =
+            jobsSignals.allJobs.value.firstWhere((j) => j.id == 801);
+        await jobsSignals.finishJob(current);
+        await db.jobOrdersDao.insertOrUpdateJob(unstartedJob, synced: true);
       });
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
@@ -1460,6 +1509,7 @@ void main() {
       expect(find.textContaining('801 Secret Ave'), findsNothing);
       expect(find.textContaining('Start record to view address'), findsOneWidget);
 
+      /*
       await tester.runAsync(() async {
         await db.jobOrdersDao.insertOrUpdateJob(startedJob, synced: true);
         for (var i = 0; i < 40; i++) {
@@ -1468,6 +1518,14 @@ void main() {
               jobsSignals.allJobs.value.where((j) => j.id == 801).firstOrNull;
           if (current != null && current.isWorkUnlocked) break;
         }
+      });
+      */
+      // Gene - Dec, 13, 2026: restart v2 clock session so JO 801 unlocks for map popup check
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(startedJob, synced: true);
+        final current =
+            jobsSignals.allJobs.value.firstWhere((j) => j.id == 801);
+        await jobsSignals.startJob(current);
       });
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
@@ -1654,6 +1712,7 @@ void main() {
       expect(find.byKey(const ValueKey('service_order_detail_contact_locked')),
           findsOneWidget);
 
+      /*
       await tester.runAsync(() async {
         await db.serviceOrdersDao.insertOrUpdateOrder(startedSo, synced: true);
         for (var i = 0; i < 40; i++) {
@@ -1663,6 +1722,14 @@ void main() {
               .firstOrNull;
           if (current != null && current.isWorkUnlocked) break;
         }
+      });
+      */
+      // Gene - Dec, 13, 2026: start v2 clock session so SO 802 unlocks before detail visibility check
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(startedSo, synced: true);
+        final current =
+            soSignals.allOrders.value.firstWhere((o) => o.id == 802);
+        await soSignals.startOrder(current);
       });
       await tester.pumpWidget(MediaQuery(
         data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
@@ -1684,6 +1751,7 @@ void main() {
       expect(find.text('so802@example.com'), findsOneWidget);
 
       // 3. ServiceOrdersMapView popup hides address on unstarted order
+      /*
       await tester.runAsync(() async {
         await db.serviceOrdersDao.insertOrUpdateOrder(unstartedSo, synced: true);
         for (var i = 0; i < 40; i++) {
@@ -1693,6 +1761,14 @@ void main() {
               .firstOrNull;
           if (current != null && !current.isWorkUnlocked) break;
         }
+      });
+      */
+      // Gene - Dec, 13, 2026: finish v2 clock session so SO 802 re-locks before unstarted map popup check
+      await tester.runAsync(() async {
+        final current =
+            soSignals.allOrders.value.firstWhere((o) => o.id == 802);
+        await soSignals.finishOrder(current);
+        await db.serviceOrdersDao.insertOrUpdateOrder(unstartedSo, synced: true);
       });
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,

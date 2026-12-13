@@ -71,6 +71,7 @@ class _StubServiceOrdersApi extends ServiceOrdersApi {
   @override
   Future<List<ServiceOrderDto>> fetchServiceOrders() async => orders;
 
+  /*
   // Gene - Nov, 26, 2026: Stub timing endpoints for Start/Finish unlock in read-state test.
   @override
   Future<bool> createTiming({
@@ -91,6 +92,8 @@ class _StubServiceOrdersApi extends ServiceOrdersApi {
     String? idempotencyKey,
   }) async =>
       true;
+  */
+  // Gene - Dec, 13, 2026: legacy timing overrides removed after Work Clocks v2 migration
 }
 
 JobOrderDto _makeJob(

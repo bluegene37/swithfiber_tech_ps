@@ -6,8 +6,10 @@ import 'package:signals_flutter/signals_flutter.dart';
 import '../../../core/constants/app_constants.dart';
 // Gene - Nov, 26, 2026: Added WorkTimingHistoryDao and work_timing_bar imports for timing history and user resolution.
 import '../../../core/database/daos/work_timing_history_dao.dart';
+/*
 // Gene - Dec, 13, 2026: import ApiException for 400/403/404 timing error messages
 import '../../../core/network/network_exceptions.dart';
+*/
 import '../../../core/services/sound_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 // Gene - Nov, 28, 2026: Import PowerSyncService so manual fetchRemote can trigger a live PowerSync reconnect in replicated mode.
@@ -22,6 +24,9 @@ import '../../auth/signals/auth_signals.dart';
 // Gene - Dec, 13, 2026: import v14 teams models and signals for team-aware scoping and list filter chips
 import '../../teams/models/team_models.dart';
 import '../../teams/signals/teams_signals.dart';
+// Gene - Dec, 13, 2026: import WorkClock v2 models and signals
+import '../../../core/database/models/work_clock_session.dart';
+import '../../work_clocks/signals/work_clock_signals.dart';
 import '../models/job_order_images_model.dart';
 import '../models/job_order_model.dart';
 import '../repositories/job_repository.dart';
@@ -67,6 +72,10 @@ class JobsSignals {
   // Gene - Dec, 13, 2026: optional TeamsSignals and replicated-mode flag for v14 team-aware scoping
   final TeamsSignals? teamsSignals;
   final bool Function() _isReplicatedMode;
+  // Gene - Dec, 13, 2026: v15 WorkClockSignals overlay for JOB_ORDER live timing state
+  late final WorkClockSignals workClocks;
+  final bool _ownsWorkClocks;
+  void Function()? _disposeClockOverlayEffect;
 
   // Gene - Nov, 20, 2026: Added optional storage parameter to constructor for read/unread badge persistence and testing.
   /*
@@ -87,14 +96,18 @@ class JobsSignals {
     this.onNewJobAlert,
     SecureStorageService? storage,
     this.teamsSignals,
+    WorkClockSignals? workClockSignals,
     bool Function()? isReplicatedMode,
   })  : clock = clock ?? DateTime.now,
         _storage = storage ?? SecureStorageService.instance,
+        _ownsWorkClocks = workClockSignals == null,
         _isReplicatedMode = isReplicatedMode ??
             (() =>
                 PowerSyncService.instance.isInitialized &&
                 PowerSyncService.instance.isReplicatedMode) {
+    workClocks = workClockSignals ?? WorkClockSignals(repository.workClocks);
     repository.onJobNotAssigned = markJobNotAssigned;
+    _initClockOverlayEffect();
     _initDriftStream();
   }
 
@@ -150,8 +163,9 @@ class JobsSignals {
       city: city,
       search: search,
     );
-    if (_isReplicatedMode()) return rows;
-    return rows.where(_matchesScope).toList();
+    final overlaid = _applyClockOverlays(rows);
+    if (_isReplicatedMode()) return overlaid;
+    return overlaid.where(_matchesScope).toList();
   }
   // Defaults to 'scheduled' so technicians immediately see their scheduled work orders.
   final activeFilter = signal<String>(JobStatus.scheduled.name);
@@ -839,10 +853,61 @@ class JobsSignals {
     });
   }
   */
+  // Gene - Dec, 13, 2026: project v15 work_clock_sessions state onto JobOrderDto list without mutating DB columns
+  List<JobOrderDto> _applyClockOverlays(List<JobOrderDto> jobs) {
+    if (jobs.isEmpty) return jobs;
+    return [
+      for (final job in jobs)
+        () {
+          final overlay =
+              workClocks.overlayForOrder(WorkClockEntityType.jobOrder, job.id);
+          if (overlay.statusOverride == null) {
+            return job.withClockOverlay(clear: true);
+          }
+          return job.withClockOverlay(
+            statusOverride: overlay.statusOverride,
+            startedAtUtc: overlay.startedAt,
+            stoppedAtUtc: overlay.stoppedAt,
+            sessionCount: overlay.sessionCount,
+          );
+        }(),
+    ];
+  }
+
+  void _initClockOverlayEffect() {
+    _disposeClockOverlayEffect?.call();
+    _disposeClockOverlayEffect = effect(() {
+      workClocks.allSessions.value;
+      AuthSignals.instance.currentUser.value;
+      if (_isDisposed) return;
+      final current = allJobs.peek();
+      if (current.isEmpty) return;
+      final next = _applyClockOverlays(current);
+      var changed = false;
+      for (var i = 0; i < current.length; i++) {
+        if (!identical(current[i], next[i])) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        allJobs.value = next;
+      }
+    });
+  }
+
+  void _refreshClockOverlaysNow() {
+    if (_isDisposed) return;
+    final current = allJobs.peek();
+    if (current.isEmpty) return;
+    allJobs.value = _applyClockOverlays(current);
+  }
+
   // Gene - Dec, 13, 2026: extract snapshot handler with reloadFromLocal and stream onError recovery
   void _applyJobsSnapshot(List<JobOrderDto> jobs) {
     if (_isDisposed) return;
-    _myAssignedJobIds.retainAll(jobs.map((j) => j.id));
+    final nextJobs = _applyClockOverlays(jobs);
+    _myAssignedJobIds.retainAll(nextJobs.map((j) => j.id));
 
     final waitingForFirstSync = PowerSyncService.instance.isInitialized &&
         PowerSyncService.instance.isReplicatedMode &&
@@ -852,22 +917,22 @@ class JobsSignals {
         loadPhase.value == DataLoadPhase.downloading ||
         loadPhase.value == DataLoadPhase.skeleton) {
       if (!waitingForFirstSync &&
-          (jobs.isNotEmpty || loadPhase.value == DataLoadPhase.ready)) {
+          (nextJobs.isNotEmpty || loadPhase.value == DataLoadPhase.ready)) {
         _hasInitialSnapshot = true;
       }
-      _knownJobIds.addAll(jobs.map((j) => j.id));
-      for (final job in jobs) {
+      _knownJobIds.addAll(nextJobs.map((j) => j.id));
+      for (final job in nextJobs) {
         final matchesTech = _matchesScope(job);
         if (matchesTech) {
           _myAssignedJobIds.add(job.id);
         }
       }
-      allJobs.value = jobs;
+      allJobs.value = nextJobs;
       return;
     }
 
     final newOpenJobs = <JobOrderDto>[];
-    for (final job in jobs) {
+    for (final job in nextJobs) {
       final matchesTech = _matchesScope(job);
       final isNewSynced = !_knownJobIds.contains(job.id);
       final isNewlyAssigned = _knownJobIds.contains(job.id) &&
@@ -889,7 +954,7 @@ class JobsSignals {
       }
     }
 
-    allJobs.value = jobs;
+    allJobs.value = nextJobs;
 
     if (newOpenJobs.isNotEmpty) {
       _triggerAlert(newOpenJobs.last);
@@ -1121,6 +1186,7 @@ class JobsSignals {
   String? _resolveTechName() =>
       resolveTimingUserName(fallbackEmail: technicianEmail.value);
 
+  /*
   // Gene - Dec, 13, 2026: format 400, 403 NOT_ASSIGNED, and 404 timing API errors cleanly
   String _timingErrorMessage(
     ApiException e, {
@@ -1137,23 +1203,105 @@ class JobsSignals {
     }
     return '$fallbackPrefix · sync pending ($e)';
   }
+  */
 
-  /*
-  Future<String?> startJob(JobOrderDto job, {String? techId}) async {
+  // Gene - Dec, 13, 2026: delegate JO start, finish, and cancel timing to v15 work_clock_sessions
+  Future<String?> startJob(
+    JobOrderDto job, {
+    String? techId,
+    bool hasOtherActiveOrder = false,
+    String? startNotes,
+  }) async {
+    if (!job.canActivate) {
+      return job.isRescheduledOrder
+          ? 'Rescheduled job orders are view-only.'
+          : 'Completed job orders cannot be started.';
+    }
+    if (job.id <= 0) {
+      return 'Could not start clock: invalid job order ID.';
+    }
     if (busyTimingJobIds.value.contains(job.id)) return null;
+    final currentActive = activeStartedJob.value;
+    final hasOtherBusyStart = busyTimingJobIds.value.any((id) => id != job.id);
+    if (hasOtherActiveOrder ||
+        hasOtherBusyStart ||
+        (currentActive != null && currentActive.id != job.id)) {
+      return 'Finish the active order before starting another.';
+    }
     busyTimingJobIds.value = {...busyTimingJobIds.value, job.id};
     try {
-      await repository.startJobTiming(job.id, techId: _resolveTechId(techId));
-      return null;
-    } on ApiException catch (e) {
-      return _timingErrorMessage(e, fallbackPrefix: 'Started locally');
-    } catch (e) {
-      return 'Started locally · sync pending ($e)';
+      final parsedExplicitUid = int.tryParse(techId?.trim() ?? '');
+      final res = await workClocks.startClock(
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: job.id,
+        startNotes: startNotes,
+        userId: parsedExplicitUid,
+        orderReference: job.ticketNumber,
+        customerName: job.customerName,
+      );
+      if (res.isNotAssigned) {
+        markJobNotAssigned(job.id);
+      }
+      _refreshClockOverlaysNow();
+      return res.error;
     } finally {
       busyTimingJobIds.value = {...busyTimingJobIds.value}..remove(job.id);
     }
   }
-  */
+
+  Future<String?> finishJob(
+    JobOrderDto job, {
+    String? techId,
+    String? stopNotes,
+    String? pauseReason,
+  }) async {
+    if (job.id <= 0) {
+      return 'Could not stop clock: invalid job order ID.';
+    }
+    if (busyTimingJobIds.value.contains(job.id)) return null;
+    busyTimingJobIds.value = {...busyTimingJobIds.value, job.id};
+    try {
+      final parsedExplicitUid = int.tryParse(techId?.trim() ?? '');
+      final res = await workClocks.stopActiveClockForOrder(
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: job.id,
+        stopNotes: stopNotes,
+        pauseReason: pauseReason,
+        userId: parsedExplicitUid,
+      );
+      if (res.isNotAssigned) {
+        markJobNotAssigned(job.id);
+      }
+      _refreshClockOverlaysNow();
+      return res.error;
+    } finally {
+      busyTimingJobIds.value = {...busyTimingJobIds.value}..remove(job.id);
+    }
+  }
+
+  Future<String?> cancelJobClock(
+    JobOrderDto job, {
+    required String sessionUid,
+    String? stopNotes,
+    String? pauseReason,
+  }) async {
+    if (busyTimingJobIds.value.contains(job.id)) return null;
+    busyTimingJobIds.value = {...busyTimingJobIds.value, job.id};
+    try {
+      final res = await workClocks.cancelClock(
+        sessionUid: sessionUid,
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: job.id,
+        stopNotes: stopNotes,
+        pauseReason: pauseReason,
+      );
+      _refreshClockOverlaysNow();
+      return res.error;
+    } finally {
+      busyTimingJobIds.value = {...busyTimingJobIds.value}..remove(job.id);
+    }
+  }
+  /*
   // Gene - Nov, 26, 2026: Guard startJob against starting a second Job Order while another Job Order or Service Order is already active.
   Future<String?> startJob(
     JobOrderDto job, {
@@ -1224,6 +1372,7 @@ class JobsSignals {
       busyTimingJobIds.value = {...busyTimingJobIds.value}..remove(job.id);
     }
   }
+  */
 
   /// Update tab filter
   void setFilter(String filter) {
@@ -1317,6 +1466,11 @@ class JobsSignals {
   Future<void> dispose() async {
     _isDisposed = true;
     _cancelSkeletonPhaseTimer();
+    _disposeClockOverlayEffect?.call();
+    _disposeClockOverlayEffect = null;
+    if (_ownsWorkClocks) {
+      await workClocks.dispose();
+    }
     await _driftSubscription?.cancel();
     _driftSubscription = null;
   }

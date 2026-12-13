@@ -12,6 +12,8 @@ import 'package:path/path.dart' as p;
 import 'package:powersync/powersync.dart' hide Column;
 import 'package:swithfiber_tech_ps/core/constants/app_constants.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+// Gene - Dec, 13, 2026: import WorkClocks v2 models, repository, and signals for Test 7
+import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/database/sql_values.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
@@ -38,6 +40,8 @@ import 'package:swithfiber_tech_ps/features/service_orders/models/service_order_
 import 'package:swithfiber_tech_ps/features/service_orders/services/service_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/signals/service_orders_signals.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order_history_view.dart';
+import 'package:swithfiber_tech_ps/features/work_clocks/repositories/work_clock_repository.dart';
+import 'package:swithfiber_tech_ps/features/work_clocks/signals/work_clock_signals.dart';
 
 // Gene - Dec, 13, 2026: bypass flutter_test mock HttpOverrides for real loopback gzip HTTP server testing
 class _DirectHttpOverrides extends HttpOverrides {}
@@ -907,6 +911,7 @@ void main() {
           baseUrl: 'https://gateway.example.com',
           dio: Dio()..httpClientAdapter = adapter,
         );
+        /*
         final start = DateTime.utc(2026, 12, 13, 8, 0);
         final end = DateTime.utc(2026, 12, 13, 9, 0);
 
@@ -1025,6 +1030,166 @@ void main() {
           throwsA(isA<PowerSyncUploadException>()),
         );
         expect(adapter.requests.single.headers['Idempotency-Key'], isNotEmpty);
+        */
+        // Gene - Dec, 13, 2026: verify Work Clocks v2 ID validation, Bearer + Idempotency-Key headers, and 400/403 NOT_ASSIGNED/404 handling
+        final start = DateTime.utc(2026, 12, 13, 8, 0);
+
+        await expectLater(
+          () => gwClient.startWorkClock(
+            entityType: WorkClockEntityType.jobOrder,
+            entityId: 0,
+            bearerToken: 'timing-session-token',
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          () => gwClient.stopWorkClock(
+            entityType: WorkClockEntityType.serviceOrder,
+            entityId: -1,
+            bearerToken: 'timing-session-token',
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          () => gwClient.syncWorkClock(
+            session: WorkClockSession(
+              id: 'invalid-order-uid',
+              entityType: WorkClockEntityType.jobOrder,
+              entityId: 0,
+              userId: 7,
+              status: WorkClockStatus.running,
+              startedAtUtc: start,
+              createdAtUtc: start,
+              modifiedAtUtc: start,
+            ),
+            bearerToken: 'timing-session-token',
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          () => gwClient.startWorkClock(
+            entityType: WorkClockEntityType.jobOrder,
+            entityId: 401,
+            bearerToken: '',
+          ),
+          throwsA(
+            isA<PowerSyncUploadException>().having((e) => e.statusCode, 'code', 401),
+          ),
+        );
+        expect(adapter.requests, isEmpty);
+
+        await db.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, assigned_email) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          ['401', 'JO-401', 'Timing Sub', 'Main St', 'Scheduled', 'tech@example.com'],
+        );
+        await db.execute(
+          'INSERT INTO service_orders (id, account_number, full_name, contact_number, email_address, address, support_status, visit_status, concern, assigned_email) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            '501',
+            'SO-501',
+            'Repair Sub',
+            '09170000000',
+            'sub@example.com',
+            '2nd St',
+            'Open',
+            'Scheduled',
+            'LOS',
+            'tech@example.com',
+          ],
+        );
+
+        final clockRepo = WorkClockRepository(
+          appDb.workClockSessionsDao,
+          gatewayClient: gwClient,
+          isReplicatedMode: () => false,
+        );
+        final repo = JobRepository(
+          appDb.jobOrdersDao,
+          api: jobApi,
+          workClocks: clockRepo,
+          isReplicatedMode: () => false,
+        );
+        final jobsSignals = JobsSignals(repo, isReplicatedMode: () => false);
+        final soSignals = ServiceOrdersSignals(
+          api: soApi,
+          dao: appDb.serviceOrdersDao,
+          workClockSignals: WorkClockSignals(clockRepo),
+          isReplicatedMode: () => false,
+        );
+
+        // 403 NOT_ASSIGNED marks order reassigned, removes rejected local clock, and never logs out.
+        nextTimingStatus = 403;
+        final jo403Msg = await jobsSignals.startJob(
+          (await appDb.jobOrdersDao.getJobById(401))!,
+          techId: '7',
+        );
+        expect(jo403Msg, contains('no longer assigned'));
+        expect(jobsSignals.isJobNotAssigned(401), isTrue);
+        expect(
+          await appDb.workClockSessionsDao.getOrderSessions(
+            entityType: WorkClockEntityType.jobOrder,
+            entityId: 401,
+          ),
+          isEmpty,
+        );
+
+        final so403Msg = await soSignals.startOrder(
+          (await appDb.serviceOrdersDao.getOrderById(501))!,
+          techId: '7',
+        );
+        expect(so403Msg, contains('no longer assigned'));
+        expect(soSignals.isOrderNotAssigned(501), isTrue);
+        expect(
+          await appDb.workClockSessionsDao.getOrderSessions(
+            entityType: WorkClockEntityType.serviceOrder,
+            entityId: 501,
+          ),
+          isEmpty,
+        );
+
+        // 404 and 400 return clean messages without clearing DB or triggering logout.
+        await appDb.workClockSessionsDao.startSession(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: 401,
+          userId: 7,
+        );
+        nextTimingStatus = 404;
+        final jo404Msg = await jobsSignals.finishJob(
+          (await appDb.jobOrdersDao.getJobById(401))!,
+          techId: '7',
+        );
+        expect(jo404Msg?.toLowerCase(), contains('not found'));
+
+        await appDb.workClockSessionsDao.startSession(
+          entityType: WorkClockEntityType.serviceOrder,
+          entityId: 501,
+          userId: 7,
+        );
+        nextTimingStatus = 400;
+        final so400Msg = await soSignals.finishOrder(
+          (await appDb.serviceOrdersDao.getOrderById(501))!,
+          techId: '7',
+        );
+        expect(so400Msg, contains('Invalid order ID'));
+
+        expect(unauthorizedTriggered, isFalse);
+        expect(await appDb.jobOrdersDao.getJobById(401), isNotNull);
+        expect(await appDb.serviceOrdersDao.getOrderById(501), isNotNull);
+
+        adapter.requests.clear();
+        await expectLater(
+          gwClient.stopWorkClockByUid(
+            sessionUid: 'test-uid-401',
+            stoppedAtUtc: start.add(const Duration(hours: 1)),
+            pauseReason: WorkClockPauseReasons.completed,
+            bearerToken: 'timing-session-token',
+            idempotencyKey: 'wcs-stop-401',
+          ),
+          throwsA(isA<PowerSyncUploadException>()),
+        );
+        expect(adapter.requests.single.headers['Idempotency-Key'], 'wcs-stop-401');
 
         await jobsSignals.dispose();
         soSignals.dispose();

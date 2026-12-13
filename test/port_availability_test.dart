@@ -80,6 +80,7 @@ class _StubServiceOrdersApi extends ServiceOrdersApi {
     return true;
   }
 
+  /*
   @override
   Future<bool> updateTiming({
     required int joId,
@@ -89,6 +90,8 @@ class _StubServiceOrdersApi extends ServiceOrdersApi {
     String? idempotencyKey,
   }) async =>
       true;
+  */
+  // Gene - Dec, 13, 2026: legacy updateTiming override removed after Work Clocks v2 migration
 }
 
 ResponseBody _jsonBody(
@@ -225,8 +228,13 @@ void main() {
 
   group('Schema, Lookups, and Subset used_ports Refresh', () {
     test('Schema defines local-only used_ports table with required indexes', () {
+      /*
       expect(powerSyncSchema.tables.length, 25);
       expect(powerSyncReplicatedSchema.tables.length, 25);
+      */
+      // Gene - Dec, 13, 2026: PowerSync v15 adds synced work_clock_sessions table
+      expect(powerSyncSchema.tables.length, 26);
+      expect(powerSyncReplicatedSchema.tables.length, 26);
       expect(() => powerSyncSchema.validate(), returnsNormally);
       expect(() => powerSyncReplicatedSchema.validate(), returnsNormally);
 
@@ -908,9 +916,21 @@ void main() {
       //    submitting a normal update WITHOUT changing new_lcp/new_nap/new_port must succeed.
       await tester.tap(find.text('Complete service order'));
       await tester.pump();
+      /*
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 150)),
       );
+      */
+      // Gene - Dec, 13, 2026: poll async SQLite + sync worker completion so teardown never closes db mid-submit
+      for (var i = 0;
+          i < 40 &&
+              (api.updateCalls < 1 || signals.syncWorker?.isSyncing.value == true);
+          i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
       expect(api.updateCalls, 1);
 

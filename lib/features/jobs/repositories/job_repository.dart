@@ -10,15 +10,22 @@ import '../../../core/network/network_exceptions.dart';
 // Gene - Nov, 26, 2026: Added WorkTimingHistoryDao and WorkTimingEntry imports for recording restartable Job Order timing sessions.
 import '../../../core/database/daos/work_timing_history_dao.dart';
 import '../../../core/database/models/pending_attachment.dart';
+/*
 import '../../../core/database/models/work_timing_entry.dart';
+*/
+// Gene - Dec, 13, 2026: import WorkClock v2 models and repository for work_clock_sessions timing
+import '../../../core/database/models/work_clock_session.dart';
+import '../../work_clocks/repositories/work_clock_repository.dart';
 // Gene - Dec, 8, 2026: import DraftStorageService to clear report drafts on completion or reschedule
 import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/photo_storage_service.dart';
 import '../../../core/services/remote_photo_cache_service.dart';
 // Gene - Nov, 27, 2026: Added PowerSyncService import to detect replicated PowerSync mode.
 import '../../../core/sync/powersync_service.dart';
+/*
 // Gene - Nov, 25, 2026: Added shared timing helpers for Job Order Start/Finish tracking.
 import '../../../core/widgets/work_timing_bar.dart';
+*/
 // Gene - Dec, 13, 2026: import AuthSignals to stamp signed-in email into modified_by
 import '../../auth/signals/auth_signals.dart';
 import '../models/job_order_images_model.dart';
@@ -50,6 +57,8 @@ class JobRepository {
   final PendingAttachmentsDao? pendingAttachments;
   final Future<T> Function<T>(Future<T> Function(SqliteWriteContext tx))?
       runInTransaction;
+  // Gene - Dec, 13, 2026: v15 WorkClockRepository managing work_clock_sessions for Job Orders
+  late final WorkClockRepository workClocks;
 
   // Gene - Nov, 28, 2026: Accept optional PendingAttachmentsDao and write-transaction runner for atomic zero-Base64 photo queuing.
   JobRepository(
@@ -59,10 +68,16 @@ class JobRepository {
     this.timingHistory,
     this.pendingAttachments,
     this.runInTransaction,
+    WorkClockRepository? workClocks,
     bool Function()? isReplicatedMode,
   })  : _api = api ?? DioJobOrdersApi(),
         _isReplicatedMode = isReplicatedMode ??
             (() => PowerSyncService.instance.isReplicatedMode) {
+    this.workClocks = workClocks ??
+        WorkClockRepository(
+          _dao.database.workClockSessionsDao,
+          isReplicatedMode: _isReplicatedMode,
+        );
     /*
     syncWorker = SyncWorker(_dao, api: _api, errorLog: errorLog);
     */
@@ -196,6 +211,7 @@ class JobRepository {
     return merged;
   }
 
+  /*
   // Gene - Dec, 13, 2026: mark job as reassigned on 403 NOT_ASSIGNED without triggering logout or DB clear
   void _handleBestEffortTimingError(int jobId, ApiException e) {
     if (e.isNotAssigned) {
@@ -204,6 +220,7 @@ class JobRepository {
       onJobNotAssigned?.call(jobId);
     }
   }
+  */
 
   Future<JobOrderImagesDto?> _overlayPendingJobImages(
     int jobId,
@@ -487,6 +504,49 @@ class JobRepository {
     return authEmail.isNotEmpty ? authEmail : null;
   }
 
+  // Gene - Dec, 13, 2026: stop active work_clock_sessions on complete without mutating job_orders timestamps or calling legacy updatetiming
+  Future<SyncResult> completeJob(
+    int id, {
+    String? technicianEmail,
+    String? techId,
+    String? userName,
+  }) async {
+    final existing = await _dao.getJobById(id);
+    if (existing != null && existing.isViewOnlyOrder) {
+      return SyncResult(
+        success: false,
+        message: 'Cannot complete a rescheduled or completed job order.',
+      );
+    }
+    final email = technicianEmail?.trim();
+    final parsedUid = int.tryParse(techId?.trim() ?? '');
+    try {
+      await workClocks.stopActiveClockForOrder(
+        entityType: WorkClockEntityType.jobOrder,
+        entityId: id,
+        pauseReason: WorkClockPauseReasons.completed,
+        userId: parsedUid,
+      );
+    } catch (_) {}
+
+    await _dao.completeJob(
+      id,
+      modifiedBy: _resolveModifiedBy(email),
+      installedAt: existing?.dateInstalled ?? DateTime.now(),
+      isSynced: false,
+    );
+    await DraftStorageService.instance.clearDraft('job_report_$id');
+    if (_isReplicatedMode()) {
+      return SyncResult(
+        success: true,
+        syncedCount: 1,
+        message: 'Queued via PowerSync sync.',
+      );
+    }
+    await syncWorker.refreshPendingCount();
+    return syncWorker.syncPendingJobs();
+  }
+  /*
   // Gene - Nov, 30, 2026: Auto-finish active work timing and log WorkTimingHistoryDao on Job Order completion without blocking offline completion.
   Future<SyncResult> completeJob(
     int id, {
@@ -588,6 +648,7 @@ class JobRepository {
     await syncWorker.refreshPendingCount();
     return syncWorker.syncPendingJobs();
   }
+  */
 
   /// Activate a job: Scheduled -> Activated.
   Future<void> activateJob(int id, {String? technicianEmail}) async {
@@ -638,6 +699,51 @@ class JobRepository {
     unawaited(syncWorker.syncPendingJobs());
   }
   */
+  // Gene - Dec, 13, 2026: stop active v2 clock on reschedule without patching job_orders timing columns or calling legacy updatetiming
+  Future<void> changeStatus(
+    int id, {
+    required JobStatus status,
+    String? statusRemarks,
+    String? techId,
+    String? userName,
+    String? technicianEmail,
+  }) async {
+    assert(status == JobStatus.scheduled || status == JobStatus.rescheduled,
+        'changeStatus only moves between the open stages');
+    final existing = await _dao.getJobById(id);
+    if (existing != null && existing.isHistory) {
+      throw StateError(
+          'Cannot change status of a completed or activated job order.');
+    }
+
+    if (status == JobStatus.rescheduled) {
+      final parsedUid = int.tryParse(techId?.trim() ?? '');
+      try {
+        await workClocks.stopActiveClockForOrder(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: id,
+          pauseReason: WorkClockPauseReasons.rescheduled,
+          stopNotes: statusRemarks,
+          userId: parsedUid,
+        );
+      } catch (_) {}
+    }
+
+    await _dao.updateStatusWithRemarks(
+      id,
+      status: status.wireValue,
+      statusRemarks: status == JobStatus.rescheduled ? statusRemarks : '',
+      modifiedBy: _resolveModifiedBy(technicianEmail),
+      isSynced: false,
+    );
+    if (status == JobStatus.rescheduled) {
+      await DraftStorageService.instance.clearDraft('job_report_$id');
+    }
+    if (_isReplicatedMode()) return;
+    await syncWorker.refreshPendingCount();
+    unawaited(syncWorker.syncPendingJobs());
+  }
+  /*
   // Gene - Dec, 8, 2026: reject status edits on finished jobs and stop any active timer on reschedule
   Future<void> changeStatus(
     int id, {
@@ -740,6 +846,7 @@ class JobRepository {
     await syncWorker.refreshPendingCount();
     unawaited(syncWorker.syncPendingJobs());
   }
+  */
 
   /// Update the technician's on-site status locally and queue it for sync.
   Future<void> updateFieldStatus(
@@ -847,6 +954,49 @@ class JobRepository {
     return end;
   }
   */
+  // Gene - Dec, 13, 2026: record job start and finish directly in v15 work_clock_sessions without mutating job_orders
+  Future<DateTime> startJobTiming(
+    int id, {
+    required String techId,
+    String? userName,
+    String? startNotes,
+  }) async {
+    if (id <= 0) {
+      throw ArgumentError.value(id, 'id', 'Must be a positive integer');
+    }
+    final existing = await _dao.getJobById(id);
+    if (existing != null && !existing.canActivate) {
+      throw StateError('Cannot start a rescheduled or completed job order.');
+    }
+    final session = await workClocks.startClock(
+      entityType: WorkClockEntityType.jobOrder,
+      entityId: id,
+      startNotes: startNotes,
+      userId: int.tryParse(techId.trim()),
+    );
+    return session.startedAtUtc;
+  }
+
+  Future<DateTime> finishJobTiming(
+    JobOrderDto job, {
+    required String techId,
+    String? userName,
+    String? stopNotes,
+    String? pauseReason,
+  }) async {
+    if (job.id <= 0) {
+      throw ArgumentError.value(job.id, 'job.id', 'Must be a positive integer');
+    }
+    final stopped = await workClocks.stopActiveClockForOrder(
+      entityType: WorkClockEntityType.jobOrder,
+      entityId: job.id,
+      stopNotes: stopNotes,
+      pauseReason: pauseReason,
+      userId: int.tryParse(techId.trim()),
+    );
+    return stopped?.stoppedAtUtc ?? DateTime.now().toUtc();
+  }
+  /*
   // Gene - Nov, 26, 2026: Support restarting finished Job Orders (resetting endTimeStamp to now) and log every Start/Finish session to WorkTimingHistoryDao.
   Future<DateTime> startJobTiming(
     int id, {
@@ -1056,6 +1206,7 @@ class JobRepository {
     }
     return end;
   }
+  */
 
   /// Save completion report details locally and queue for sync.
   /// Does not change the job order status unless [status] is explicitly provided.

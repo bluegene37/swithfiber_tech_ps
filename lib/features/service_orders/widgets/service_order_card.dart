@@ -429,8 +429,9 @@ class ServiceOrderCard extends StatelessWidget {
                       activeJob != null;
               return WorkTimingBar(
                 status: order.workTimingStatus,
-                startTime: order.startTimestamp,
-                endTime: order.stopTimestamp,
+                startTime: order.effectiveTimingStart,
+                endTime: order.effectiveTimingEnd,
+                sessionCount: order.clockSessionCount,
                 isBusy: isBusy,
                 hideStart: hasOtherActiveOrder,
                 startButtonKey:
@@ -1120,8 +1121,9 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                       activeJob != null;
               return WorkTimingBar(
                 status: order.workTimingStatus,
-                startTime: order.startTimestamp,
-                endTime: order.stopTimestamp,
+                startTime: order.effectiveTimingStart,
+                endTime: order.effectiveTimingEnd,
+                sessionCount: order.clockSessionCount,
                 isBusy: isBusy,
                 hideStart: hasOtherActiveOrder,
                 finishLabel: 'Stop',
@@ -1184,8 +1186,9 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                       : 'Finish active order first';
               return WorkTimingBar(
                 status: order.workTimingStatus,
-                startTime: order.startTimestamp,
-                endTime: order.stopTimestamp,
+                startTime: order.effectiveTimingStart,
+                endTime: order.effectiveTimingEnd,
+                sessionCount: order.clockSessionCount,
                 isBusy: isBusy,
                 hideStart: hasOtherActiveOrder,
                 lockedHint: lockedHint,

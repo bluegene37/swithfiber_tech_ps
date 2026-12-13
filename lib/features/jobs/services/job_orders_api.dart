@@ -45,6 +45,7 @@ abstract class JobOrdersApi {
   Future<void> updateMultipart(int id, FormData formData) async =>
       update(id, {});
 
+  /*
   // Gene - Nov, 25, 2026: Added createtiming and updatetiming contract methods for Job Order Start/Finish tracking.
   /// `POST /api/JobOrders/createtiming`: record technician start timestamp.
   Future<void> createTiming({
@@ -63,6 +64,8 @@ abstract class JobOrdersApi {
     required DateTime endTime,
     String? idempotencyKey,
   }) async {}
+  */
+  // Gene - Dec, 13, 2026: legacy JO timing endpoints replaced by /api/v2/WorkClocks and work_clock_sessions
 }
 
 /// [JobOrdersApi] over the shared, certificate-pinned [ApiClient].
@@ -246,6 +249,7 @@ class DioJobOrdersApi implements JobOrdersApi {
     );
   }
 
+  /*
   @override
   Future<void> createTiming({
     required int joId,
@@ -303,4 +307,5 @@ class DioJobOrdersApi implements JobOrdersApi {
       options: Options(headers: {'Idempotency-Key': key}),
     );
   }
+  */
 }
