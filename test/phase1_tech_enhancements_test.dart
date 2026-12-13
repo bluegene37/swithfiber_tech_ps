@@ -821,7 +821,8 @@ void main() {
 
       expect(find.text('Unsynced work on phone'), findsOneWidget);
       expect(find.text('Sync & Sign Out'), findsOneWidget);
-      expect(find.text('Sign Out Anyway'), findsOneWidget);
+      // Gene - Dec, 13, 2026: no force sign out while offline data is pending
+      expect(find.text('Sign Out Anyway'), findsNothing);
     });
   });
 }

@@ -636,10 +636,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog.adaptive(
         title: const Text('Unsynced work on phone'),
+        /*
         content: Text(
           '$effectiveTotal offline update(s) or queued photo(s) have not synced yet '
           '(Jobs: ${counts.jobs} · Repairs: ${counts.repairs} · Plant: ${counts.plant}). '
           'Sync before signing out so no field work is stranded.',
+        ),
+        */
+        // Gene - Dec, 13, 2026: sign out is blocked until everything syncs, say so in the dialog
+        content: Text(
+          '$effectiveTotal offline update(s) or queued photo(s) have not synced yet '
+          '(Jobs: ${counts.jobs} · Repairs: ${counts.repairs} · Plant: ${counts.plant}). '
+          'You can sign out once everything is synced.',
         ),
         actions: [
           adaptiveDialogAction(
@@ -653,20 +661,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'Sync & Sign Out',
             onPressed: () => Navigator.of(ctx).pop('sync'),
           ),
+          // Gene - Dec, 13, 2026: no force sign out while offline data is pending
+          /*
           adaptiveDialogAction(
             ctx,
             label: 'Sign Out Anyway',
             isDestructive: true,
             onPressed: () => Navigator.of(ctx).pop('force'),
           ),
+          */
         ],
       ),
     );
 
     if (!mounted) return;
+    /*
     if (choice == 'force') {
       await widget.authSignals.logout();
     } else if (choice == 'sync') {
+    */
+    if (choice == 'sync') {
       final remaining = await _flushAllQueues();
       if (!mounted) return;
       if (remaining == 0) {
@@ -675,7 +689,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Still $remaining unsynced item(s). Check Sync Error Log before signing out.',
+              // Gene - Dec, 13, 2026: make it clear sign out stays blocked
+              'Still $remaining unsynced item(s). Sign out is blocked until they sync. Check Sync Error Log.',
             ),
             backgroundColor: AppTheme.warning,
             behavior: SnackBarBehavior.floating,
