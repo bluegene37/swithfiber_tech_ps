@@ -614,21 +614,22 @@ class PowerSyncGatewayClient {
     }
   }
 
+  /*
   /// Fetches cached lookup tables via `GET /api/sync/lookups` using optional `If-None-Match` ETag.
   Future<GatewayLookupsResult> fetchLookups({
     required String bearerToken,
     String? ifNoneMatch,
   }) async {
+  */
+  // Gene - Dec, 13, 2026: support optional ?tables=... filter on /api/sync/lookups (used for used_ports)
+  Future<GatewayLookupsResult> fetchLookups({
+    required String bearerToken,
+    String? ifNoneMatch,
+    List<String>? tables,
+  }) async {
     final url = _endpoint('/api/sync/lookups');
     _guardNetwork('GET', url);
     try {
-      /*
-      final headers = <String, String>{
-        'Authorization': 'Bearer ${bearerToken.trim()}',
-        if (ifNoneMatch != null && ifNoneMatch.trim().isNotEmpty)
-          'If-None-Match': ifNoneMatch.trim(),
-      };
-      */
       // Gene - Dec, 13, 2026: explicitly send Accept-Encoding: gzip on lookup sync
       final headers = <String, String>{
         'Authorization': 'Bearer ${bearerToken.trim()}',
@@ -636,8 +637,15 @@ class PowerSyncGatewayClient {
         if (ifNoneMatch != null && ifNoneMatch.trim().isNotEmpty)
           'If-None-Match': ifNoneMatch.trim(),
       };
+      final cleanTables = [
+        for (final t in tables ?? const <String>[])
+          if (t.trim().isNotEmpty) t.trim(),
+      ];
       final response = await _dio.get<dynamic>(
         url,
+        queryParameters: cleanTables.isEmpty
+            ? null
+            : {'tables': cleanTables.join(',')},
         options: Options(
           headers: headers,
           validateStatus: (status) =>
@@ -673,6 +681,80 @@ class PowerSyncGatewayClient {
       }
       final headerEtag = response.headers.value('etag');
       return GatewayLookupsResult.fromJson(map, headerEtag: headerEtag);
+    } on DioException catch (e) {
+      throw _mapDioError(e, method: 'GET', url: url);
+    }
+  }
+
+  // Gene - Dec, 13, 2026: live port occupancy reads from /api/ports/availability and /api/ports/check
+  Future<Map<String, dynamic>> fetchPortAvailability({
+    required String bearerToken,
+    required String lcp,
+    required String nap,
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final url = _endpoint('/api/ports/availability');
+    _guardNetwork('GET', url);
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        queryParameters: {'lcp': lcp.trim(), 'nap': nap.trim()},
+        options: Options(
+          headers: {'Authorization': 'Bearer ${bearerToken.trim()}'},
+          sendTimeout: timeout,
+          receiveTimeout: timeout,
+        ),
+      );
+      final map = _asMap(response.data);
+      if (map == null) {
+        throw PowerSyncUploadException(
+          statusCode: response.statusCode,
+          message: 'Unexpected response from /api/ports/availability.',
+          requestMethod: 'GET',
+          requestUrl: url,
+          responseBody: response.data,
+        );
+      }
+      return map;
+    } on DioException catch (e) {
+      throw _mapDioError(e, method: 'GET', url: url);
+    }
+  }
+
+  Future<Map<String, dynamic>> checkPortAvailability({
+    required String bearerToken,
+    required String lcp,
+    required String nap,
+    required String port,
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final url = _endpoint('/api/ports/check');
+    _guardNetwork('GET', url);
+    try {
+      final response = await _dio.get<dynamic>(
+        url,
+        queryParameters: {
+          'lcp': lcp.trim(),
+          'nap': nap.trim(),
+          'port': port.trim(),
+        },
+        options: Options(
+          headers: {'Authorization': 'Bearer ${bearerToken.trim()}'},
+          sendTimeout: timeout,
+          receiveTimeout: timeout,
+        ),
+      );
+      final map = _asMap(response.data);
+      if (map == null) {
+        throw PowerSyncUploadException(
+          statusCode: response.statusCode,
+          message: 'Unexpected response from /api/ports/check.',
+          requestMethod: 'GET',
+          requestUrl: url,
+          responseBody: response.data,
+        );
+      }
+      return map;
     } on DioException catch (e) {
       throw _mapDioError(e, method: 'GET', url: url);
     }

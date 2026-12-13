@@ -1,4 +1,6 @@
-// Gene - Nov, 28, 2026: DAO managing the 11 PowerSync v12 local-only lookup tables populated via GET /api/sync/lookups.
+// Gene - Nov, 28, 2026: DAO managing the PowerSync v12+ local-only lookup tables populated via GET /api/sync/lookups.
+import 'package:sqlite_async/sqlite_async.dart' show SqliteWriteContext;
+
 import '../../../features/catalogs/models/catalog_model.dart';
 // Gene - Dec, 13, 2026: import LookupUserDto for the v14 users lookup table
 import '../../../features/teams/models/team_models.dart';
@@ -25,6 +27,7 @@ class LookupsDao {
     'routers',
   ];
   */
+  /*
   // Gene - Dec, 13, 2026: add users as the 12th local-only lookup table synced from GET /api/sync/lookups
   static const List<String> allTableNames = [
     'inventory_items',
@@ -39,6 +42,23 @@ class LookupsDao {
     'lcpnap_ports',
     'routers',
     'users',
+  ];
+  */
+  // Gene - Dec, 13, 2026: add used_ports as 13th local lookup table for offline port occupancy
+  static const List<String> allTableNames = [
+    'inventory_items',
+    'inventory_categories',
+    'inventory_logs',
+    'plans',
+    'lcp',
+    'nap',
+    'vlans',
+    'lcpnap',
+    'ports',
+    'lcpnap_ports',
+    'routers',
+    'users',
+    'used_ports',
   ];
 
   static const Map<String, List<String>> tableColumns = {
@@ -159,8 +179,20 @@ class LookupsDao {
       'access_level_id',
       'active',
     ],
+    // Gene - Dec, 13, 2026: used_ports columns (billing occupancy only, no PII)
+    'used_ports': [
+      'id',
+      'lcp',
+      'nap',
+      'port',
+      'lcp_nap',
+      'lcp_nap_port',
+      'billing_status',
+      'billing_status_code',
+    ],
   };
 
+  /*
   /// Atomically replaces all 12 lookup tables inside a single writeTransaction.
   Future<void> replaceAllLookups(
     Map<String, List<Map<String, dynamic>>> tables,
@@ -190,6 +222,55 @@ class LookupsDao {
         }
       }
     });
+  }
+  */
+  // Gene - Dec, 13, 2026: replace lookups atomically while preserving used_ports if omitted by older gateways
+  Future<void> replaceAllLookups(
+    Map<String, List<Map<String, dynamic>>> tables,
+  ) async {
+    final normalizedInput = <String, List<Map<String, dynamic>>>{};
+    for (final entry in tables.entries) {
+      normalizedInput[entry.key.trim().toLowerCase()] = entry.value;
+    }
+
+    await _db.writeTransaction((tx) async {
+      for (final table in allTableNames) {
+        if (table == 'used_ports' && !normalizedInput.containsKey('used_ports')) {
+          continue;
+        }
+        final rows = normalizedInput[table] ?? const [];
+        await _replaceTableRows(tx, table, rows);
+      }
+    });
+  }
+
+  /// Replaces only `used_ports` inside a single transaction for `?tables=used_ports` refreshes.
+  Future<void> replaceUsedPorts(List<Map<String, dynamic>> rows) async {
+    await _db.writeTransaction((tx) async {
+      await _replaceTableRows(tx, 'used_ports', rows);
+    });
+  }
+
+  Future<void> _replaceTableRows(
+    SqliteWriteContext tx,
+    String table,
+    List<Map<String, dynamic>> rows,
+  ) async {
+    await tx.execute('DELETE FROM $table');
+    if (rows.isEmpty) return;
+    final cols = tableColumns[table]!;
+    final sql = insertOrReplaceSql(table, cols);
+    for (var i = 0; i < rows.length; i += 200) {
+      final chunk = rows.sublist(
+        i,
+        (i + 200 > rows.length) ? rows.length : i + 200,
+      );
+      final paramBatches = <List<Object?>>[];
+      for (var j = 0; j < chunk.length; j++) {
+        paramBatches.add(_extractRowValues(table, chunk[j], cols, i + j));
+      }
+      await tx.executeBatch(sql, paramBatches);
+    }
   }
 
   static List<Object?> _extractRowValues(
@@ -249,6 +330,24 @@ class LookupsDao {
           val = joined.isNotEmpty
               ? joined
               : (lowerMap['username'] ?? lowerMap['email']);
+        }
+      } else if (table == 'used_ports') {
+        if (col == 'lcp_nap' && (val == null || val.toString().trim().isEmpty)) {
+          final lcp = (lowerMap['lcp'] ?? '').toString().trim();
+          final nap = (lowerMap['nap'] ?? '').toString().trim();
+          final combined = '$lcp $nap'.trim();
+          if (combined.isNotEmpty) val = combined;
+        } else if (col == 'lcp_nap_port' &&
+            (val == null || val.toString().trim().isEmpty)) {
+          final lcpNap = (lowerMap['lcpnap'] ??
+                  '${(lowerMap['lcp'] ?? '').toString().trim()} ${(lowerMap['nap'] ?? '').toString().trim()}')
+              .toString()
+              .trim();
+          final port = (lowerMap['port'] ?? '').toString().trim();
+          final combined = '$lcpNap $port'.trim();
+          if (combined.isNotEmpty) val = combined;
+        } else if (val is String) {
+          val = val.trim();
         }
       }
       values.add(_coerceColumnValue(table, col, val));
@@ -410,6 +509,9 @@ class LookupsDao {
     if (tableName == 'inventory_logs') {
       return _db
           .getAll('SELECT * FROM inventory_logs ORDER BY created_date DESC');
+    }
+    if (tableName == 'used_ports') {
+      return _db.getAll('SELECT * FROM used_ports ORDER BY lcp_nap_port ASC');
     }
     return _db.getAll('SELECT * FROM $tableName ORDER BY name ASC');
   }

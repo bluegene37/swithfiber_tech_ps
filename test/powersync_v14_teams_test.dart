@@ -245,8 +245,13 @@ void main() {
   group('PowerSync v14 Schema, Lookups, and SQLite CAST Joins', () {
     test('v14 schema defines synced CDC tables, indexes, and local users table',
         () {
+      /*
       expect(powerSyncSchema.tables.length, 24);
       expect(powerSyncReplicatedSchema.tables.length, 24);
+      */
+      // Gene - Dec, 13, 2026: count includes local-only used_ports table
+      expect(powerSyncSchema.tables.length, 25);
+      expect(powerSyncReplicatedSchema.tables.length, 25);
       expect(() => powerSyncSchema.validate(), returnsNormally);
       expect(() => powerSyncReplicatedSchema.validate(), returnsNormally);
 
@@ -318,8 +323,13 @@ void main() {
       });
 
       try {
+        /*
         expect(LookupsDao.allTableNames.length, 12);
+        */
+        // Gene - Dec, 13, 2026: used_ports is the 13th lookup table
+        expect(LookupsDao.allTableNames.length, 13);
         expect(LookupsDao.allTableNames, contains('users'));
+        expect(LookupsDao.allTableNames, contains('used_ports'));
 
         FlutterSecureStorage.setMockInitialValues({
           AppConstants.keyPowerSyncGatewayToken: 'gw-token',

@@ -20,6 +20,10 @@ class SearchablePickerSheet<T> extends StatefulWidget {
   final String? Function(T item)? subtitleOf;
   final bool Function(T item, String query) matches;
   final bool Function(T item) isSelected;
+  // Gene - Dec, 13, 2026: support disabled rows, trailing status badge (e.g. In Use), and header summary banner
+  final bool Function(T item)? isDisabled;
+  final String? Function(T item)? badgeOf;
+  final Widget? headerBanner;
 
   /// What to say when nothing matches; receives the typed query.
   final String Function(String query) emptyMessage;
@@ -35,6 +39,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
     required this.isSelected,
     required this.emptyMessage,
     this.subtitleOf,
+    this.isDisabled,
+    this.badgeOf,
+    this.headerBanner,
   });
 
   /// Presents the sheet and resolves to the tapped item, or null when the
@@ -50,6 +57,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
     required bool Function(T item) isSelected,
     required String Function(String query) emptyMessage,
     String? Function(T item)? subtitleOf,
+    bool Function(T item)? isDisabled,
+    String? Function(T item)? badgeOf,
+    Widget? headerBanner,
   }) {
     return showModalBottomSheet<T>(
       context: context,
@@ -65,6 +75,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
         matches: matches,
         isSelected: isSelected,
         emptyMessage: emptyMessage,
+        isDisabled: isDisabled,
+        badgeOf: badgeOf,
+        headerBanner: headerBanner,
       ),
     );
   }
@@ -158,6 +171,12 @@ class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
               ),
             ),
             const SizedBox(height: 8),
+            if (widget.headerBanner != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: widget.headerBanner!,
+              ),
+            ],
             const Divider(height: 1),
 
             Flexible(
@@ -187,9 +206,12 @@ class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (ctx, i) {
                         final item = filtered[i];
-                        final selected = widget.isSelected(item);
+                        final disabled = widget.isDisabled?.call(item) ?? false;
+                        final selected = !disabled && widget.isSelected(item);
                         final subtitle = widget.subtitleOf?.call(item);
+                        final badge = widget.badgeOf?.call(item);
                         return ListTile(
+                          enabled: !disabled,
                           leading: Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
@@ -211,19 +233,51 @@ class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
                             style: context.text.titleSmall!.copyWith(
                               fontWeight:
                                   selected ? FontWeight.w700 : FontWeight.w500,
-                              color: selected
-                                  ? AppTheme.brandInkOf(context)
+                              color: disabled
+                                  ? AppTheme.secondaryInkOf(context)
+                                  : (selected
+                                      ? AppTheme.brandInkOf(context)
+                                      : null),
+                              decoration: disabled
+                                  ? TextDecoration.lineThrough
                                   : null,
                             ),
                           ),
                           subtitle: subtitle != null && subtitle.isNotEmpty
                               ? Text(subtitle, style: context.text.bodySmall)
                               : null,
-                          trailing: selected
-                              ? const Icon(Icons.check_circle_rounded,
-                                  color: AppTheme.primary, size: 20)
-                              : null,
-                          onTap: () => Navigator.of(context).pop(item),
+                          trailing: badge != null && badge.isNotEmpty
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? AppTheme.fillDark
+                                        : AppTheme.dangerSubtle,
+                                    borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusStamp),
+                                    border: Border.all(
+                                      color: AppTheme.dangerInkOf(context)
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    badge,
+                                    style: context.text.labelSmall!.copyWith(
+                                      color: AppTheme.dangerInkOf(context),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                )
+                              : (selected
+                                  ? const Icon(Icons.check_circle_rounded,
+                                      color: AppTheme.primary, size: 20)
+                                  : null),
+                          onTap: disabled
+                              ? null
+                              : () => Navigator.of(context).pop(item),
                         );
                       },
                     ),

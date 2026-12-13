@@ -214,6 +214,8 @@ class SecureStorageService {
     await delete(AppConstants.keyPowerSyncNumericUserId);
     await delete(AppConstants.keyPowerSyncEndpoint);
     await delete(AppConstants.keyLookupsEtag);
+    // Gene - Dec, 13, 2026: clear subset used_ports ETag alongside full lookups ETag
+    await delete(AppConstants.keyUsedPortsEtag);
     await delete(AppConstants.keyReauthPending);
     if (identical(this, SecureStorageService.instance)) {
       AppEnvironment.instance.setStoredPowerSyncEndpoint(null);

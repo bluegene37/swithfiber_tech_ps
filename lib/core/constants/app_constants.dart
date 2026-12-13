@@ -59,6 +59,8 @@ class AppConstants {
   static const String keyPowerSyncGatewayTokenExpiresAt =
       'powersync_gateway_token_expires_at';
   static const String keyLookupsEtag = 'lookups_etag';
+  // Gene - Dec, 13, 2026: separate ETag key for targeted ?tables=used_ports refreshes
+  static const String keyUsedPortsEtag = 'used_ports_etag';
   static const String keyPowerSyncGatewayUrlOverride =
       'powersync_gateway_url_override';
   static const String keyPowerSyncTokenExpiresAt = 'powersync_token_expires_at';

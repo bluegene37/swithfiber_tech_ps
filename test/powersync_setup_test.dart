@@ -31,8 +31,12 @@ void main() {
       // Gene - Dec, 11, 2026: count includes local-only app_preferences table
       expect(powerSyncSchema.tables.length, 20);
       */
+      /*
       // Gene - Dec, 13, 2026: v14 adds teams, team_members, work_assignments, and local users lookup tables
       expect(powerSyncSchema.tables.length, 24);
+      */
+      // Gene - Dec, 13, 2026: added local-only used_ports table
+      expect(powerSyncSchema.tables.length, 25);
 
       final tableNames = powerSyncSchema.tables.map((t) => t.name).toList();
       expect(tableNames, contains('job_orders'));
@@ -59,6 +63,7 @@ void main() {
       expect(tableNames, contains('team_members'));
       expect(tableNames, contains('work_assignments'));
       expect(tableNames, contains('users'));
+      expect(tableNames, contains('used_ports'));
 
       // Verify PowerSync v13 column types
       final jobOrders =
@@ -117,15 +122,24 @@ void main() {
       final appPrefs = powerSyncSchema.tables
           .firstWhere((t) => t.name == 'app_preferences');
       final users = powerSyncSchema.tables.firstWhere((t) => t.name == 'users');
+      final usedPorts =
+          powerSyncSchema.tables.firstWhere((t) => t.name == 'used_ports');
       expect(jobOrders.localOnly, isTrue);
       expect(serviceOrders.localOnly, isTrue);
       expect(timingHistory.localOnly, isTrue);
       expect(appPrefs.localOnly, isTrue);
       expect(users.localOnly, isTrue);
       expect(users.columns.map((c) => c.name), isNot(contains('password')));
+      expect(usedPorts.localOnly, isTrue);
+      expect(
+        usedPorts.indexes.map((i) => i.name),
+        containsAll(['idx_used_ports_lcp_nap_port', 'idx_used_ports_combo']),
+      );
 
       final replicatedUsers = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'users');
+      final replicatedUsedPorts = powerSyncReplicatedSchema.tables
+          .firstWhere((t) => t.name == 'used_ports');
       final replicatedTeams = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'teams');
       final replicatedMembers = powerSyncReplicatedSchema.tables
@@ -133,6 +147,7 @@ void main() {
       final replicatedAssignments = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'work_assignments');
       expect(replicatedUsers.localOnly, isTrue);
+      expect(replicatedUsedPorts.localOnly, isTrue);
       expect(replicatedTeams.localOnly, isFalse);
       expect(replicatedMembers.localOnly, isFalse);
       expect(replicatedAssignments.localOnly, isFalse);

@@ -14,6 +14,8 @@ import 'core/network/network_connectivity_service.dart';
 import 'core/storage/secure_storage_service.dart';
 */
 // Gene - Dec, 11, 2026: API base URL is now restored through AppEnvironment
+// Gene - Dec, 13, 2026: attach offline used_ports + live availability dependencies to PortAvailabilityService
+import 'core/services/port_availability_service.dart';
 import 'core/sync/background_sync_service.dart';
 import 'core/sync/lookups_sync_service.dart';
 import 'core/sync/powersync_service.dart';
@@ -96,6 +98,12 @@ void main() async {
         reason: 'Your session expired. Sign in to refresh offline catalogs.',
       );
     },
+  );
+  // Gene - Dec, 13, 2026: attach SQLite DB and lookups refresh service for offline/online port availability
+  PortAvailabilityService.instance.attach(
+    database: database,
+    lookupsSyncService: lookupsSyncService,
+    authService: authService,
   );
   final syncConflictsSignals = SyncConflictsSignals(
     database.syncConflictsDao,

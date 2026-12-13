@@ -458,6 +458,7 @@ const Schema powerSyncReplicatedSchema = Schema([
   appPreferencesTable,
 ]);
 */
+/*
 // Gene - Dec, 13, 2026: add teams, team_members, work_assignments, and local-only users lookup table for v14
 const Schema powerSyncSchema = Schema([
   jobOrdersTable,
@@ -511,6 +512,63 @@ const Schema powerSyncReplicatedSchema = Schema([
   teamMembersReplicatedTable,
   workAssignmentsReplicatedTable,
   usersTable,
+]);
+*/
+// Gene - Dec, 13, 2026: add local-only used_ports table for offline port occupancy checks
+const Schema powerSyncSchema = Schema([
+  jobOrdersTable,
+  serviceOrdersTable,
+  lcpNapLocationsTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+  teamsTable,
+  teamMembersTable,
+  workAssignmentsTable,
+  usersTable,
+  usedPortsTable,
+]);
+
+const Schema powerSyncReplicatedSchema = Schema([
+  jobOrdersReplicatedTable,
+  serviceOrdersReplicatedTable,
+  lcpNapLocationsReplicatedTable,
+  syncErrorLogsTable,
+  workTimingHistoryTable,
+  inventoryItemsTable,
+  inventoryCategoriesTable,
+  inventoryLogsTable,
+  plansTable,
+  lcpTable,
+  napTable,
+  vlansTable,
+  lcpNapTable,
+  portsTable,
+  lcpNapPortsTable,
+  routersTable,
+  pendingAttachmentsTable,
+  syncConflictsTable,
+  localIdMapTable,
+  appPreferencesTable,
+  teamsReplicatedTable,
+  teamMembersReplicatedTable,
+  workAssignmentsReplicatedTable,
+  usersTable,
+  usedPortsTable,
 ]);
 
 /// Returns [powerSyncReplicatedSchema] when PowerSync cloud sync is active,
@@ -864,3 +922,25 @@ const Table usersTable = Table.localOnly('users', [
   Column.integer('access_level_id'),
   Column.integer('active'),
 ]);
+
+// Gene - Dec, 13, 2026: local-only used_ports table synced from GET /api/sync/lookups (no PII)
+const Table usedPortsTable = Table.localOnly(
+  'used_ports',
+  [
+    Column.text('lcp'),
+    Column.text('nap'),
+    Column.text('port'),
+    Column.text('lcp_nap'),
+    Column.text('lcp_nap_port'),
+    Column.text('billing_status'),
+    Column.text('billing_status_code'),
+  ],
+  indexes: [
+    Index('idx_used_ports_lcp_nap_port', [
+      IndexedColumn('lcp'),
+      IndexedColumn('nap'),
+      IndexedColumn('port'),
+    ]),
+    Index('idx_used_ports_combo', [IndexedColumn('lcp_nap_port')]),
+  ],
+);

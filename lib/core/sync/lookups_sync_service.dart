@@ -25,6 +25,8 @@ class LookupsSyncService {
         _authService = authService ?? AuthService();
 
   bool _isSyncing = false;
+  // Gene - Dec, 13, 2026: track targeted ?tables=used_ports refresh state separately from full lookups sync
+  bool _isSyncingUsedPorts = false;
   DateTime? _lastSyncedAt;
 
   bool get isSyncing => _isSyncing;
@@ -89,6 +91,56 @@ class LookupsSyncService {
     }
   }
 
+  // Gene - Dec, 13, 2026: targeted refresh for used_ports using its own ETag so full lookups ETag stays intact
+  Future<bool> refreshUsedPorts({bool ignoreEtag = false}) async {
+    if (!_gateway.hasBaseUrl || _isSyncingUsedPorts) return false;
+    final initialToken = await _readBearerToken();
+    if (initialToken == null) return false;
+
+    _isSyncingUsedPorts = true;
+    try {
+      final savedEtag = ignoreEtag
+          ? null
+          : (await _storage.read(AppConstants.keyUsedPortsEtag))?.trim();
+      final result = await _fetchWithRefreshRetry(
+        bearerToken: initialToken,
+        ifNoneMatch: savedEtag,
+        tables: const ['used_ports'],
+      );
+      if (result == null) return false;
+
+      if (result.isNotModified) {
+        final nextEtag = result.etag?.trim();
+        if (nextEtag != null && nextEtag.isNotEmpty && nextEtag != savedEtag) {
+          await _storage.write(AppConstants.keyUsedPortsEtag, nextEtag);
+        }
+        return false;
+      }
+
+      final rawUsedPorts = result.tables['used_ports'];
+      if (rawUsedPorts == null) {
+        return false;
+      }
+      await _lookupsDao.replaceUsedPorts(rawUsedPorts);
+      if (result.etag != null && result.etag!.trim().isNotEmpty) {
+        await _storage.write(
+            AppConstants.keyUsedPortsEtag, result.etag!.trim());
+      }
+      return true;
+    } on PowerSyncUploadException catch (e) {
+      if (e.isUnauthorized) {
+        await _storage.clearTokensOnly();
+        onUnauthorized?.call();
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      _isSyncingUsedPorts = false;
+    }
+  }
+
+  /*
   Future<GatewayLookupsResult?> _fetchWithRefreshRetry({
     required String bearerToken,
     String? ifNoneMatch,
@@ -108,6 +160,40 @@ class LookupsSyncService {
         return await _gateway.fetchLookups(
           bearerToken: refreshed.sessionToken,
           ifNoneMatch: ifNoneMatch,
+        );
+      } on PowerSyncUploadException catch (refreshErr) {
+        if (refreshErr.isUnauthorized) {
+          await _storage.clearTokensOnly();
+          onUnauthorized?.call();
+        }
+        return null;
+      }
+    }
+  }
+  */
+  // Gene - Dec, 13, 2026: forward optional tables subset to gateway fetchLookups
+  Future<GatewayLookupsResult?> _fetchWithRefreshRetry({
+    required String bearerToken,
+    String? ifNoneMatch,
+    List<String>? tables,
+  }) async {
+    try {
+      return await _gateway.fetchLookups(
+        bearerToken: bearerToken,
+        ifNoneMatch: ifNoneMatch,
+        tables: tables,
+      );
+    } on PowerSyncUploadException catch (e) {
+      if (!e.isUnauthorized) rethrow;
+      try {
+        final refreshed = await _authService.refreshGatewaySession();
+        if (refreshed == null || refreshed.sessionToken.trim().isEmpty) {
+          rethrow;
+        }
+        return await _gateway.fetchLookups(
+          bearerToken: refreshed.sessionToken,
+          ifNoneMatch: ifNoneMatch,
+          tables: tables,
         );
       } on PowerSyncUploadException catch (refreshErr) {
         if (refreshErr.isUnauthorized) {

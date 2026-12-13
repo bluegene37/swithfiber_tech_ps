@@ -11,6 +11,8 @@ import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/image_capture_service.dart';
 import '../../../core/services/map_navigation_service.dart';
 import '../../../core/services/photo_storage_service.dart';
+// Gene - Dec, 13, 2026: import online/offline port availability service for SO relocation port picker
+import '../../../core/services/port_availability_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/utils/data_url.dart';
 import '../../../core/theme/app_text.dart';
@@ -83,6 +85,8 @@ class ServiceOrderDetailScreen extends StatefulWidget {
   final bool readOnly;
   final bool automaticallyImplyLeading;
   final ServiceOrderDto? initialOrder;
+  // Gene - Dec, 13, 2026: optional injectable PortAvailabilityService for tests
+  final PortAvailabilityService? portAvailabilityService;
 
   const ServiceOrderDetailScreen({
     super.key,
@@ -96,6 +100,7 @@ class ServiceOrderDetailScreen extends StatefulWidget {
     this.readOnly = false,
     this.automaticallyImplyLeading = true,
     this.initialOrder,
+    this.portAvailabilityService,
   });
 
   @override
@@ -132,6 +137,72 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   String? _newPlan;
   bool _plantReassignmentExpanded = false;
   late final DateTime _reportStartedAt;
+  // Gene - Dec, 13, 2026: cached port occupancy and initial relocation values so unrelated edits never block
+  BoxPortAvailability? _newBoxAvailability;
+  bool _loadingNewPortAvailability = false;
+  int _newAvailabilityEpoch = 0;
+  String? _initialNewLcp;
+  String? _initialNewNap;
+  String? _initialNewPort;
+
+  PortAvailabilityService get _portService =>
+      widget.portAvailabilityService ?? PortAvailabilityService.instance;
+
+  String _effectiveNewLcp(ServiceOrderDto? order) =>
+      _newLcp?.trim().isNotEmpty == true
+          ? _newLcp!.trim()
+          : (order?.lcp?.trim() ?? '');
+
+  String _effectiveNewNap(ServiceOrderDto? order) =>
+      _newNap?.trim().isNotEmpty == true
+          ? _newNap!.trim()
+          : (order?.nap?.trim() ?? '');
+
+  Future<void> _refreshNewBoxAvailability(
+    ServiceOrderDto? order, {
+    bool resetIfInvalid = false,
+  }) async {
+    final targetLcp = _effectiveNewLcp(order);
+    final targetNap = _effectiveNewNap(order);
+    if (targetLcp.isEmpty || targetNap.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _newBoxAvailability = null;
+          _loadingNewPortAvailability = false;
+        });
+      }
+      return;
+    }
+    final epoch = ++_newAvailabilityEpoch;
+    if (mounted) {
+      setState(() => _loadingNewPortAvailability = true);
+    }
+    try {
+      final result = await _portService.getPortsForBox(
+        lcp: targetLcp,
+        nap: targetNap,
+      );
+      if (!mounted || epoch != _newAvailabilityEpoch) return;
+      var clearedPort = false;
+      if (resetIfInvalid &&
+          result != null &&
+          _newPort?.trim().isNotEmpty == true) {
+        final matched = result.findPort(_newPort);
+        if (matched == null || matched.disabled) {
+          clearedPort = true;
+        }
+      }
+      setState(() {
+        if (clearedPort) _newPort = null;
+        _newBoxAvailability = result;
+        _loadingNewPortAvailability = false;
+      });
+      if (clearedPort) _markDirtyAndSave();
+    } catch (_) {
+      if (!mounted || epoch != _newAvailabilityEpoch) return;
+      setState(() => _loadingNewPortAvailability = false);
+    }
+  }
 
   List<RouterDto> _availableRouters = CatalogService.fallbackRouters;
   List<String> _availableTechnicians = CatalogService.fallbackTechnicians;
@@ -312,6 +383,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           order.newPORT?.trim().isNotEmpty == true ? order.newPORT : null;
       _newPlan =
           order.newPLAN?.trim().isNotEmpty == true ? order.newPLAN : null;
+      _initialNewLcp = _newLcp;
+      _initialNewNap = _newNap;
+      _initialNewPort = _newPort;
 
       final catLower = (_repairCategory ?? order.concern).toLowerCase();
       _plantReassignmentExpanded = _newLcp != null ||
@@ -365,6 +439,13 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         (order != null && (order.isHistory || order.isRescheduled));
     if (!initialViewOnly) {
       unawaited(_restoreVisitWithForToday());
+    }
+    if (!widget.readOnly &&
+        order != null &&
+        _effectiveNewLcp(order).isNotEmpty &&
+        _effectiveNewNap(order).isNotEmpty) {
+      unawaited(_portService.refreshUsedPorts());
+      unawaited(_refreshNewBoxAvailability(order, resetIfInvalid: false));
     }
 
     _remarksController.addListener(_onDraftControllerEdited);
@@ -737,6 +818,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             order?.newNAP?.trim().isNotEmpty == true ? order!.newNAP : null;
         _newPort =
             order?.newPORT?.trim().isNotEmpty == true ? order!.newPORT : null;
+        _initialNewLcp = _newLcp;
+        _initialNewNap = _newNap;
+        _initialNewPort = _newPort;
         _newPlan =
             order?.newPLAN?.trim().isNotEmpty == true ? order!.newPLAN : null;
         _pulloutRouterModel =
@@ -808,6 +892,45 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     FocusScope.of(context).unfocus();
 
     setState(() => _isSubmitting = true);
+
+    // Gene - Dec, 13, 2026: validate new relocation LCP-NAP-PORT only when the tech entered or changed it
+    final currentNewLcp = _newLcp?.trim() ?? '';
+    final currentNewNap = _newNap?.trim() ?? '';
+    final currentNewPort = _newPort?.trim() ?? '';
+    final changedPlantPort = currentNewPort.isNotEmpty &&
+        (currentNewLcp != (_initialNewLcp?.trim() ?? '') ||
+            currentNewNap != (_initialNewNap?.trim() ?? '') ||
+            currentNewPort != (_initialNewPort?.trim() ?? ''));
+    if (changedPlantPort) {
+      final targetLcp = _effectiveNewLcp(order);
+      final targetNap = _effectiveNewNap(order);
+      if (targetLcp.isNotEmpty && targetNap.isNotEmpty) {
+        final portCheck = await _portService.checkPortAvailable(
+          lcp: targetLcp,
+          nap: targetNap,
+          port: currentNewPort,
+        );
+        if (!mounted) return;
+        if (portCheck != null && portCheck.disabled) {
+          setState(() {
+            _isSubmitting = false;
+            _plantReassignmentExpanded = true;
+          });
+          unawaited(_refreshNewBoxAvailability(order, resetIfInvalid: true));
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '${portCheck.port} on ${portCheck.lcpNap} is already in use. Please choose an available port.',
+              ),
+              backgroundColor: AppTheme.danger,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+      }
+    }
 
     String? signature;
     if (!_signatureController.isEmpty) {
@@ -3557,8 +3680,19 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     key: const ValueKey(
                         'service_order_plant_reassignment_toggle'),
                     borderRadius: BorderRadius.circular(10),
-                    onTap: () => setState(() => _plantReassignmentExpanded =
-                        !_plantReassignmentExpanded),
+                    onTap: () {
+                      final expanding = !_plantReassignmentExpanded;
+                      setState(() => _plantReassignmentExpanded = expanding);
+                      if (expanding) {
+                        unawaited(_portService.refreshUsedPorts());
+                        unawaited(
+                          _refreshNewBoxAvailability(
+                            order,
+                            resetIfInvalid: false,
+                          ),
+                        );
+                      }
+                    },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 12),
@@ -3615,8 +3749,25 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                                 emptyMessage: (q) => 'No LCP matching "$q"',
                               );
                               if (picked != null && mounted) {
-                                setState(() => _newLcp = picked);
+                                final changed = picked.trim().toLowerCase() !=
+                                    (_newLcp ?? '').trim().toLowerCase();
+                                setState(() {
+                                  _newLcp = picked;
+                                  if (changed) {
+                                    _newNap = null;
+                                    _newPort = null;
+                                    _newBoxAvailability = null;
+                                  }
+                                });
                                 _markDirtyAndSave();
+                                if (changed) {
+                                  unawaited(
+                                    _refreshNewBoxAvailability(
+                                      order,
+                                      resetIfInvalid: true,
+                                    ),
+                                  );
+                                }
                               }
                             },
                           ),
@@ -3644,8 +3795,20 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                                 emptyMessage: (q) => 'No NAP matching "$q"',
                               );
                               if (picked != null && mounted) {
-                                setState(() => _newNap = picked);
+                                final changed = picked.trim().toLowerCase() !=
+                                    (_newNap ?? '').trim().toLowerCase();
+                                setState(() {
+                                  _newNap = picked;
+                                  if (changed) _newPort = null;
+                                });
                                 _markDirtyAndSave();
+                                unawaited(_portService.refreshUsedPorts());
+                                unawaited(
+                                  _refreshNewBoxAvailability(
+                                    order,
+                                    resetIfInvalid: true,
+                                  ),
+                                );
                               }
                             },
                           ),
@@ -3658,6 +3821,80 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                                 'Keep current (${order.port ?? "None"})',
                             icon: Icons.settings_ethernet_rounded,
                             onTap: () async {
+                              if (_newBoxAvailability == null &&
+                                  _effectiveNewLcp(order).isNotEmpty &&
+                                  _effectiveNewNap(order).isNotEmpty) {
+                                await _refreshNewBoxAvailability(
+                                  order,
+                                  resetIfInvalid: false,
+                                );
+                                if (!mounted) return;
+                              }
+                              final boxAvail = _newBoxAvailability;
+                              if (boxAvail != null &&
+                                  boxAvail.ports.isNotEmpty) {
+                                final pickedItem =
+                                    await SearchablePickerSheet.show<
+                                        PortStatusItem>(
+                                  context,
+                                  title: 'Select New Port',
+                                  icon: Icons.settings_ethernet_rounded,
+                                  searchHint: 'Filter ports...',
+                                  items: boxAvail.ports,
+                                  titleOf: (p) => p.port,
+                                  subtitleOf: (p) => p.disabled
+                                      ? (p.billingStatus?.isNotEmpty == true
+                                          ? 'Occupied (${p.billingStatus})'
+                                          : 'Occupied')
+                                      : 'Available',
+                                  matches: (p, q) =>
+                                      p.port.toLowerCase().contains(q),
+                                  isSelected: (p) =>
+                                      PortAvailabilityService.samePort(
+                                    p.port,
+                                    _newPort,
+                                  ),
+                                  isDisabled: (p) => p.disabled,
+                                  badgeOf: (p) => p.disabled ? 'In Use' : null,
+                                  headerBanner: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: boxAvail.isFull
+                                          ? (isDark
+                                              ? AppTheme.fillDark
+                                              : AppTheme.dangerSubtle)
+                                          : AppTheme.fillOf(context),
+                                      borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusStamp,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      boxAvail.isFull
+                                          ? 'NAP Full (0 of ${boxAvail.portTotal} ports available)'
+                                          : '${boxAvail.availableCount} of ${boxAvail.portTotal} ports available (${boxAvail.lcpNap})',
+                                      style: context.text.bodySmall!.copyWith(
+                                        color: boxAvail.isFull
+                                            ? AppTheme.dangerInkOf(context)
+                                            : AppTheme.secondaryInkOf(context),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  emptyMessage: (q) => 'No port matching "$q"',
+                                );
+                                if (pickedItem != null &&
+                                    !pickedItem.disabled &&
+                                    mounted) {
+                                  setState(() => _newPort = pickedItem.port);
+                                  _markDirtyAndSave();
+                                }
+                                return;
+                              }
+
                               final picked =
                                   await SearchablePickerSheet.show<String>(
                                 context,
@@ -3678,6 +3915,37 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                               }
                             },
                           ),
+                          if (_loadingNewPortAvailability)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Checking port availability...',
+                                  style: context.text.bodySmall,
+                                ),
+                              ),
+                            )
+                          else if (_newBoxAvailability != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  _newBoxAvailability!.isFull
+                                      ? 'NAP Full (0 of ${_newBoxAvailability!.portTotal} ports available)'
+                                      : '${_newBoxAvailability!.availableCount} of ${_newBoxAvailability!.portTotal} ports available',
+                                  style: context.text.bodySmall!.copyWith(
+                                    color: _newBoxAvailability!.isFull
+                                        ? AppTheme.dangerInkOf(context)
+                                        : AppTheme.secondaryInkOf(context),
+                                    fontWeight: _newBoxAvailability!.isFull
+                                        ? FontWeight.w600
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                            ),
                           const SizedBox(height: 10),
                           TextFormField(
                             key: const ValueKey('service_order_new_vlan_field'),

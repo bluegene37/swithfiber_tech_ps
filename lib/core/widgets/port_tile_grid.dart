@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+// Gene - Dec, 13, 2026: normalize port matching across 'Port 1' and 'PORT 001' formats
+import '../../features/lcp_nap/services/nap_port_occupancy.dart'
+    show parsePortNumber;
 import '../theme/app_text.dart';
 import '../theme/app_theme.dart';
 
@@ -40,8 +43,18 @@ class PortTileGrid extends StatelessWidget {
     final ink = AppTheme.inkOf(context);
     final page = AppTheme.pageOf(context);
     final card = AppTheme.cardOf(context);
+    final fill = AppTheme.fillOf(context);
     final hairline = AppTheme.hairlineOf(context);
     final sel = selected == null ? null : _norm(selected!);
+    final selNum = selected == null ? null : parsePortNumber(selected);
+    final compactScale = MediaQuery.textScalerOf(context).scale(16) / 16 <= 1.25;
+    final usedNums = <int>{
+      for (final u in unavailable)
+        if (parsePortNumber(u) != null) parsePortNumber(u)!,
+    };
+    final usedNorms = <String>{
+      for (final u in unavailable) _norm(u),
+    };
 
     return GridView.count(
       crossAxisCount: columns,
@@ -53,8 +66,13 @@ class PortTileGrid extends StatelessWidget {
       children: [
         for (final port in ports)
           Builder(builder: (context) {
-            final isSelected = sel != null && _norm(port) == sel;
-            final isUsed = unavailable.contains(port);
+            final portNum = parsePortNumber(port);
+            final isUsed = usedNorms.contains(_norm(port)) ||
+                (portNum != null && usedNums.contains(portNum));
+            final isSelected = !isUsed &&
+                sel != null &&
+                (_norm(port) == sel || (selNum != null && portNum == selNum));
+            /*
             return Semantics(
               button: true,
               selected: isSelected,
@@ -84,6 +102,68 @@ class PortTileGrid extends StatelessWidget {
                                   : ink),
                           decoration:
                               isUsed ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            */
+            // Gene - Dec, 13, 2026: disable occupied ports visually and semantically with In Use indicator
+            return Semantics(
+              button: true,
+              enabled: !isUsed,
+              selected: isSelected,
+              label: 'Port ${tileLabel(port)}${isUsed ? ', in use' : ''}',
+              child: Material(
+                color: isSelected ? ink : (isUsed ? fill : card),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusInput),
+                  side:
+                      BorderSide(color: isSelected ? ink : hairline, width: 1),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: isUsed ? null : () => onSelected(port),
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minHeight: AppTheme.minTarget),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 2),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                tileLabel(port),
+                                style: context.text.bodyLarge!.copyWith(
+                                  fontWeight: isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: isSelected
+                                      ? page
+                                      : (isUsed
+                                          ? AppTheme.secondaryInkOf(context)
+                                          : ink),
+                                  decoration: isUsed
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                              if (isUsed && compactScale)
+                                Text(
+                                  'In Use',
+                                  style: context.text.labelSmall!.copyWith(
+                                    color: AppTheme.dangerInkOf(context),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

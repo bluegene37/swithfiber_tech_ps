@@ -10,6 +10,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/image_capture_service.dart';
 import '../../../core/services/photo_storage_service.dart';
+// Gene - Dec, 13, 2026: import online/offline LCP-NAP-PORT availability service
+import '../../../core/services/port_availability_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
@@ -47,6 +49,8 @@ class CreateReportScreen extends StatefulWidget {
   /// Barcode scanner callback; injected so tests can supply mock scans without camera.
   final Future<String?> Function(BuildContext context)? scanBarcode;
   final VoidCallback? onReportSubmitted;
+  // Gene - Dec, 13, 2026: optional injectable port availability service for tests
+  final PortAvailabilityService? portAvailabilityService;
 
   const CreateReportScreen({
     super.key,
@@ -55,6 +59,7 @@ class CreateReportScreen extends StatefulWidget {
     this.onReportSubmitted,
     this.pickImage,
     this.scanBarcode,
+    this.portAvailabilityService,
   });
 
   @override
@@ -135,6 +140,59 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   Timer? _draftDebounce;
   // Gene - Nov, 23, 2026: Reset nonce so cancelling Custom VLAN reverts dropdown display to current VLAN.
   int _vlanResetNonce = 0;
+  // Gene - Dec, 13, 2026: cached live/offline port occupancy for the selected LCP + NAP box
+  BoxPortAvailability? _boxAvailability;
+  bool _loadingPortAvailability = false;
+  int _availabilityEpoch = 0;
+
+  PortAvailabilityService get _portService =>
+      widget.portAvailabilityService ?? PortAvailabilityService.instance;
+
+  Future<void> _refreshBoxPortAvailability(
+    String lcp,
+    String nap, {
+    bool resetIfInvalid = false,
+  }) async {
+    final cleanLcp = lcp.trim();
+    final cleanNap = nap.trim();
+    if (cleanLcp.isEmpty || cleanNap.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _boxAvailability = null;
+          _loadingPortAvailability = false;
+        });
+      }
+      return;
+    }
+    final epoch = ++_availabilityEpoch;
+    if (mounted) {
+      setState(() => _loadingPortAvailability = true);
+    }
+    try {
+      final result = await _portService.getPortsForBox(
+        lcp: cleanLcp,
+        nap: cleanNap,
+      );
+      if (!mounted || epoch != _availabilityEpoch) return;
+      final rep = widget.reportSignals;
+      if (resetIfInvalid && result != null) {
+        final currentPort = rep.napPort.value.trim();
+        if (currentPort.isNotEmpty) {
+          final matched = result.findPort(currentPort);
+          if (matched == null || matched.disabled) {
+            rep.napPort.value = '';
+          }
+        }
+      }
+      setState(() {
+        _boxAvailability = result;
+        _loadingPortAvailability = false;
+      });
+    } catch (_) {
+      if (!mounted || epoch != _availabilityEpoch) return;
+      setState(() => _loadingPortAvailability = false);
+    }
+  }
 
   @override
   void initState() {
@@ -161,6 +219,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     final initialJob = rep.selectedJobOrder.value;
     if (initialJob != null) {
       unawaited(_restoreDraftIfAny(initialJob.id));
+    }
+    // Gene - Dec, 13, 2026: refresh used_ports on open and load initial box occupancy if LCP + NAP are set
+    unawaited(_portService.refreshUsedPorts());
+    final initLcp = rep.lcp.value?.trim() ?? '';
+    final initNap = rep.nap.value?.trim() ?? '';
+    if (initLcp.isNotEmpty && initNap.isNotEmpty) {
+      unawaited(
+        _refreshBoxPortAvailability(initLcp, initNap, resetIfInvalid: false),
+      );
     }
   }
 
@@ -521,6 +588,17 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _draftRestored = true;
         _hasUnsavedChanges = true;
       });
+      final restoredLcp = rep.lcp.value?.trim() ?? '';
+      final restoredNap = rep.nap.value?.trim() ?? '';
+      if (restoredLcp.isNotEmpty && restoredNap.isNotEmpty) {
+        unawaited(
+          _refreshBoxPortAvailability(
+            restoredLcp,
+            restoredNap,
+            resetIfInvalid: false,
+          ),
+        );
+      }
     }
   }
 
@@ -796,6 +874,47 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
     FocusScope.of(context).unfocus();
     _signatureDebounce?.cancel();
+
+    // Gene - Dec, 13, 2026: pre-submit live/offline check to prevent saving an already occupied LCP-NAP-PORT
+    final checkLcp = rep.lcp.value?.trim() ?? '';
+    final checkNap = rep.nap.value?.trim() ?? '';
+    final checkPort = rep.napPort.value.trim();
+    if (checkLcp.isNotEmpty && checkNap.isNotEmpty && checkPort.isNotEmpty) {
+      final portCheck = await _portService.checkPortAvailable(
+        lcp: checkLcp,
+        nap: checkNap,
+        port: checkPort,
+      );
+      if (!mounted) return;
+      if (portCheck != null && portCheck.disabled) {
+        if (_hardwareSectionKey.currentContext != null) {
+          Scrollable.ensureVisible(
+            _hardwareSectionKey.currentContext!,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
+          );
+        }
+        setState(() => _portsExpanded = true);
+        unawaited(
+          _refreshBoxPortAvailability(
+            checkLcp,
+            checkNap,
+            resetIfInvalid: true,
+          ),
+        );
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${portCheck.port} on ${portCheck.lcpNap} is already in use. Please choose an available port.',
+            ),
+            backgroundColor: AppTheme.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    }
 
     if (!_signatureController.isEmpty) {
       rep.setSignature(await _signatureController.toDataUrl());
@@ -1984,9 +2103,14 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (picked != null) {
       final prev = rep.lcp.value;
       rep.lcp.value = picked.name;
-      // If LCP was changed, reset NAP so tech chooses from this LCP
-      if (prev != null && prev != picked.name) {
+      // Gene - Dec, 13, 2026: clear NAP, selected PORT, and stale occupancy when LCP changes
+      if (prev != null && prev.trim().toLowerCase() != picked.name.trim().toLowerCase()) {
         rep.nap.value = null;
+        rep.napPort.value = '';
+        _availabilityEpoch++;
+        if (mounted) {
+          setState(() => _boxAvailability = null);
+        }
       }
       _markDirtyAndSave();
     }
@@ -2100,6 +2224,26 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                   : null,
                             ),
                           ),
+                          // Gene - Dec, 13, 2026: show subtle live/offline availability summary below selected NAP PORT
+                          if (_loadingPortAvailability)
+                            Text(
+                              'Checking port availability...',
+                              style: context.text.bodySmall,
+                            )
+                          else if (_boxAvailability != null)
+                            Text(
+                              _boxAvailability!.isFull
+                                  ? 'NAP Full (0 of ${_boxAvailability!.portTotal} ports available)'
+                                  : '${_boxAvailability!.availableCount} of ${_boxAvailability!.portTotal} ports available',
+                              style: context.text.bodySmall!.copyWith(
+                                color: _boxAvailability!.isFull
+                                    ? AppTheme.dangerInkOf(context)
+                                    : AppTheme.secondaryInkOf(context),
+                                fontWeight: _boxAvailability!.isFull
+                                    ? FontWeight.w600
+                                    : null,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2111,8 +2255,24 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                           : 'Change NAP port',
                       child: TextButton.icon(
                         key: const ValueKey('nap_port_toggle'),
-                        onPressed: () =>
-                            setState(() => _portsExpanded = !_portsExpanded),
+                        onPressed: () {
+                          final opening = !_portsExpanded;
+                          setState(() => _portsExpanded = opening);
+                          if (opening) {
+                            final lcp = rep.lcp.value?.trim() ?? '';
+                            final nap = rep.nap.value?.trim() ?? '';
+                            if (lcp.isNotEmpty && nap.isNotEmpty) {
+                              unawaited(_portService.refreshUsedPorts());
+                              unawaited(
+                                _refreshBoxPortAvailability(
+                                  lcp,
+                                  nap,
+                                  resetIfInvalid: false,
+                                ),
+                              );
+                            }
+                          }
+                        },
                         icon: Icon(
                           _portsExpanded
                               ? Icons.expand_less_rounded
@@ -2135,9 +2295,20 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                       padding: const EdgeInsets.only(top: 8),
                       child: SignalBuilder(
                         builder: (context) {
+                          /*
                           final names =
                               _availablePorts.map((p) => p.name).toList();
                           final usedPorts = _getUsedPorts(rep);
+                          */
+                          // Gene - Dec, 13, 2026: merge used_ports occupancy into PortTileGrid (no self-exclusion)
+                          final avail = _boxAvailability;
+                          final names = (avail != null && avail.ports.isNotEmpty)
+                              ? [for (final p in avail.ports) p.port]
+                              : _availablePorts.map((p) => p.name).toList();
+                          final usedPorts = <String>{
+                            ..._getUsedPorts(rep),
+                            if (avail != null) ...avail.disabledPortNames,
+                          };
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -2164,7 +2335,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                       const SizedBox(width: 6),
                                       Expanded(
                                         child: Text(
-                                          'Struck-through ports (${usedPorts.length}) are in use by other subscribers',
+                                          'Occupied ports (${usedPorts.length}) are in use and disabled',
                                           style:
                                               context.text.bodySmall!.copyWith(
                                             color: AppTheme.secondaryInkOf(
@@ -2511,6 +2682,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (picked != null) {
       rep.nap.value = picked.name;
       _markDirtyAndSave();
+      // Gene - Dec, 13, 2026: refresh box occupancy and clear PORT if invalid or disabled in new NAP
+      final selectedLcp = rep.lcp.value?.trim() ?? '';
+      if (selectedLcp.isNotEmpty) {
+        unawaited(_portService.refreshUsedPorts());
+        unawaited(
+          _refreshBoxPortAvailability(
+            selectedLcp,
+            picked.name,
+            resetIfInvalid: true,
+          ),
+        );
+      }
     }
   }
 

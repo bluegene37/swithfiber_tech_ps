@@ -629,6 +629,7 @@ class AppEnvironment {
       AppConstants.keyJwtToken,
       AppConstants.keyLegacySessionActive,
       AppConstants.keyLookupsEtag,
+      AppConstants.keyUsedPortsEtag,
     ]) {
       try {
         await store.delete(key);
