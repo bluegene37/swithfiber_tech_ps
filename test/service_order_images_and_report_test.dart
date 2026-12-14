@@ -987,5 +987,191 @@ void main() {
         findsNothing,
       );
     });
+
+    // Gene - Dec, 14, 2026: verify Hardware Swap shows only for Change Modem and Pullout fields only for Pullout
+    testWidgets(
+        'Hardware Swap shows only for Change Modem and Pullout fields show only for Pullout while Technician Remarks stays visible',
+        (tester) async {
+      final order = makeOrder(
+        id: 904,
+        startTimestamp: DateTime.utc(2026, 12, 14, 8, 0),
+      );
+      signals.allOrders.value = [order];
+
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(402, 915);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            orderId: 904,
+            signals: signals,
+          ),
+        ),
+      );
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final scroller = find.byType(Scrollable).first;
+      final techRemarksField =
+          find.byKey(const ValueKey('technician_remarks_field'));
+      await tester.scrollUntilVisible(
+        techRemarksField,
+        250,
+        scrollable: scroller,
+      );
+      await tester.pump();
+      expect(techRemarksField, findsOneWidget);
+
+      final categoryField =
+          find.byKey(const ValueKey('service_order_repair_category_field'));
+      await tester.scrollUntilVisible(
+        categoryField,
+        250,
+        scrollable: scroller,
+      );
+      await tester.pump();
+
+      // Default category hides Hardware Swap and all Pullout fields
+      expect(
+        find.byKey(const ValueKey('service_order_hardware_swap_card')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('router_model_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_router_model_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_cpe_sn_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_remarks_field')),
+        findsNothing,
+      );
+
+      Future<void> selectRepairCategory(
+        String label, {
+        bool scrollUp = false,
+      }) async {
+        await tester.scrollUntilVisible(
+          categoryField,
+          scrollUp ? -250 : 250,
+          scrollable: scroller,
+        );
+        await tester.ensureVisible(categoryField);
+        await tester.pump();
+        await tester.tap(categoryField);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final option = find.text(label).last;
+        await tester.scrollUntilVisible(
+          option,
+          120,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(option);
+        await tester.pump();
+        await tester.tap(option);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // Change Modem shows Hardware Swap card while keeping Pullout model/CPE hidden
+      await selectRepairCategory('Change Modem');
+      final swapCard =
+          find.byKey(const ValueKey('service_order_hardware_swap_card'));
+      await tester.scrollUntilVisible(swapCard, 250, scrollable: scroller);
+      await tester.pump();
+      expect(swapCard, findsOneWidget);
+      expect(find.text('Hardware Swap / Pullout'), findsOneWidget);
+      expect(find.byKey(const ValueKey('router_model_field')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('scan_pullout_serial_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('scan_replacement_serial_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_remarks_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_router_model_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_cpe_sn_field')),
+        findsNothing,
+      );
+
+      // Pullout shows retrieve modem, pullout CPE SN, and pullout remarks while hiding Hardware Swap
+      await selectRepairCategory('Pullout', scrollUp: true);
+      final pulloutModelField =
+          find.byKey(const ValueKey('pullout_router_model_field'));
+      await tester.scrollUntilVisible(
+        pulloutModelField,
+        250,
+        scrollable: scroller,
+      );
+      await tester.pump();
+      expect(pulloutModelField, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('pullout_cpe_sn_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_remarks_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_hardware_swap_card')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('router_model_field')),
+        findsNothing,
+      );
+
+      // Resplice hides both Hardware Swap and Pullout fields while keeping Technician Remarks visible
+      await selectRepairCategory('Resplice', scrollUp: true);
+      expect(
+        find.byKey(const ValueKey('service_order_hardware_swap_card')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('router_model_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_router_model_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_cpe_sn_field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_remarks_field')),
+        findsNothing,
+      );
+      await tester.scrollUntilVisible(
+        techRemarksField,
+        -250,
+        scrollable: scroller,
+      );
+      await tester.pump();
+      expect(techRemarksField, findsOneWidget);
+    });
   });
 }

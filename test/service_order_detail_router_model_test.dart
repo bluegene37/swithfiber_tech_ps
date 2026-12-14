@@ -16,6 +16,7 @@ import 'package:swithfiber_tech_ps/features/service_orders/signals/service_order
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  /*
   ServiceOrderDto order({required int id, String? routerModel}) =>
       ServiceOrderDto(
         id: id,
@@ -27,6 +28,25 @@ void main() {
         barangay: 'Tayuman',
         city: 'Binangonan',
         concern: 'No Internet',
+        priorityLevel: 'Urgent',
+        lcp: 'LCP 181',
+        nap: 'NAP 004',
+        routerModel: routerModel,
+      );
+  */
+  // Gene - Dec, 14, 2026: use Change Modem category so Hardware Swap renders in router model tests
+  ServiceOrderDto order({required int id, String? routerModel}) =>
+      ServiceOrderDto(
+        id: id,
+        accountNumber: '9944946819',
+        fullName: 'Repair Subscriber',
+        contactNumber: '09171234567',
+        emailAddress: 'repair@example.com',
+        address: 'Lot 1, Fiber Street, Tayuman, Binangonan',
+        barangay: 'Tayuman',
+        city: 'Binangonan',
+        concern: 'No Internet',
+        repairCategory: 'Change Modem',
         priorityLevel: 'Urgent',
         lcp: 'LCP 181',
         nap: 'NAP 004',
@@ -62,6 +82,12 @@ void main() {
     await pumpDetail(tester,
         orders: [order(id: 1, routerModel: '')], openId: 1);
     expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('router_model_field')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
     expect(find.text('Hardware Swap / Pullout'), findsOneWidget);
     expect(find.byKey(const ValueKey('router_model_field')), findsOneWidget);
   });
@@ -70,6 +96,12 @@ void main() {
       (tester) async {
     await pumpDetail(tester, orders: [order(id: 2)], openId: 2);
     expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('router_model_field')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
     expect(find.byKey(const ValueKey('router_model_field')), findsOneWidget);
   });
 
@@ -79,6 +111,12 @@ void main() {
     await pumpDetail(tester,
         orders: [order(id: 3, routerModel: 'ZTE F609 (legacy)')], openId: 3);
     expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('router_model_field')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
     // Shown in the read-only header and in the replacement-model field.
     expect(
         find.descendant(

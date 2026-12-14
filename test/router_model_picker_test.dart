@@ -147,6 +147,7 @@ void main() {
   });
 
   group('repair form', () {
+    /*
     ServiceOrderDto order({required int id, String? routerModel}) =>
         ServiceOrderDto(
           id: id,
@@ -156,6 +157,24 @@ void main() {
           emailAddress: 'repair@example.com',
           address: 'Lot 1, Fiber Street',
           concern: 'No Internet',
+          priorityLevel: 'Urgent',
+          visitStatus: 'Scheduled',
+          routerModel: routerModel,
+          // Gene - Nov, 25, 2026: Seed active Start timestamp so repair form picker is unlocked.
+          startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
+        );
+    */
+    // Gene - Dec, 14, 2026: set Change Modem category so Hardware Swap router picker renders
+    ServiceOrderDto order({required int id, String? routerModel}) =>
+        ServiceOrderDto(
+          id: id,
+          accountNumber: '9944946819',
+          fullName: 'Repair Subscriber',
+          contactNumber: '09171234567',
+          emailAddress: 'repair@example.com',
+          address: 'Lot 1, Fiber Street',
+          concern: 'No Internet',
+          repairCategory: 'Change Modem',
           priorityLevel: 'Urgent',
           visitStatus: 'Scheduled',
           routerModel: routerModel,

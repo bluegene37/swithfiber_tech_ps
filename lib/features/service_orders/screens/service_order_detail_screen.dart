@@ -282,11 +282,29 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     'Failed',
   ];
 
+  /*
   static const List<String> _repairCategoryOptions = [
     'Resplice',
     'Replace Patch Cord',
     'Fiber Relaying',
     'Replace Router',
+    'Transfer LCP / NAP / PORT',
+    'Relocate Router',
+    'Update VLAN',
+    'Reboot/Reconfig Router',
+    'Migrate',
+    'Pullout',
+    'Retain',
+    'Reconfig',
+    'Others',
+  ];
+  */
+  // Gene - Dec, 14, 2026: use Change Modem in repair category picker
+  static const List<String> _repairCategoryOptions = [
+    'Resplice',
+    'Replace Patch Cord',
+    'Fiber Relaying',
+    'Change Modem',
     'Transfer LCP / NAP / PORT',
     'Relocate Router',
     'Update VLAN',
@@ -304,6 +322,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (clean.isEmpty) return false;
     return clean.contains('transfer') &&
         (clean.contains('lcp') || clean.contains('nap'));
+  }
+
+  // Gene - Dec, 14, 2026: show Hardware Swap card only for Change Modem / Replace Router categories
+  static bool _isChangeModemCategory(String? category) {
+    final clean = (category ?? '').trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    return clean.contains('change modem') ||
+        clean.contains('replace modem') ||
+        clean.contains('replace router');
+  }
+
+  // Gene - Dec, 14, 2026: show retrieve modem and pullout fields only for Pullout repair category
+  static bool _isPulloutCategory(String? category) {
+    final clean = (category ?? '').trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    return clean.contains('pullout') || clean.contains('pull out');
   }
 
   static String _todayIsoDate() {
@@ -2071,6 +2105,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   _buildPlantAndHardwareCard(order, isDark, canAct: canEdit),
                   const SizedBox(height: 16),
 
+                  /*
                   // 3. Hardware Swaps & Pullout Card
                   KeyedSubtree(
                     key: _hardwareSwapCardKey,
@@ -2079,6 +2114,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       child: Opacity(
                         opacity: formOpacity,
                         child: _buildHardwareSwapCard(order, isDark),
+                      ),
+                    ),
+                  ),
+                  */
+                  // Gene - Dec, 14, 2026: keep Technician Remarks always visible at _hardwareSwapCardKey
+                  KeyedSubtree(
+                    key: _hardwareSwapCardKey,
+                    child: IgnorePointer(
+                      ignoring: !canEdit,
+                      child: Opacity(
+                        opacity: formOpacity,
+                        child: _buildTechnicianRemarksCard(isDark),
                       ),
                     ),
                   ),
@@ -2203,6 +2250,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+
+                  // Gene - Dec, 14, 2026: show Hardware Swap / Pullout card only when repair category is Change Modem
+                  if (_isChangeModemCategory(_repairCategory)) ...[
+                    IgnorePointer(
+                      ignoring: !canEdit,
+                      child: Opacity(
+                        opacity: formOpacity,
+                        child: _buildHardwareSwapCard(order, isDark),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // 6. Site Photo Proofs (from GetServiceOrderImage + local fallback)
                   ServiceOrderSitePhotosCard(
@@ -4154,47 +4213,60 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 prefixIcon: Icon(Icons.network_check_rounded, size: 20),
               ),
             ),
-            const SizedBox(height: 12),
-            // Gene - Nov, 25, 2026: Moved Pullout Modem Model picker and Pullout CPE Serial Number field into Field Repair Report card to preserve above-the-fold Hardware Swap layout.
-            PickerField(
-              key: const ValueKey('pullout_router_model_field'),
-              label: 'Pullout Modem Model (Old)',
-              value: _pulloutRouterModel?.trim(),
-              placeholder: 'Select retrieved modem model...',
-              icon: Icons.devices_other_rounded,
-              onTap: () async {
-                final picked = await RouterModelPicker.show(
-                  context,
-                  routers: _availableRouters,
-                  selected: _pulloutRouterModel,
-                );
-                if (picked != null && mounted) {
-                  setState(() => _pulloutRouterModel = picked);
-                  _markDirtyAndSave();
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const ValueKey('pullout_cpe_sn_field'),
-              controller: _pulloutCpeSnController,
-              style: const TextStyle(fontFamily: 'JetBrains Mono'),
-              decoration: InputDecoration(
-                labelText: 'Pullout CPE Serial Number (Optional)',
-                prefixIcon: const Icon(Icons.qr_code_2_rounded, size: 20),
-                suffixIcon: IconButton(
-                  key: const ValueKey('scan_pullout_cpe_serial_button'),
-                  tooltip: 'Scan Pullout CPE Serial',
-                  icon: const Icon(
-                    Icons.qr_code_scanner_rounded,
-                    color: AppTheme.primary,
-                    size: 22,
-                  ),
-                  onPressed: () => _handleScanSerial(_pulloutCpeSnController),
-                ),
-                hintText: 'If different from router S/N',
+            // Gene - Dec, 14, 2026: show retrieve modem, pullout CPE SN, and pullout remarks only for Pullout
+            if (_isPulloutCategory(_repairCategory)) ...[
+              const SizedBox(height: 12),
+              PickerField(
+                key: const ValueKey('pullout_router_model_field'),
+                label: 'Pullout Modem Model (Old)',
+                value: _pulloutRouterModel?.trim(),
+                placeholder: 'Select retrieved modem model...',
+                icon: Icons.devices_other_rounded,
+                onTap: () async {
+                  final picked = await RouterModelPicker.show(
+                    context,
+                    routers: _availableRouters,
+                    selected: _pulloutRouterModel,
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _pulloutRouterModel = picked);
+                    _markDirtyAndSave();
+                  }
+                },
               ),
-            ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('pullout_cpe_sn_field'),
+                controller: _pulloutCpeSnController,
+                style: const TextStyle(fontFamily: 'JetBrains Mono'),
+                decoration: InputDecoration(
+                  labelText: 'Pullout CPE Serial Number (Optional)',
+                  prefixIcon: const Icon(Icons.qr_code_2_rounded, size: 20),
+                  suffixIcon: IconButton(
+                    key: const ValueKey('scan_pullout_cpe_serial_button'),
+                    tooltip: 'Scan Pullout CPE Serial',
+                    icon: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: AppTheme.primary,
+                      size: 22,
+                    ),
+                    onPressed: () => _handleScanSerial(_pulloutCpeSnController),
+                  ),
+                  hintText: 'If different from router S/N',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('pullout_remarks_field'),
+                controller: _pulloutRemarksController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Pullout Remarks / Retrieved Hardware Status',
+                  hintText:
+                      'e.g. Modem recovered with power supply; optical patch cord intact',
+                ),
+              ),
+            ],
             // Gene - Dec, 14, 2026: show Plant / Plan Reassignment section only for Transfer LCP / NAP
             if (_isTransferLcpNapCategory(_repairCategory)) ...[
             const SizedBox(height: 12),
@@ -4531,6 +4603,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
   }
 
+  /*
   Widget _buildHardwareSwapCard(ServiceOrderDto order, bool isDark) {
     return Card(
       child: Padding(
@@ -4655,6 +4728,166 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+  */
+
+  // Gene - Dec, 14, 2026: separate Technician Remarks into its own card so swap fields can be gated
+  Widget _buildTechnicianRemarksCard(bool isDark) {
+    return Card(
+      key: const ValueKey('service_order_technician_remarks_card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.notes_rounded,
+                    size: 20, color: AppTheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Technician Remarks',
+                      style: context.text.titleMedium),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              key: const ValueKey('technician_remarks_field'),
+              controller: _remarksController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Technician Remarks / Work Performed',
+                hintText:
+                    'e.g. Replaced faulty ONU, re-spliced fast connector on Port 4',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final phrase in const [
+                  'Re-spliced drop cable',
+                  'Replaced patch cord',
+                  'Replaced SC/APC connector',
+                  'Replaced faulty ONT',
+                  'Relocated router',
+                  'Transferred NAP port',
+                  'Rebooted / reconfigured ONT',
+                  'Optical reading restored normal',
+                ])
+                  ActionChip(
+                    label: Text(phrase),
+                    onPressed: () => _appendQuickRemark(phrase),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Gene - Dec, 14, 2026: keep Hardware Swap / Pullout fields in dedicated card shown only for Change Modem
+  Widget _buildHardwareSwapCard(ServiceOrderDto order, bool isDark) {
+    return Card(
+      key: const ValueKey('service_order_hardware_swap_card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.swap_horiz_rounded,
+                    size: 20, color: AppTheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Hardware Swap / Pullout',
+                      style: context.text.titleMedium),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _pulloutSnController,
+              style: const TextStyle(fontFamily: 'JetBrains Mono'),
+              decoration: InputDecoration(
+                labelText: 'Pullout Modem Serial Number (Old)',
+                prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
+                suffixIcon: IconButton(
+                  key: const ValueKey('scan_pullout_serial_button'),
+                  tooltip: 'Scan Old Modem Serial',
+                  icon: const Icon(
+                    Icons.qr_code_scanner_rounded,
+                    color: AppTheme.primary,
+                    size: 22,
+                  ),
+                  onPressed: () => _handleScanSerial(_pulloutSnController),
+                ),
+                hintText: 'e.g. HWTC991823 or ZTE88301',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _newSnController,
+              style: const TextStyle(fontFamily: 'JetBrains Mono'),
+              decoration: InputDecoration(
+                labelText: 'Replacement Modem Serial Number (New)',
+                prefixIcon: const Icon(Icons.router_outlined, size: 20),
+                suffixIcon: IconButton(
+                  key: const ValueKey('scan_replacement_serial_button'),
+                  tooltip: 'Scan Replacement Modem Serial',
+                  icon: const Icon(
+                    Icons.qr_code_scanner_rounded,
+                    color: AppTheme.primary,
+                    size: 22,
+                  ),
+                  onPressed: () => _handleScanSerial(_newSnController),
+                ),
+                hintText: 'e.g. HWTC2026889',
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Same searchable sheet as the report's ONT model and NAP box
+            // pickers. A model the catalog no longer lists is kept at the
+            // top of the sheet so what is on file stays visible.
+            PickerField(
+              key: const ValueKey('router_model_field'),
+              label: 'Approved Replacement Model',
+              value: _selectedRouterModel?.trim(),
+              placeholder: 'Select or filter model...',
+              icon: Icons.router_rounded,
+              onTap: () async {
+                final picked = await RouterModelPicker.show(
+                  context,
+                  routers: _availableRouters,
+                  selected: _selectedRouterModel,
+                );
+                if (picked != null && mounted) {
+                  setState(() => _selectedRouterModel = picked);
+                  _markDirtyAndSave();
+                }
+              },
+            ),
+            if (!_isPulloutCategory(_repairCategory)) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('pullout_remarks_field'),
+                controller: _pulloutRemarksController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Pullout Remarks / Retrieved Hardware Status',
+                  hintText:
+                      'e.g. Modem recovered with power supply; optical patch cord intact',
+                ),
+              ),
+            ],
           ],
         ),
       ),

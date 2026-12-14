@@ -244,7 +244,15 @@ void main() {
           concern: 'No Connection',
           supportStatus: 'Pending',
         ));
+        /*
         await DraftStorageService.instance.saveDraft('service_order_505', {
+          'newSn': 'ZTE-NEW-505',
+          'remarks': 'Halfway done',
+        });
+        */
+        // Gene - Dec, 14, 2026: include Change Modem category in draft so restored newSn field is shown
+        await DraftStorageService.instance.saveDraft('service_order_505', {
+          'repairCategory': 'Change Modem',
           'newSn': 'ZTE-NEW-505',
           'remarks': 'Halfway done',
         });

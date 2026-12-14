@@ -109,6 +109,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      /*
       final order = ServiceOrderDto(
         id: 202,
         accountNumber: 'ACC-202',
@@ -116,6 +117,21 @@ void main() {
         contactNumber: '09170001122',
         emailAddress: 'bob@example.com',
         address: '456 Signal Rd',
+        routerModemSN: 'OLD-SN-001',
+        visitStatus: 'Scheduled',
+        // Gene - Nov, 25, 2026: Seed active Start timestamp so serial scanner buttons are unlocked.
+        startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
+      );
+      */
+      // Gene - Dec, 14, 2026: set Change Modem category so Hardware Swap scanner buttons render
+      final order = ServiceOrderDto(
+        id: 202,
+        accountNumber: 'ACC-202',
+        fullName: 'Bob Johnson',
+        contactNumber: '09170001122',
+        emailAddress: 'bob@example.com',
+        address: '456 Signal Rd',
+        repairCategory: 'Change Modem',
         routerModemSN: 'OLD-SN-001',
         visitStatus: 'Scheduled',
         // Gene - Nov, 25, 2026: Seed active Start timestamp so serial scanner buttons are unlocked.
@@ -141,10 +157,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
+      final scroller = find.byType(Scrollable).first;
+
       // Scan pullout SN
       nextScan = 'PULLOUT-999';
       final pulloutScanBtn =
           find.byKey(const ValueKey('scan_pullout_serial_button'));
+      await tester.scrollUntilVisible(pulloutScanBtn, 300, scrollable: scroller);
+      await tester.pump();
       expect(pulloutScanBtn, findsOneWidget);
       await tester.ensureVisible(pulloutScanBtn);
       await tester.pump(const Duration(milliseconds: 100));
@@ -157,6 +177,8 @@ void main() {
       nextScan = 'REPLACE-888';
       final replaceScanBtn =
           find.byKey(const ValueKey('scan_replacement_serial_button'));
+      await tester.scrollUntilVisible(replaceScanBtn, 300, scrollable: scroller);
+      await tester.pump();
       expect(replaceScanBtn, findsOneWidget);
       await tester.ensureVisible(replaceScanBtn);
       await tester.pump(const Duration(milliseconds: 100));
