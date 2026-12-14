@@ -202,6 +202,37 @@ void main() {
     ]);
   }
 
+  // Gene - Dec, 14, 2026: poll real DB/file work until ready instead of short fixed sleeps
+  Future<void> waitForReal(
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 6),
+    Duration pollInterval = const Duration(milliseconds: 25),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(pollInterval);
+    }
+    expect(condition(), isTrue,
+        reason: 'waitForReal timed out after ${timeout.inMilliseconds}ms');
+  }
+
+  Future<void> pumpUntil(
+    WidgetTester tester,
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 8),
+    Duration pollInterval = const Duration(milliseconds: 25),
+    Duration pumpStep = Duration.zero,
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    await tester.pump();
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await tester.runAsync(() => Future<void>.delayed(pollInterval));
+      await tester.pump(pumpStep);
+    }
+    expect(condition(), isTrue,
+        reason: 'pumpUntil timed out after ${timeout.inMilliseconds}ms');
+  }
+
   group('Observation 1: Ports used in saved JO/SO reports stay disabled', () {
     test(
         'PortAvailabilityService merges saved job_orders & service_orders into both offline and live gateway checks while ignoring cancelled/other LCP',
@@ -425,7 +456,11 @@ void main() {
           isOnline: () => false,
         );
         jobsSignals = JobsSignals(JobRepository(db.jobOrdersDao));
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
+        // Gene - Dec, 14, 2026: wait for initial DB snapshot instead of a fixed 100ms delay
+        await waitForReal(() => jobsSignals.allJobs.value.any((j) => j.id == 12));
       });
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -455,9 +490,19 @@ void main() {
           ),
         ),
       );
+      /*
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 14, 2026: wait for async port availability check to clear PORT 001
+      await pumpUntil(
+        tester,
+        () =>
+            rep.napPort.value.isEmpty &&
+            find.text('7 of 8 ports available').evaluate().isNotEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -524,7 +569,11 @@ void main() {
           repo,
           isReplicatedMode: () => true,
         )..setTechnicianEmail('tech@example.com');
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 120));
+        */
+        // Gene - Dec, 14, 2026: wait for initial replicated job snapshot before pumping UI
+        await waitForReal(() => jobsSignals.allJobs.value.any((j) => j.id == 21));
       });
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -540,6 +589,8 @@ void main() {
         isOnline: () => false,
       );
 
+      // Gene - Dec, 14, 2026: track onReportSubmitted callback so save test waits reliably
+      var reportSubmitted = false;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
@@ -568,7 +619,14 @@ void main() {
                       reportSignals: rep,
                       portAvailabilityService: portService,
                       pickImage: (_) async => null,
+                      /*
                       onReportSubmitted: () => Navigator.of(ctx).maybePop(),
+                      */
+                      // Gene - Dec, 14, 2026: mark reportSubmitted before popping route
+                      onReportSubmitted: () {
+                        reportSubmitted = true;
+                        Navigator.of(ctx).maybePop();
+                      },
                     ),
                   ),
                 );
@@ -595,6 +653,7 @@ void main() {
       await tester.pump();
 
       await tester.tap(find.text('Save report'));
+      /*
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),
@@ -602,6 +661,9 @@ void main() {
         await tester.pump();
         if (find.byType(CreateReportScreen).evaluate().isEmpty) break;
       }
+      */
+      // Gene - Dec, 14, 2026: wait for Save report callback to fire before settling the pop transition
+      await pumpUntil(tester, () => reportSubmitted);
       await tester.pumpAndSettle();
 
       // Returned cleanly to JobOrdersScreen without "Leave report?" prompt, and JO-21 stays visible.
@@ -824,7 +886,16 @@ void main() {
             timingHistory: db.workTimingHistoryDao,
           ),
         )..setTechnicianEmail('tech@example.com');
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 120));
+        */
+        // Gene - Dec, 14, 2026: wait for JO-41, JO-42, and active clock overlay before pumping UI
+        await waitForReal(
+          () =>
+              jobsSignals.allJobs.value.any((j) => j.id == 41) &&
+              jobsSignals.allJobs.value.any((j) => j.id == 42) &&
+              jobsSignals.activeStartedJob.value?.id == 41,
+        );
       });
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -854,6 +925,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(finish41);
       await tester.pump();
+      /*
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),
@@ -864,6 +936,17 @@ void main() {
           break;
         }
       }
+      */
+      // Gene - Dec, 14, 2026: wait for Finish clock stop and ready-to-complete overlay
+      await pumpUntil(
+        tester,
+        () =>
+            !jobsSignals.busyTimingJobIds.value.contains(41) &&
+            jobsSignals.workClocks.busyKeys.value.isEmpty &&
+            jobsSignals.activeStartedJob.value == null &&
+            jobsSignals.allJobs.value
+                .any((j) => j.id == 41 && j.isReadyToComplete),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('job_complete_button_41')), findsOneWidget);
@@ -913,6 +996,7 @@ void main() {
       // Confirmation dialog -> tap Complete -> returns to list with JO-42 hidden.
       await tester.tap(find.text('Complete').last);
       await tester.pump();
+      /*
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),
@@ -926,6 +1010,22 @@ void main() {
           break;
         }
       }
+      */
+      // Gene - Dec, 14, 2026: wait for JO-42 completion sync and route pop before settling
+      await pumpUntil(
+        tester,
+        () {
+          final j42 =
+              jobsSignals.allJobs.value.where((j) => j.id == 42).firstOrNull;
+          return j42 != null &&
+              j42.isCompleted &&
+              j42.isSynced &&
+              !jobsSignals.repository.syncWorker.isSyncing.value &&
+              jobsSignals.repository.syncWorker.pendingCount.value == 0 &&
+              find.byType(JobOrderDetailScreen).evaluate().isEmpty;
+        },
+        pumpStep: const Duration(milliseconds: 100),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(JobOrderDetailScreen), findsNothing);
@@ -940,6 +1040,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Complete').last);
       await tester.pump();
+      /*
       for (var i = 0; i < 30; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),
@@ -949,6 +1050,20 @@ void main() {
             jobsSignals.allJobs.value.where((j) => j.id == 41).firstOrNull;
         if (j41 != null && j41.isCompleted) break;
       }
+      */
+      // Gene - Dec, 14, 2026: wait for JO-41 completion sync before settling
+      await pumpUntil(
+        tester,
+        () {
+          final j41 =
+              jobsSignals.allJobs.value.where((j) => j.id == 41).firstOrNull;
+          return j41 != null &&
+              j41.isCompleted &&
+              j41.isSynced &&
+              !jobsSignals.repository.syncWorker.isSyncing.value &&
+              jobsSignals.repository.syncWorker.pendingCount.value == 0;
+        },
+      );
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('job_row_41')), findsNothing);
