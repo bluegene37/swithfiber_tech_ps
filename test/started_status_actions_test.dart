@@ -158,6 +158,7 @@ ServiceOrderDto _makeOrder({
       addressCoordinates: '14.4700, 121.1950',
     );
 
+/*
 Future<void> _pumpUntil(
   WidgetTester tester,
   Future<bool> Function() predicate, {
@@ -171,6 +172,25 @@ Future<void> _pumpUntil(
     final matched = await tester.runAsync(predicate);
     if (matched == true) break;
   }
+}
+*/
+// Gene - Dec, 14, 2026: fail fast on timeout and flush one frame after predicate matches
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  Future<bool> Function() predicate, {
+  int maxSteps = 200,
+}) async {
+  var matched = false;
+  for (var i = 0; i < maxSteps; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+    matched = (await tester.runAsync(predicate)) == true;
+    if (matched) break;
+  }
+  expect(matched, isTrue, reason: '_pumpUntil timed out after $maxSteps steps');
+  await tester.pump();
 }
 
 Future<void> _drainStreamTimers(WidgetTester tester) async {
@@ -301,6 +321,7 @@ void main() {
       tester.view.physicalSize = const Size(430, 960);
       addTearDown(tester.view.reset);
 
+      /*
       late AppDatabase db;
       late JobsSignals signals;
       await tester.runAsync(() async {
@@ -308,6 +329,20 @@ void main() {
         final repo = JobRepository(
           db.jobOrdersDao,
           api: _RecordingJobOrdersApi(),
+          timingHistory: db.workTimingHistoryDao,
+        );
+        signals = JobsSignals(repo)..setTechnicianEmail('tech@example.com');
+      */
+      // Gene - Dec, 14, 2026: keep recording API ref so status tests wait for sync upload
+      late AppDatabase db;
+      late _RecordingJobOrdersApi api;
+      late JobsSignals signals;
+      await tester.runAsync(() async {
+        db = AppDatabase.forTesting();
+        api = _RecordingJobOrdersApi();
+        final repo = JobRepository(
+          db.jobOrdersDao,
+          api: api,
           timingHistory: db.workTimingHistoryDao,
         );
         signals = JobsSignals(repo)..setTechnicianEmail('tech@example.com');
@@ -343,9 +378,19 @@ void main() {
       await tester.ensureVisible(start201);
       await tester.pumpAndSettle();
       await tester.tap(start201);
+      /*
       await _pumpUntil(
         tester,
         () async => signals.activeStartedJob.value?.id == 201,
+      );
+      */
+      // Gene - Dec, 14, 2026: wait for clock start busy flags to clear before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async =>
+            signals.activeStartedJob.value?.id == 201 &&
+            signals.busyTimingJobIds.value.isEmpty &&
+            signals.workClocks.busyKeys.value.isEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -382,12 +427,32 @@ void main() {
       expect(tester.widget<ElevatedButton>(saveBtn).onPressed, isNotNull);
 
       await tester.tap(saveBtn);
+      /*
       await _pumpUntil(
         tester,
         () async =>
             (await db.jobOrdersDao.getJobById(201))?.isRescheduled == true &&
             signals.activeStartedJob.value == null &&
             !signals.repository.syncWorker.isSyncing.value,
+      );
+      */
+      // Gene - Dec, 14, 2026: wait until background sync starts and finishes before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async {
+          final row = await db.jobOrdersDao.getJobById(201);
+          return row?.isRescheduled == true &&
+              row?.isSynced == true &&
+              api.updates.any((u) => u['id'] == 201) &&
+              signals.activeStartedJob.value == null &&
+              signals.allJobs.value
+                  .any((j) => j.id == 201 && j.isRescheduled && j.isSynced) &&
+              !signals.isRefreshing.value &&
+              !signals.repository.syncWorker.isSyncing.value &&
+              signals.repository.syncWorker.pendingCount.value == 0 &&
+              signals.busyTimingJobIds.value.isEmpty &&
+              signals.workClocks.busyKeys.value.isEmpty;
+        },
       );
       await tester.pumpAndSettle();
 
@@ -401,9 +466,19 @@ void main() {
       await tester.ensureVisible(start202);
       await tester.pumpAndSettle();
       await tester.tap(start202);
+      /*
       await _pumpUntil(
         tester,
         () async => signals.activeStartedJob.value?.id == 202,
+      );
+      */
+      // Gene - Dec, 14, 2026: wait for clock start busy flags to clear before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async =>
+            signals.activeStartedJob.value?.id == 202 &&
+            signals.busyTimingJobIds.value.isEmpty &&
+            signals.workClocks.busyKeys.value.isEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -441,12 +516,32 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('status_change_save')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mark Failed'));
+      /*
       await _pumpUntil(
         tester,
         () async =>
             (await db.jobOrdersDao.getJobById(202))?.isFailed == true &&
             signals.activeStartedJob.value == null &&
             !signals.repository.syncWorker.isSyncing.value,
+      );
+      */
+      // Gene - Dec, 14, 2026: wait until Failed status sync completes before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async {
+          final row = await db.jobOrdersDao.getJobById(202);
+          return row?.isFailed == true &&
+              row?.isSynced == true &&
+              api.updates.any((u) => u['id'] == 202) &&
+              signals.activeStartedJob.value == null &&
+              signals.allJobs.value
+                  .any((j) => j.id == 202 && j.isFailed && j.isSynced) &&
+              !signals.isRefreshing.value &&
+              !signals.repository.syncWorker.isSyncing.value &&
+              signals.repository.syncWorker.pendingCount.value == 0 &&
+              signals.busyTimingJobIds.value.isEmpty &&
+              signals.workClocks.busyKeys.value.isEmpty;
+        },
       );
       await tester.pumpAndSettle();
 
@@ -606,9 +701,19 @@ void main() {
       await tester.ensureVisible(startSo301);
       await tester.pumpAndSettle();
       await tester.tap(startSo301);
+      /*
       await _pumpUntil(
         tester,
         () async => signals.activeStartedOrder.value?.id == 301,
+      );
+      */
+      // Gene - Dec, 14, 2026: wait for SO clock start busy flags to clear before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async =>
+            signals.activeStartedOrder.value?.id == 301 &&
+            signals.busyTimingOrderIds.value.isEmpty &&
+            signals.workClocks.busyKeys.value.isEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -640,6 +745,7 @@ void main() {
       await tester.tap(badWeatherReason);
       await tester.pumpAndSettle();
       await tester.tap(soSaveBtn);
+      /*
       await _pumpUntil(
         tester,
         () async =>
@@ -648,6 +754,25 @@ void main() {
             signals.activeStartedOrder.value == null &&
             !signals.isSyncing.value &&
             !(signals.syncWorker?.isSyncing.value ?? false),
+      );
+      */
+      // Gene - Dec, 14, 2026: wait until SO reschedule sync finishes before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async {
+          final row = await db.serviceOrdersDao.getOrderById(301);
+          return row?.isRescheduled == true &&
+              row?.isSynced == true &&
+              api.updatedOrders.any((u) => u['id'] == 301) &&
+              signals.activeStartedOrder.value == null &&
+              signals.allOrders.value
+                  .any((o) => o.id == 301 && o.isRescheduled && o.isSynced) &&
+              !signals.isSyncing.value &&
+              !(signals.syncWorker?.isSyncing.value ?? false) &&
+              (signals.syncWorker?.pendingCount.value ?? 0) == 0 &&
+              signals.busyTimingOrderIds.value.isEmpty &&
+              signals.workClocks.busyKeys.value.isEmpty;
+        },
       );
       await tester.pumpAndSettle();
 
@@ -664,9 +789,19 @@ void main() {
       await tester.ensureVisible(startSo302);
       await tester.pumpAndSettle();
       await tester.tap(startSo302);
+      /*
       await _pumpUntil(
         tester,
         () async => signals.activeStartedOrder.value?.id == 302,
+      );
+      */
+      // Gene - Dec, 14, 2026: wait for SO clock start busy flags to clear before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async =>
+            signals.activeStartedOrder.value?.id == 302 &&
+            signals.busyTimingOrderIds.value.isEmpty &&
+            signals.workClocks.busyKeys.value.isEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -689,6 +824,7 @@ void main() {
 
       expect(find.text('Mark as Failed?'), findsOneWidget);
       await tester.tap(find.text('Mark Failed'));
+      /*
       await _pumpUntil(
         tester,
         () async =>
@@ -697,6 +833,26 @@ void main() {
             signals.activeStartedOrder.value == null &&
             !signals.isSyncing.value &&
             !(signals.syncWorker?.isSyncing.value ?? false),
+      );
+      */
+      // Gene - Dec, 14, 2026: wait until SO Failed sync finishes before pumpAndSettle
+      await _pumpUntil(
+        tester,
+        () async {
+          final row = await db.serviceOrdersDao.getOrderById(302);
+          return row?.visitStatus == 'Failed' &&
+              row?.isSynced == true &&
+              api.updatedOrders.any((u) => u['id'] == 302) &&
+              signals.activeStartedOrder.value == null &&
+              signals.allOrders.value.any(
+                (o) => o.id == 302 && o.visitStatus == 'Failed' && o.isSynced,
+              ) &&
+              !signals.isSyncing.value &&
+              !(signals.syncWorker?.isSyncing.value ?? false) &&
+              (signals.syncWorker?.pendingCount.value ?? 0) == 0 &&
+              signals.busyTimingOrderIds.value.isEmpty &&
+              signals.workClocks.busyKeys.value.isEmpty;
+        },
       );
       await tester.pumpAndSettle();
 
