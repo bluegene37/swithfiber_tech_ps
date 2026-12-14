@@ -1058,6 +1058,7 @@ class ServiceOrderDto {
       (image3?.trim().isNotEmpty ?? false) ||
       (houseFrontPicture?.trim().isNotEmpty ?? false);
 
+  /*
   // Gene - Dec, 14, 2026: list required SO completion fields that are still blank
   List<String> missingCompletionFields({
     bool hasServerImage1 = false,
@@ -1080,6 +1081,32 @@ class ServiceOrderDto {
       if (connectionRemarks?.trim().isNotEmpty != true) 'Connection Remarks',
       if (!hasImg1) 'Modem Setup photo',
       if (!hasImg2) 'Drop / NAP photo',
+      if (!hasImg3) 'Repair Proof photo',
+      if (!hasHouse) 'House Front photo',
+      if (!hasSig) 'Subscriber Signature',
+    ];
+  }
+  */
+  // Gene - Dec, 14, 2026: replace Drop / NAP photo requirement with optional Speed Test slot (image2)
+  List<String> missingCompletionFields({
+    bool hasServerImage1 = false,
+    bool hasServerImage2 = false,
+    bool hasServerImage3 = false,
+    bool hasServerHouseFront = false,
+    bool hasServerSignature = false,
+  }) {
+    final hasImg1 = hasServerImage1 || (image1?.trim().isNotEmpty ?? false);
+    final hasImg3 = hasServerImage3 || (image3?.trim().isNotEmpty ?? false);
+    final hasHouse = hasServerHouseFront ||
+        (houseFrontPicture?.trim().isNotEmpty ?? false);
+    final hasSig =
+        hasServerSignature || (clientSignature?.trim().isNotEmpty ?? false);
+
+    return <String>[
+      if (repairCategory?.trim().isNotEmpty != true) 'Repair Category',
+      if (visitRemarks?.trim().isNotEmpty != true) 'Technician Remarks',
+      if (connectionRemarks?.trim().isNotEmpty != true) 'Connection Remarks',
+      if (!hasImg1) 'Modem Setup photo',
       if (!hasImg3) 'Repair Proof photo',
       if (!hasHouse) 'House Front photo',
       if (!hasSig) 'Subscriber Signature',
