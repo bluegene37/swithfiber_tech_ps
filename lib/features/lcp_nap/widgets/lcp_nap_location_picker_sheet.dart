@@ -2,15 +2,24 @@
 // Allows technicians to acquire device GPS coordinates ("Use Current Location") or visually drop/drag
 // a pin on the map ("Pin on Map") to capture coordinates and reverse-geocode address metadata.
 
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart' as geo;
+import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/services/image_capture_service.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/services/photo_storage_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/data_url.dart';
 // Gene - Nov, 11, 2026: Imported AuthSignals to attach signed-in technician identity (ModifiedBy / UserEmail) when creating or editing LCP NAP locations.
 import '../../auth/signals/auth_signals.dart';
+import '../../reports/widgets/photo_capture_tile.dart';
+import '../models/lcp_nap_images_model.dart';
 import '../models/lcp_nap_model.dart';
 import '../services/map_clustering.dart';
 import '../services/map_tiles.dart';
@@ -34,6 +43,9 @@ class LcpNapLocationPickerSheet extends StatefulWidget {
   final bool allowEmptyCoordinates;
   final String? sheetTitle;
   final void Function(LcpNapDto created)? onCreated;
+  // Gene - Dec, 14, 2026: accept existing server photos and test picker for required update photos
+  final LcpNapImagesDto? initialImages;
+  final Future<String?> Function(ImageSource source)? pickImageForTesting;
 
   /*
   const LcpNapLocationPickerSheet({
@@ -44,6 +56,10 @@ class LcpNapLocationPickerSheet extends StatefulWidget {
     this.locationService,
     this.placeLookup,
     this.reverseGeocodeForTesting,
+    this.isCreateMode = false,
+    this.allowEmptyCoordinates = false,
+    this.sheetTitle,
+    this.onCreated,
   });
   */
   const LcpNapLocationPickerSheet({
@@ -58,6 +74,8 @@ class LcpNapLocationPickerSheet extends StatefulWidget {
     this.allowEmptyCoordinates = false,
     this.sheetTitle,
     this.onCreated,
+    this.initialImages,
+    this.pickImageForTesting,
   });
 
   /// Convenience constructor for creating a new LCP NAP location.
@@ -130,6 +148,13 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
   bool _previewMapReady = false;
   LatLng? _pendingPreviewCenter;
   LatLng? _lastPreviewCenter;
+  // Gene - Dec, 14, 2026: track existing and newly picked photos required on update
+  final ScrollController _scrollController = ScrollController();
+  LcpNapImagesDto? _serverImages;
+  String? _enc1Value;
+  String? _enc2Value;
+  String? _readingValue;
+  bool _isLoadingPhotos = false;
 
   static const List<int> _standardPortCounts = [8, 16, 24, 32];
   static const List<String> _standardNaps = [
@@ -171,7 +196,82 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
 
     _tiles = widget.tileProvider;
     if (_tiles == null) _loadTiles();
+    if (!widget.isCreateMode) {
+      _serverImages = widget.initialImages ??
+          widget.signals.repository.peekCachedImages(widget.location.id);
+      String? nonEmpty(String? v) =>
+          (v != null && v.trim().isNotEmpty) ? v : null;
+      /*
+      _enc1Value = widget.location.image;
+      _enc2Value = widget.location.image2;
+      _readingValue = widget.location.readingImage;
+      */
+      // Gene - Dec, 14, 2026: treat blank DB image strings as null so server photos still prefill
+      _enc1Value = nonEmpty(widget.location.image);
+      _enc2Value = nonEmpty(widget.location.image2);
+      _readingValue = nonEmpty(widget.location.readingImage);
+      if (_serverImages == null && !ApiClient.isNetworkBlocked) {
+        unawaited(_loadExistingPhotos());
+      }
+    }
   }
+
+  Future<void> _loadExistingPhotos() async {
+    if (mounted) setState(() => _isLoadingPhotos = true);
+    try {
+      final imgs = await widget.signals.repository
+          .getLcpNapLocationImages(widget.location.id);
+      if (mounted) {
+        setState(() {
+          _serverImages = imgs;
+          _isLoadingPhotos = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingPhotos = false);
+    }
+  }
+
+  String? _effectivePhotoValue(
+    String? localVal,
+    LcpNapImageFileDto? serverFile,
+  ) {
+    if (localVal != null) {
+      if (localVal.isEmpty) return '';
+      final resolvedLocal =
+          PhotoStorageService.instance.resolveBytes(localVal) ??
+              DataUrl.decode(localVal);
+      if (resolvedLocal != null) return localVal;
+    }
+    if (serverFile?.hasImage == true) {
+      return serverFile!.dataUrl;
+    }
+    return localVal;
+  }
+
+  bool _hasPhotoSlot(String? localVal, LcpNapImageFileDto? serverFile) {
+    if (localVal != null) {
+      return localVal.trim().isNotEmpty;
+    }
+    return serverFile?.hasImage == true;
+  }
+
+  List<String> _missingRequiredPhotos() => LcpNapDto(
+        id: widget.location.id,
+        lcp: widget.location.lcp,
+        nap: widget.location.nap,
+        lcpNap: widget.location.lcpNap,
+        image: _enc1Value,
+        image2: _enc2Value,
+        readingImage: _readingValue,
+      ).missingUpdatePhotos(
+        hasEnclosureExterior:
+            _hasPhotoSlot(_enc1Value, _serverImages?.image),
+        hasEnclosureInterior:
+            _hasPhotoSlot(_enc2Value, _serverImages?.image2),
+        hasOpticalReading:
+            _hasPhotoSlot(_readingValue, _serverImages?.readingImage),
+      );
 
   Future<void> _loadTiles() async {
     try {
@@ -198,6 +298,7 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
   // Gene - Nov, 21, 2026: Dispose the preview MapController alongside form text controllers.
   @override
   void dispose() {
+    _scrollController.dispose();
     _previewMapController.dispose();
     _lcpController.dispose();
     _napController.dispose();
@@ -614,6 +715,7 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
       return;
     }
 
+    /*
     final success = await widget.signals.updateLocationCoordinates(
       locationId: widget.location.id,
       location: widget.location,
@@ -628,6 +730,44 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
       region: region,
       modifiedBy: modifiedBy,
       userEmail: userEmail,
+    );
+    */
+    // Gene - Dec, 14, 2026: block update if any required site photo is missing and upload new captures
+    final missingPhotos = _missingRequiredPhotos();
+    if (missingPhotos.isNotEmpty) {
+      setState(() {
+        _isSaving = false;
+        _errorMessage =
+            'Please attach all required site photos before updating: ${missingPhotos.join(', ')}.';
+      });
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+      return;
+    }
+
+    Uint8List? decodeNewBytes(String? value) {
+      if (value == null || !DataUrl.isDataUrl(value)) return null;
+      return DataUrl.decode(value);
+    }
+
+    final success = await widget.signals.updateLocationCoordinates(
+      locationId: widget.location.id,
+      location: widget.location,
+      coordinates: coordinates,
+      lcp: lcp,
+      nap: nap,
+      lcpNap: lcpNap,
+      portTotal: portTotal,
+      street: street,
+      barangay: barangay,
+      city: city,
+      region: region,
+      modifiedBy: modifiedBy,
+      userEmail: userEmail,
+      imageBytes: decodeNewBytes(_enc1Value),
+      image2Bytes: decodeNewBytes(_enc2Value),
+      readingImageBytes: decodeNewBytes(_readingValue),
     );
 
     if (!mounted) return;
@@ -1256,6 +1396,144 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
     );
   }
 
+  // Gene - Dec, 14, 2026: render the 3 required site photo slots when updating an existing LCP/NAP record
+  Widget _buildRequiredPhotosSection(BuildContext context, bool isDark) {
+    final pickFn =
+        widget.pickImageForTesting ?? ImageCaptureService.instance.pickAsDataUrl;
+    final largeText = (MediaQuery.textScalerOf(context).scale(16) / 16) > 1.2;
+    final missing = _missingRequiredPhotos();
+    final attachedCount = 3 - missing.length;
+    final badgeColor = attachedCount == 3
+        ? AppTheme.successInkOf(context)
+        : AppTheme.warningInkOf(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.photo_camera_outlined,
+              size: 20,
+              color: AppTheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'REQUIRED SITE PHOTOS',
+                style: context.text.labelSmall!.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$attachedCount / 3',
+                style: context.text.labelSmall!.copyWith(
+                  color: badgeColor,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'All 3 site photos are required when updating an existing LCP NAP record.',
+          style: context.text.bodySmall!.copyWith(
+            color: AppTheme.secondaryInkOf(context),
+          ),
+        ),
+        if (_isLoadingPhotos && _serverImages == null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppTheme.primary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Loading existing site photos...',
+                style: context.text.bodySmall!.copyWith(
+                  color: AppTheme.secondaryInkOf(context),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        GridView.count(
+          key: const ValueKey('lcp_nap_update_photos_grid'),
+          crossAxisCount: 2,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: largeText ? 0.72 : 0.98,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            PhotoCaptureTile(
+              key: const ValueKey('lcp_nap_update_photo_enc1'),
+              label: 'Enclosure Exterior',
+              hint: 'NAP Box Exterior',
+              icon: Icons.router_outlined,
+              value: _effectivePhotoValue(_enc1Value, _serverImages?.image),
+              pick: pickFn,
+              onChanged: (v) {
+                setState(() {
+                  _enc1Value = v;
+                  _errorMessage = null;
+                });
+              },
+            ),
+            PhotoCaptureTile(
+              key: const ValueKey('lcp_nap_update_photo_enc2'),
+              label: 'Enclosure Interior',
+              hint: 'Splicing Tray / Ports',
+              icon: Icons.cable_rounded,
+              value: _effectivePhotoValue(_enc2Value, _serverImages?.image2),
+              pick: pickFn,
+              onChanged: (v) {
+                setState(() {
+                  _enc2Value = v;
+                  _errorMessage = null;
+                });
+              },
+            ),
+            PhotoCaptureTile(
+              key: const ValueKey('lcp_nap_update_photo_reading'),
+              label: 'Optical Reading',
+              hint: 'OPM Power Capture',
+              icon: Icons.speed_rounded,
+              value: _effectivePhotoValue(
+                _readingValue,
+                _serverImages?.readingImage,
+              ),
+              pick: pickFn,
+              onChanged: (v) {
+                setState(() {
+                  _readingValue = v;
+                  _errorMessage = null;
+                });
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1341,6 +1619,7 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
           const Divider(height: 1),
           Flexible(
             child: ListView(
+              controller: _scrollController,
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               children: [
@@ -1448,6 +1727,11 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
                     ),
                   ),
                 ),
+                // Gene - Dec, 14, 2026: show required site photos only when updating an existing LCP/NAP record
+                if (!widget.isCreateMode) ...[
+                  const SizedBox(height: 16),
+                  _buildRequiredPhotosSection(context, isDark),
+                ],
               ],
             ),
           ),

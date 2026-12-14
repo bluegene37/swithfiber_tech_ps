@@ -2764,6 +2764,8 @@ class _LcpNapDetailScreenState extends State<LcpNapDetailScreen>
         locationService: widget.locationServiceForTesting,
         placeLookup: widget.placeLookupForTesting,
         reverseGeocodeForTesting: widget.reverseGeocodeForTesting,
+        // Gene - Dec, 14, 2026: pass fetched site photos to prefill required update slots
+        initialImages: _sitePhotos,
       ),
     );
 
@@ -2855,6 +2857,34 @@ class _LcpNapDetailScreenState extends State<LcpNapDetailScreen>
 
     if (!mounted) return;
 
+    // Gene - Dec, 14, 2026: require all 3 site photos before saving map pin updates on existing record
+    final missingPhotos = location.missingUpdatePhotos(
+      hasEnclosureExterior: _sitePhotos?.image?.hasImage ?? false,
+      hasEnclosureInterior: _sitePhotos?.image2?.hasImage ?? false,
+      hasOpticalReading: _sitePhotos?.readingImage?.hasImage ?? false,
+    );
+    if (missingPhotos.isNotEmpty) {
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded,
+                  color: Colors.white, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Please attach all required site photos before updating: ${missingPhotos.join(', ')}.',
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: AppTheme.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final user = AuthSignals.instance.currentUser.value;
     final modifiedBy = user != null
         ? (user.fullName.isNotEmpty ? user.fullName : user.username)
@@ -2925,6 +2955,8 @@ class _LcpNapDetailScreenState extends State<LcpNapDetailScreen>
         reverseGeocodeForTesting: widget.reverseGeocodeForTesting,
         allowEmptyCoordinates: true,
         sheetTitle: 'Edit LCP NAP Details',
+        // Gene - Dec, 14, 2026: pass fetched site photos to prefill required update slots
+        initialImages: _sitePhotos,
       ),
     );
 

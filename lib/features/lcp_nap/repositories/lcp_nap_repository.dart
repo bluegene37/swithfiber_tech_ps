@@ -1282,6 +1282,7 @@ class LcpNapRepository {
     String? region,
   }) async {
   */
+  /*
   // Gene - Nov, 11, 2026: Support editing LCP, NAP, LCPNAP site label, PortTotal capacity, address metadata, and GPS coordinates via PUT /LCPNapLocations/{id}, plus createLocation via POST /LCPNapLocations.
   Future<bool> updateLocationCoordinates({
     required int locationId,
@@ -1489,6 +1490,425 @@ class LcpNapRepository {
         barangay: barangay ?? location.barangay ?? baseLoc.barangay,
         city: city ?? location.city ?? baseLoc.city,
         region: region ?? location.region ?? baseLoc.region,
+        modifiedBy: resolvedModifiedBy,
+        userEmail: resolvedUserEmail,
+        modifiedDate: nowUtc,
+        isSynced: false,
+        updatedAt: DateTime.now(),
+      );
+      await _dao.insertOrUpdateLocation(updatedDto, synced: false);
+      return true;
+    }
+  }
+  */
+  // Gene - Dec, 14, 2026: support optional photo bytes in updateLocationCoordinates so update sheet uploads required photos
+  Future<bool> updateLocationCoordinates({
+    required int locationId,
+    required LcpNapDto location,
+    required String coordinates,
+    String? lcp,
+    String? nap,
+    String? lcpNap,
+    int? portTotal,
+    String? street,
+    String? barangay,
+    String? city,
+    String? region,
+    String? modifiedBy,
+    String? userEmail,
+    Uint8List? imageBytes,
+    Uint8List? image2Bytes,
+    Uint8List? readingImageBytes,
+  }) async {
+    final baseLoc = (await _dao.getLocationById(locationId)) ?? location;
+    final nowUtc = DateTime.now().toUtc();
+    final nowIso = nowUtc.toIso8601String();
+
+    final resolvedLcp =
+        (lcp != null && lcp.trim().isNotEmpty) ? lcp.trim() : location.lcp;
+    final resolvedNap =
+        (nap != null && nap.trim().isNotEmpty) ? nap.trim() : location.nap;
+    final resolvedLcpNap = (lcpNap != null && lcpNap.trim().isNotEmpty)
+        ? lcpNap.trim()
+        : ((lcp != null || nap != null)
+            ? '$resolvedLcp $resolvedNap'.trim()
+            : location.lcpNap);
+    final resolvedPortTotal = portTotal ?? location.portTotal;
+    final resolvedCoordinates = coordinates.trim().isNotEmpty
+        ? coordinates.trim()
+        : (location.coordinates ?? baseLoc.coordinates ?? '');
+    final resolvedModifiedBy =
+        modifiedBy ?? location.modifiedBy ?? baseLoc.modifiedBy ?? '1';
+    final resolvedUserEmail =
+        userEmail ?? location.userEmail ?? baseLoc.userEmail;
+    final resolvedStreet = street ?? location.street ?? baseLoc.street;
+    final resolvedBarangay = barangay ?? location.barangay ?? baseLoc.barangay;
+    final resolvedCity = city ?? location.city ?? baseLoc.city;
+    final resolvedRegion = region ?? location.region ?? baseLoc.region;
+
+    void cacheUpdatedBytes({
+      Uint8List? nextEnc1,
+      Uint8List? nextEnc2,
+      Uint8List? nextRead,
+      bool clear1 = false,
+      bool clear2 = false,
+      bool clearReading = false,
+    }) {
+      final hasNew = (nextEnc1 != null && nextEnc1.isNotEmpty) ||
+          (nextEnc2 != null && nextEnc2.isNotEmpty) ||
+          (nextRead != null && nextRead.isNotEmpty);
+      if (!hasNew && !clear1 && !clear2 && !clearReading) return;
+      final existingCache = _imagesCache[locationId];
+      _imagesCache[locationId] = LcpNapImagesDto(
+        image: clear1
+            ? null
+            : ((nextEnc1 != null && nextEnc1.isNotEmpty)
+                ? _buildImagesDtoFromBytes(enc1Bytes: nextEnc1).image
+                : (existingCache?.image ??
+                    _buildImagesDtoFromBytes(
+                      enc1Bytes: _resolvePhotoBytes(baseLoc.image),
+                    ).image)),
+        image2: clear2
+            ? null
+            : ((nextEnc2 != null && nextEnc2.isNotEmpty)
+                ? _buildImagesDtoFromBytes(enc2Bytes: nextEnc2).image2
+                : (existingCache?.image2 ??
+                    _buildImagesDtoFromBytes(
+                      enc2Bytes: _resolvePhotoBytes(baseLoc.image2),
+                    ).image2)),
+        readingImage: clearReading
+            ? null
+            : ((nextRead != null && nextRead.isNotEmpty)
+                ? _buildImagesDtoFromBytes(readingBytes: nextRead).readingImage
+                : (existingCache?.readingImage ??
+                    _buildImagesDtoFromBytes(
+                      readingBytes: _resolvePhotoBytes(baseLoc.readingImage),
+                    ).readingImage)),
+      );
+    }
+
+    if (_isReplicatedMode() && pendingAttachments != null) {
+      final stagedAttachments =
+          <({String slotName, String? filePath, bool deleteFlag})>[];
+      if (imageBytes != null && imageBytes.isNotEmpty) {
+        final savedPath = await PhotoStorageService.instance
+            .savePendingMediaBytes(imageBytes, extension: 'jpg');
+        stagedAttachments
+            .add((slotName: 'image', filePath: savedPath, deleteFlag: false));
+      }
+      if (image2Bytes != null && image2Bytes.isNotEmpty) {
+        final savedPath = await PhotoStorageService.instance
+            .savePendingMediaBytes(image2Bytes, extension: 'jpg');
+        stagedAttachments
+            .add((slotName: 'image2', filePath: savedPath, deleteFlag: false));
+      }
+      if (readingImageBytes != null && readingImageBytes.isNotEmpty) {
+        final savedPath = await PhotoStorageService.instance
+            .savePendingMediaBytes(readingImageBytes, extension: 'jpg');
+        stagedAttachments.add((
+          slotName: 'reading_image',
+          filePath: savedPath,
+          deleteFlag: false,
+        ));
+      }
+
+      cacheUpdatedBytes(
+        nextEnc1: imageBytes,
+        nextEnc2: image2Bytes,
+        nextRead: readingImageBytes,
+      );
+
+      final updatedOffline = baseLoc.copyWith(
+        lcp: resolvedLcp,
+        nap: resolvedNap,
+        lcpNap: resolvedLcpNap,
+        portTotal: resolvedPortTotal,
+        coordinates:
+            resolvedCoordinates.isNotEmpty ? resolvedCoordinates : null,
+        street: resolvedStreet,
+        barangay: resolvedBarangay,
+        city: resolvedCity,
+        region: resolvedRegion,
+        modifiedBy: resolvedModifiedBy,
+        userEmail: resolvedUserEmail,
+        modifiedDate: nowUtc,
+        isSynced: false,
+        updatedAt: DateTime.now(),
+      );
+      final entityKey = baseLoc.rowId;
+
+      Future<void> writeAtomic(SqliteWriteContext? tx) async {
+        if (tx != null) {
+          await _dao.insertOrUpdateLocationInTx(
+            tx,
+            updatedOffline,
+            synced: false,
+            omitPhotoColumns: true,
+          );
+          for (final item in stagedAttachments) {
+            await pendingAttachments!.upsertInTx(
+              tx,
+              entityType: 'lcp_nap_locations',
+              entityId: entityKey,
+              slotName: item.slotName,
+              filePath: item.filePath,
+              deleteFlag: item.deleteFlag,
+            );
+          }
+        } else {
+          await _dao.insertOrUpdateLocation(
+            updatedOffline,
+            synced: false,
+            omitPhotoColumns: true,
+          );
+          for (final item in stagedAttachments) {
+            await pendingAttachments!.upsert(
+              entityType: 'lcp_nap_locations',
+              entityId: entityKey,
+              slotName: item.slotName,
+              filePath: item.filePath,
+              deleteFlag: item.deleteFlag,
+            );
+          }
+        }
+      }
+
+      if (runInTransaction != null) {
+        await runInTransaction!((tx) => writeAtomic(tx));
+      } else {
+        await writeAtomic(null);
+      }
+      return true;
+    }
+
+    // If this row was created offline (negative temporary ID) or replicated PowerSync mode is active,
+    // write locally so PowerSync ps_crud / syncPendingLocations handles the upload.
+    if (locationId < 0 || _isReplicatedMode()) {
+      final savedImg1 = (imageBytes != null && imageBytes.isNotEmpty)
+          ? await _persistPhotoSlotLocally(locationId, 'enc1', imageBytes)
+          : baseLoc.image;
+      final savedImg2 = (image2Bytes != null && image2Bytes.isNotEmpty)
+          ? await _persistPhotoSlotLocally(locationId, 'enc2', image2Bytes)
+          : baseLoc.image2;
+      final savedReading =
+          (readingImageBytes != null && readingImageBytes.isNotEmpty)
+              ? await _persistPhotoSlotLocally(
+                  locationId, 'reading', readingImageBytes)
+              : baseLoc.readingImage;
+
+      cacheUpdatedBytes(
+        nextEnc1: imageBytes,
+        nextEnc2: image2Bytes,
+        nextRead: readingImageBytes,
+      );
+
+      final updatedOffline = baseLoc.copyWith(
+        lcp: resolvedLcp,
+        nap: resolvedNap,
+        lcpNap: resolvedLcpNap,
+        portTotal: resolvedPortTotal,
+        coordinates:
+            resolvedCoordinates.isNotEmpty ? resolvedCoordinates : null,
+        street: resolvedStreet,
+        barangay: resolvedBarangay,
+        city: resolvedCity,
+        region: resolvedRegion,
+        image: savedImg1,
+        image2: savedImg2,
+        readingImage: savedReading,
+        modifiedBy: resolvedModifiedBy,
+        userEmail: resolvedUserEmail,
+        modifiedDate: nowUtc,
+        isSynced: false,
+        updatedAt: DateTime.now(),
+      );
+      await _dao.insertOrUpdateLocation(updatedOffline, synced: false);
+      if (!_isReplicatedMode()) {
+        unawaited(syncPendingLocations());
+      }
+      return true;
+    }
+
+    final hasLocalAny = _resolvePhotoBytes(baseLoc.image) != null ||
+        _resolvePhotoBytes(baseLoc.image2) != null ||
+        _resolvePhotoBytes(baseLoc.readingImage) != null ||
+        baseLoc.image == '' ||
+        baseLoc.image2 == '' ||
+        baseLoc.readingImage == '';
+
+    if (!_imagesCache.containsKey(locationId) &&
+        !hasLocalAny &&
+        (baseLoc.modifiedDate != null || location.modifiedDate != null) &&
+        !ApiClient.isNetworkBlocked) {
+      try {
+        await getLcpNapLocationImages(locationId);
+      } catch (_) {}
+    }
+
+    final clear1 = !baseLoc.isSynced &&
+        baseLoc.image == '' &&
+        (imageBytes == null || imageBytes.isEmpty);
+    final clear2 = !baseLoc.isSynced &&
+        baseLoc.image2 == '' &&
+        (image2Bytes == null || image2Bytes.isEmpty);
+    final clearReading = !baseLoc.isSynced &&
+        baseLoc.readingImage == '' &&
+        (readingImageBytes == null || readingImageBytes.isEmpty);
+
+    final finalEnc1 = (imageBytes != null && imageBytes.isNotEmpty)
+        ? imageBytes
+        : (clear1
+            ? null
+            : (_resolvePhotoBytes(baseLoc.image) ??
+                _imagesCache[locationId]?.image?.bytes));
+    final finalEnc2 = (image2Bytes != null && image2Bytes.isNotEmpty)
+        ? image2Bytes
+        : (clear2
+            ? null
+            : (_resolvePhotoBytes(baseLoc.image2) ??
+                _imagesCache[locationId]?.image2?.bytes));
+    final finalReading =
+        (readingImageBytes != null && readingImageBytes.isNotEmpty)
+            ? readingImageBytes
+            : (clearReading
+                ? null
+                : (_resolvePhotoBytes(baseLoc.readingImage) ??
+                    _imagesCache[locationId]?.readingImage?.bytes));
+
+    final savedImg1 = (imageBytes != null && imageBytes.isNotEmpty)
+        ? await _persistPhotoSlotLocally(locationId, 'enc1', imageBytes)
+        : null;
+    final savedImg2 = (image2Bytes != null && image2Bytes.isNotEmpty)
+        ? await _persistPhotoSlotLocally(locationId, 'enc2', image2Bytes)
+        : null;
+    final savedReading =
+        (readingImageBytes != null && readingImageBytes.isNotEmpty)
+            ? await _persistPhotoSlotLocally(
+                locationId, 'reading', readingImageBytes)
+            : null;
+
+    try {
+      final queryParams = <String, dynamic>{
+        'LCP': resolvedLcp,
+        'NAP': resolvedNap,
+        'LCPNAP': resolvedLcpNap,
+        'PortTotal': resolvedPortTotal,
+        if (resolvedCoordinates.isNotEmpty) 'Coordinates': resolvedCoordinates,
+        if (resolvedStreet != null) 'Street': resolvedStreet,
+        if (resolvedBarangay != null) 'Barangay': resolvedBarangay,
+        if (resolvedCity != null) 'City': resolvedCity,
+        if (resolvedRegion != null) 'Region': resolvedRegion,
+        'ModifiedBy': resolvedModifiedBy,
+        if (resolvedUserEmail != null && resolvedUserEmail.trim().isNotEmpty)
+          'UserEmail': resolvedUserEmail.trim(),
+      };
+
+      final map = <String, dynamic>{
+        'LCP': resolvedLcp,
+        'NAP': resolvedNap,
+        'LCPNAP': resolvedLcpNap,
+        'PortTotal': resolvedPortTotal.toString(),
+        'Coordinates': resolvedCoordinates,
+        if (resolvedStreet != null) 'Street': resolvedStreet,
+        if (resolvedBarangay != null) 'Barangay': resolvedBarangay,
+        if (resolvedCity != null) 'City': resolvedCity,
+        if (resolvedRegion != null) 'Region': resolvedRegion,
+        'ModifiedBy': resolvedModifiedBy,
+        'ModifiedDate': nowIso,
+        if (resolvedUserEmail != null && resolvedUserEmail.trim().isNotEmpty)
+          'UserEmail': resolvedUserEmail.trim(),
+      };
+
+      if (clear1) {
+        map['Image'] = MultipartFile.fromBytes(<int>[], filename: '');
+      } else if (finalEnc1 != null && finalEnc1.isNotEmpty) {
+        map['Image'] = MultipartFile.fromBytes(finalEnc1, filename: 'image.jpg');
+      }
+
+      if (clear2) {
+        map['Image2'] = MultipartFile.fromBytes(<int>[], filename: '');
+      } else if (finalEnc2 != null && finalEnc2.isNotEmpty) {
+        map['Image2'] =
+            MultipartFile.fromBytes(finalEnc2, filename: 'image2.jpg');
+      }
+
+      if (clearReading) {
+        map['ReadingImage'] = MultipartFile.fromBytes(<int>[], filename: '');
+      } else if (finalReading != null && finalReading.isNotEmpty) {
+        map['ReadingImage'] =
+            MultipartFile.fromBytes(finalReading, filename: 'readingImage.jpg');
+      }
+
+      final formData = FormData.fromMap(map);
+      final response = await _api.put(
+        '/LCPNapLocations/$locationId',
+        data: formData,
+        queryParameters: queryParams,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+
+      final isSuccess =
+          response.statusCode == 200 || response.statusCode == 204;
+      if (isSuccess) {
+        cacheUpdatedBytes(
+          nextEnc1: finalEnc1,
+          nextEnc2: finalEnc2,
+          nextRead: finalReading,
+          clear1: clear1,
+          clear2: clear2,
+          clearReading: clearReading,
+        );
+        final updatedDto = baseLoc.copyWith(
+          lcp: resolvedLcp,
+          nap: resolvedNap,
+          lcpNap: resolvedLcpNap,
+          portTotal: resolvedPortTotal,
+          coordinates:
+              resolvedCoordinates.isNotEmpty ? resolvedCoordinates : null,
+          street: resolvedStreet,
+          barangay: resolvedBarangay,
+          city: resolvedCity,
+          region: resolvedRegion,
+          image: savedImg1,
+          image2: savedImg2,
+          readingImage: savedReading,
+          clearImage: clear1 && savedImg1 == null,
+          clearImage2: clear2 && savedImg2 == null,
+          clearReadingImage: clearReading && savedReading == null,
+          modifiedDate: nowUtc,
+          isSynced: true,
+          updatedAt: DateTime.now(),
+        );
+        await _dao.insertOrUpdateLocation(updatedDto, synced: true);
+      }
+      return isSuccess;
+    } catch (e) {
+      if (_isHardClientError(e)) {
+        return false;
+      }
+      cacheUpdatedBytes(
+        nextEnc1: finalEnc1,
+        nextEnc2: finalEnc2,
+        nextRead: finalReading,
+        clear1: clear1,
+        clear2: clear2,
+        clearReading: clearReading,
+      );
+      // Local optimistic fallback when offline (preserving any queued offline photos)
+      final updatedDto = baseLoc.copyWith(
+        lcp: resolvedLcp,
+        nap: resolvedNap,
+        lcpNap: resolvedLcpNap,
+        portTotal: resolvedPortTotal,
+        coordinates:
+            resolvedCoordinates.isNotEmpty ? resolvedCoordinates : null,
+        street: resolvedStreet,
+        barangay: resolvedBarangay,
+        city: resolvedCity,
+        region: resolvedRegion,
+        image: savedImg1,
+        image2: savedImg2,
+        readingImage: savedReading,
         modifiedBy: resolvedModifiedBy,
         userEmail: resolvedUserEmail,
         modifiedDate: nowUtc,

@@ -1,6 +1,7 @@
 // Gene - Oct 31, 2026: Comprehensive tests for LCP NAP Location Mapping, GPS acquisition, Map Pinning, and coordinate update flows.
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/daos/lcp_nap_dao.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
 import 'package:swithfiber_tech_ps/core/services/location_service.dart';
+import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/features/lcp_nap/models/lcp_nap_model.dart';
 import 'package:swithfiber_tech_ps/features/lcp_nap/models/lcp_nap_images_model.dart';
@@ -472,7 +474,27 @@ void main() {
             locationId: 99,
             signals: signals,
             tileProvider: _OfflineTileProvider(),
+            /*
             initialImagesForTesting: const LcpNapImagesDto(),
+            */
+            // Gene - Dec, 14, 2026: seed all 3 required site photos so mini-map pin update saves
+            initialImagesForTesting: const LcpNapImagesDto(
+              image: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+              image2: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+              readingImage: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+            ),
           ),
         ),
       );
@@ -522,7 +544,27 @@ void main() {
             locationId: 77,
             signals: signals,
             tileProvider: _OfflineTileProvider(),
+            /*
             initialImagesForTesting: const LcpNapImagesDto(),
+            */
+            // Gene - Dec, 14, 2026: seed all 3 required site photos so mini-map pin update saves
+            initialImagesForTesting: const LcpNapImagesDto(
+              image: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+              image2: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+              readingImage: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+            ),
           ),
         ),
       );
@@ -573,7 +615,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      /*
       expect(find.text('Create LCP NAP Location'), findsWidgets);
+      */
+      // Gene - Dec, 14, 2026: verify create sheet hides and does not require site photos
+      expect(find.text('Create LCP NAP Location'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('lcp_nap_update_photos_grid')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('inputLcp')), findsOneWidget);
       expect(find.byKey(const ValueKey('inputNap')), findsOneWidget);
       expect(find.byKey(const ValueKey('inputLcpNap')), findsOneWidget);
@@ -902,7 +952,27 @@ void main() {
             locationId: 202,
             signals: signals,
             tileProvider: _OfflineTileProvider(),
+            /*
             initialImagesForTesting: const LcpNapImagesDto(),
+            */
+            // Gene - Dec, 14, 2026: seed all 3 required site photos so mini-map pin update saves
+            initialImagesForTesting: const LcpNapImagesDto(
+              image: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+              image2: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+              readingImage: LcpNapImageFileDto(
+                fileContents:
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+                contentType: 'image/png',
+              ),
+            ),
             locationServiceForTesting: fakeLocationService,
             reverseGeocodeForTesting: (_, __) async => [
               const geo.Placemark(
@@ -1021,6 +1091,237 @@ void main() {
           closeTo(14.586200, 0.0001));
       expect(map.mapController!.camera.center.longitude,
           closeTo(121.061800, 0.0001));
+    });
+
+    // Gene - Dec, 14, 2026: verify update sheet requires all 3 site photos while create stays photo-optional
+    testWidgets(
+        'LcpNapLocationPickerSheet update mode requires all 3 photos and uploads them once attached',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final tempDir = Directory.systemTemp.createTempSync('lcp_nap_upd_test_');
+      PhotoStorageService.instance.setDirectoryForTesting(tempDir);
+      addTearDown(() {
+        PhotoStorageService.instance.setDirectoryForTesting(null);
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      const samplePng =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+      final loc = LcpNapDto(
+        id: 210,
+        lcp: 'LCP 30',
+        nap: 'NAP 01',
+        lcpNap: 'LCP 30 NAP 01',
+        portTotal: 16,
+        coordinates: '14.500000, 121.100000',
+      );
+      await tester.runAsync(() async {
+        await dao.insertOrUpdateLocation(loc);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+
+      var poppedTrue = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () async {
+                  final res = await showModalBottomSheet<bool>(
+                    context: ctx,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => LcpNapLocationPickerSheet(
+                      location: loc,
+                      signals: signals,
+                      tileProvider: _OfflineTileProvider(),
+                      pickImageForTesting: (_) async => samplePng,
+                    ),
+                  );
+                  poppedTrue = res == true;
+                },
+                child: const Text('Open Edit'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Edit'));
+      await tester.pumpAndSettle();
+
+      // Gene - Dec, 14, 2026: target the sheet's outer ListView scrollable instead of .last so the inner photo GridView never steals the finder
+      // final sheetScroller = find.byType(Scrollable).last;
+      final sheetScroller = find
+          .descendant(
+            of: find.byType(LcpNapLocationPickerSheet),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final photosGrid =
+          find.byKey(const ValueKey('lcp_nap_update_photos_grid'));
+      await tester.scrollUntilVisible(
+        photosGrid,
+        200,
+        scrollable: sheetScroller,
+      );
+      await tester.pumpAndSettle();
+
+      expect(photosGrid, findsOneWidget);
+      expect(find.text('0 / 3'), findsOneWidget);
+
+      // Saving with 0 photos must block and list all 3 missing slots
+      await tester.tap(find.byKey(const ValueKey('btnSaveLocation')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Please attach all required site photos before updating: Enclosure Exterior, Enclosure Interior, Optical Power Reading.',
+        ),
+        findsOneWidget,
+      );
+      expect(poppedTrue, isFalse);
+
+      Future<void> captureSlot(String keyName) async {
+        final tile = find.byKey(ValueKey(keyName));
+        await tester.scrollUntilVisible(
+          tile,
+          200,
+          scrollable: sheetScroller,
+        );
+        await tester.ensureVisible(tile);
+        await tester.pump();
+        await tester.tap(tile);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text('Take photo with GPS'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // Attach first 2 photos -> still blocked mentioning Optical Power Reading
+      await captureSlot('lcp_nap_update_photo_enc1');
+      await captureSlot('lcp_nap_update_photo_enc2');
+      await tester.scrollUntilVisible(
+        photosGrid,
+        -200,
+        scrollable: sheetScroller,
+      );
+      await tester.pump();
+      expect(find.text('2 / 3'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('btnSaveLocation')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Please attach all required site photos before updating: Optical Power Reading.',
+        ),
+        findsOneWidget,
+      );
+      expect(poppedTrue, isFalse);
+
+      // Attach 3rd photo -> Save succeeds
+      await captureSlot('lcp_nap_update_photo_reading');
+      await tester.scrollUntilVisible(
+        photosGrid,
+        -200,
+        scrollable: sheetScroller,
+      );
+      await tester.pump();
+      expect(find.text('3 / 3'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('btnSaveLocation')));
+      for (var i = 0; i < 60 && !poppedTrue; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(poppedTrue, isTrue);
+
+      final updated = await tester.runAsync(() => dao.getLocationById(210));
+      expect(updated, isNotNull);
+      expect(updated!.missingUpdatePhotos(), isEmpty);
+    });
+
+    // Gene - Dec, 14, 2026: verify detail mini-map pin save blocks when site photos are missing
+    testWidgets(
+        'LcpNapDetailScreen mini-map pin save blocks update when required photos are missing',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      FlutterSecureStorage.setMockInitialValues({});
+      final adapter = _RecordingAdapter();
+      final dio = ApiClient.instance.dio;
+      final originalAdapter = dio.httpClientAdapter;
+      ApiClient.blockNetworkForTesting = false;
+      dio.httpClientAdapter = adapter;
+      addTearDown(() {
+        ApiClient.blockNetworkForTesting = true;
+        dio.httpClientAdapter = originalAdapter;
+      });
+
+      final unphotographedLoc = LcpNapDto(
+        id: 211,
+        lcp: 'LCP 31',
+        nap: 'NAP 01',
+        lcpNap: 'LCP 31 NAP 01',
+        coordinates: '14.500000, 121.100000',
+      );
+      await tester.runAsync(() async {
+        await dao.insertOrUpdateLocation(unphotographedLoc);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: LcpNapDetailScreen(
+            locationId: 211,
+            signals: signals,
+            tileProvider: _OfflineTileProvider(),
+            initialImagesForTesting: const LcpNapImagesDto(),
+            locationServiceForTesting:
+                _FakeLocationService(fakePosition: samplePosition),
+            reverseGeocodeForTesting: (_, __) async => const [],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('detailMiniMapTapArea')));
+      await tester.tap(find.byKey(const ValueKey('detailMiniMapTapArea')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('fabCenterGps')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('btnConfirmPinLocation')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Please attach all required site photos before updating: Enclosure Exterior, Enclosure Interior, Optical Power Reading.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        adapter.captured
+            .any((r) => r.method == 'PUT' && r.path == '/LCPNapLocations/211'),
+        isFalse,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
   });
 }

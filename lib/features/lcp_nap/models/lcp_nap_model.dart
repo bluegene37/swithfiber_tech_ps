@@ -93,6 +93,25 @@ class LcpNapDto {
   /// Whether this site can be shown as a pin on the map.
   bool get isMappable => latLng != null;
 
+  // Gene - Dec, 14, 2026: list missing LCP/NAP site photos required when updating an existing record
+  List<String> missingUpdatePhotos({
+    bool hasEnclosureExterior = false,
+    bool hasEnclosureInterior = false,
+    bool hasOpticalReading = false,
+  }) {
+    final hasEnc1 =
+        hasEnclosureExterior || (image?.trim().isNotEmpty ?? false);
+    final hasEnc2 =
+        hasEnclosureInterior || (image2?.trim().isNotEmpty ?? false);
+    final hasRead =
+        hasOpticalReading || (readingImage?.trim().isNotEmpty ?? false);
+    return <String>[
+      if (!hasEnc1) 'Enclosure Exterior',
+      if (!hasEnc2) 'Enclosure Interior',
+      if (!hasRead) 'Optical Power Reading',
+    ];
+  }
+
   factory LcpNapDto.fromJson(Map<String, dynamic> json) {
     final lcpStr = json['lcp']?.toString().trim() ?? '';
     final napStr = json['nap']?.toString().trim() ?? '';
