@@ -63,6 +63,8 @@ class ServiceOrderImagesDto {
   final ServiceOrderImageFileDto? image1;
   final ServiceOrderImageFileDto? image2;
   final ServiceOrderImageFileDto? image3;
+  // Gene - Dec, 14, 2026: add image4 slot for SO Speed Test in GetServiceOrderImage
+  final ServiceOrderImageFileDto? image4;
   final ServiceOrderImageFileDto? houseFrontPicture;
   // Gene - Dec, 14, 2026: support optional landmark image in GetServiceOrderImage payload
   final ServiceOrderImageFileDto? landmarkImage;
@@ -76,11 +78,22 @@ class ServiceOrderImagesDto {
     this.houseFrontPicture,
   });
   */
+  /*
   const ServiceOrderImagesDto({
     this.clientSignature,
     this.image1,
     this.image2,
     this.image3,
+    this.houseFrontPicture,
+    this.landmarkImage,
+  });
+  */
+  const ServiceOrderImagesDto({
+    this.clientSignature,
+    this.image1,
+    this.image2,
+    this.image3,
+    this.image4,
     this.houseFrontPicture,
     this.landmarkImage,
   });
@@ -115,6 +128,7 @@ class ServiceOrderImagesDto {
           parseFile(json['houseFrontPictureFile'] ?? json['houseFrontPicture']),
     );
     */
+    /*
     return ServiceOrderImagesDto(
       clientSignature:
           parseFile(json['clientSignatureFile'] ?? json['clientSignature']),
@@ -132,8 +146,28 @@ class ServiceOrderImagesDto {
             json['landmarkPicture'],
       ),
     );
+    */
+    return ServiceOrderImagesDto(
+      clientSignature:
+          parseFile(json['clientSignatureFile'] ?? json['clientSignature']),
+      image1: parseFile(json['image1File'] ?? json['image1']),
+      image2: parseFile(json['image2File'] ?? json['image2']),
+      image3: parseFile(json['image3File'] ?? json['image3']),
+      image4: parseFile(json['image4File'] ?? json['image4']),
+      houseFrontPicture:
+          parseFile(json['houseFrontPictureFile'] ?? json['houseFrontPicture']),
+      landmarkImage: parseFile(
+        json['installationLandmarkFile'] ??
+            json['installationLandmark'] ??
+            json['landmarkImageFile'] ??
+            json['landmarkImage'] ??
+            json['landmarkPictureFile'] ??
+            json['landmarkPicture'],
+      ),
+    );
   }
 
+  /*
   Map<String, dynamic> toJson() => {
         if (clientSignature != null)
           'clientSignatureFile': clientSignature!.toJson(),
@@ -145,13 +179,36 @@ class ServiceOrderImagesDto {
         if (landmarkImage != null)
           'landmarkImageFile': landmarkImage!.toJson(),
       };
+  */
+  Map<String, dynamic> toJson() => {
+        if (clientSignature != null)
+          'clientSignatureFile': clientSignature!.toJson(),
+        if (image1 != null) 'image1File': image1!.toJson(),
+        if (image2 != null) 'image2File': image2!.toJson(),
+        if (image3 != null) 'image3File': image3!.toJson(),
+        if (image4 != null) 'image4File': image4!.toJson(),
+        if (houseFrontPicture != null)
+          'houseFrontPictureFile': houseFrontPicture!.toJson(),
+        if (landmarkImage != null)
+          'landmarkImageFile': landmarkImage!.toJson(),
+      };
 
   /// True if any of the photo proofs or signature contain image data.
+  /*
   bool get hasAnyPhoto =>
       (clientSignature?.hasImage ?? false) ||
       (image1?.hasImage ?? false) ||
       (image2?.hasImage ?? false) ||
       (image3?.hasImage ?? false) ||
+      (houseFrontPicture?.hasImage ?? false) ||
+      (landmarkImage?.hasImage ?? false);
+  */
+  bool get hasAnyPhoto =>
+      (clientSignature?.hasImage ?? false) ||
+      (image1?.hasImage ?? false) ||
+      (image2?.hasImage ?? false) ||
+      (image3?.hasImage ?? false) ||
+      (image4?.hasImage ?? false) ||
       (houseFrontPicture?.hasImage ?? false) ||
       (landmarkImage?.hasImage ?? false);
 }
