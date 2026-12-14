@@ -1112,6 +1112,33 @@ class ServiceOrderDto {
     return '';
   }
 
+  // Gene - Dec, 14, 2026: resolve optional landmark image from rawJson without duplicating house front
+  String? get landmarkImage {
+    final raw = rawJson?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      const keys = <String>[
+        'installationLandmark',
+        'installation_landmark',
+        'landmarkImage',
+        'landmark_image',
+        'landmarkPicture',
+        'landmark_picture',
+        'landmark',
+      ];
+      final house = houseFrontPicture?.trim();
+      for (final key in keys) {
+        final v = decoded[key]?.toString().trim();
+        if (v == null || v.isEmpty || v == '0') continue;
+        if (house != null && v == house) continue;
+        return v;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   // Gene - Oct 12, 2026: Added concernRemarks and supportRemarks getters from payload.
   String? get concernRemarks {
     if (rawJson == null) return null;

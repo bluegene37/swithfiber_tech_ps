@@ -885,6 +885,18 @@ class JobOrderDto {
       _rawText('installationLandmark') ??
       houseFront;
 
+  // Gene - Dec, 14, 2026: resolve dedicated landmark photo without falling back to houseFront
+  String? get installationLandmarkImage {
+    final val = _cleanValue(_installationLandmark) ??
+        _rawText('installationLandmark') ??
+        _rawText('installation_landmark') ??
+        _rawText('landmarkImage') ??
+        _rawText('landmark_image');
+    if (val == null) return null;
+    if (val.trim() == houseFront?.trim()) return null;
+    return val;
+  }
+
   /// Human notes or landmark instructions for locating the site.
   // Gene - Dec, 2, 2026: prefer dedicated landmark fields and drop placeholder "Online Application" remarks
   String? get landmarkRemarks {

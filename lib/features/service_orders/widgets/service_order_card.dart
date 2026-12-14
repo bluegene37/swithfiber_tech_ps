@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 // Gene - Nov, 29, 2026: Added services.dart for Copy contact clipboard parity with Job Orders.
@@ -11,17 +13,21 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 // Gene - Dec, 14, 2026: import confirm dialog for Failed confirmation on SO card
 import '../../../core/widgets/adaptive_dialogs.dart';
+import '../../../core/widgets/order_reference_photos_strip.dart';
 import '../../../core/widgets/status_rail_row.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingBar for Service Order Start/Finish lifecycle buttons on list cards.
 import '../../../core/database/models/work_clock_session.dart';
 import '../../../core/widgets/work_timing_bar.dart';
 import '../../work_clocks/widgets/order_clock_history_sheet.dart';
+import '../../jobs/models/job_order_images_model.dart';
+import '../../jobs/models/job_order_model.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
 // Gene - Dec, 13, 2026: import team assignment badge and TeamsSignals for SO card header badges
 import '../../teams/models/team_models.dart';
 import '../../teams/signals/teams_signals.dart';
 import '../../teams/widgets/assignment_widgets.dart';
+import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import '../screens/service_order_detail_screen.dart';
 import '../signals/service_orders_signals.dart';
@@ -621,10 +627,150 @@ class ServiceOrderCard extends StatefulWidget {
 
 class _ServiceOrderCardState extends State<ServiceOrderCard> {
   bool _isExpanded = false;
+  // Gene - Dec, 14, 2026: lazily load SO and matching JO reference photos on dropdown expand
+  ServiceOrderImagesDto? _serverImages;
+  JobOrderImagesDto? _matchingJobImages;
+  bool _loadingImages = false;
+  bool _imagesLoaded = false;
+
+  ServiceOrderDto _currentOrder() =>
+      widget.signals.allOrders.value
+          .where((o) => o.id == widget.order.id)
+          .firstOrNull ??
+      widget.order;
+
+  JobOrderDto? _findMatchingJob(ServiceOrderDto order) {
+    final jobs = widget.jobsSignals?.allJobs.value;
+    if (jobs == null || jobs.isEmpty) return null;
+
+    final radiusUser = order.radiusUsername.trim().toLowerCase();
+    if (radiusUser.isNotEmpty) {
+      for (final job in jobs) {
+        final jobUser = job.username?.trim().toLowerCase() ?? '';
+        if (jobUser.isNotEmpty && jobUser == radiusUser) {
+          return job;
+        }
+      }
+    }
+
+    final sn = order.routerModemSN?.trim().toLowerCase() ?? '';
+    if (sn.isNotEmpty) {
+      for (final job in jobs) {
+        final jobSn = job.modemRouterSN?.trim().toLowerCase() ?? '';
+        if (jobSn.isNotEmpty && jobSn == sn) {
+          return job;
+        }
+      }
+    }
+
+    final acct = order.accountNumber.trim().toLowerCase();
+    if (acct.isNotEmpty) {
+      for (final job in jobs) {
+        final ticket = job.ticketNumber.trim().toLowerCase();
+        final appId = job.applicationId?.trim().toLowerCase() ?? '';
+        if (acct == ticket || (appId.isNotEmpty && acct == appId)) {
+          return job;
+        }
+      }
+    }
+
+    final name = order.fullName.trim().toLowerCase();
+    final addr = order.address.trim().toLowerCase();
+    if (name.isNotEmpty && addr.isNotEmpty) {
+      for (final job in jobs) {
+        if (job.customerName.trim().toLowerCase() == name &&
+            job.address.trim().toLowerCase() == addr) {
+          return job;
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _loadReferenceImages(ServiceOrderDto order) async {
+    if (_loadingImages) return;
+    final matchingJob = _findMatchingJob(order);
+    final rawHouse = order.houseFrontPicture?.trim() ?? '';
+    final rawLandmark = order.landmarkImage?.trim() ?? '';
+    final needSoFetch = !widget.signals.isOrderNotAssigned(order.id) &&
+        (!OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawHouse) ||
+            (rawLandmark.isNotEmpty &&
+                !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                    rawLandmark)));
+    final needJobFetch = matchingJob != null &&
+        widget.jobsSignals != null &&
+        !widget.jobsSignals!.isJobNotAssigned(matchingJob.id) &&
+        (!OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                matchingJob.houseFront) ||
+            (matchingJob.installationLandmarkImage != null &&
+                !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                    matchingJob.installationLandmarkImage)));
+
+    if (!needSoFetch && !needJobFetch) {
+      if (mounted) {
+        setState(() => _imagesLoaded = true);
+      }
+      return;
+    }
+
+    if (mounted) setState(() => _loadingImages = true);
+    try {
+      ServiceOrderImagesDto? soImages;
+      if (needSoFetch) {
+        soImages = await widget.signals.getServiceOrderImages(order.id);
+      }
+      JobOrderImagesDto? joImages;
+      final stillMissingLandmark = (soImages?.landmarkImage?.bytes == null) &&
+          !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawLandmark);
+      final stillMissingHouse =
+          (soImages?.houseFrontPicture?.bytes == null) &&
+              !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawHouse);
+      if (needJobFetch && (stillMissingLandmark || stillMissingHouse)) {
+        joImages =
+            await widget.jobsSignals!.getJobOrderImages(matchingJob.id);
+      }
+      if (mounted) {
+        setState(() {
+          if (soImages != null) _serverImages = soImages;
+          if (joImages != null) _matchingJobImages = joImages;
+          _imagesLoaded = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _imagesLoaded = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingImages = false);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ServiceOrderCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order.id != widget.order.id ||
+        oldWidget.order.updatedAt != widget.order.updatedAt) {
+      _serverImages = null;
+      _matchingJobImages = null;
+      _imagesLoaded = false;
+      if (_isExpanded) {
+        unawaited(_loadReferenceImages(_currentOrder()));
+      }
+    }
+  }
 
   void _toggleExpanded() {
     widget.signals.markOrderAsRead(widget.order.id);
+    /*
     setState(() => _isExpanded = !_isExpanded);
+    */
+    final nextExpanded = !_isExpanded;
+    setState(() => _isExpanded = nextExpanded);
+    if (nextExpanded && !_imagesLoaded && !_loadingImages) {
+      unawaited(_loadReferenceImages(_currentOrder()));
+    }
   }
 
   /*
@@ -1186,6 +1332,34 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                             ? 'Tap Start Again to view address & contact'
                             : 'Start record to view address & contact',
                   ),
+                // Gene - Dec, 14, 2026: show Front of House and Land Mark photos whenever SO dropdown is expanded
+                () {
+                  final matchingJob = _findMatchingJob(order);
+                  final landmarkValue =
+                      order.landmarkImage ?? matchingJob?.installationLandmarkImage;
+                  final landmarkBytes = _serverImages?.landmarkImage?.bytes ??
+                      _matchingJobImages?.installationLandmark?.bytes;
+                  final houseFrontValue =
+                      (order.houseFrontPicture?.trim().isNotEmpty == true)
+                          ? order.houseFrontPicture
+                          : matchingJob?.houseFront;
+                  final houseFrontBytes =
+                      _serverImages?.houseFrontPicture?.bytes ??
+                          _matchingJobImages?.houseFront?.bytes;
+                  return OrderReferencePhotosStrip(
+                    key: ValueKey('service_order_reference_photos_${order.id}'),
+                    landmarkCardKey:
+                        ValueKey('service_order_landmark_photo_${order.id}'),
+                    houseFrontCardKey:
+                        ValueKey('service_order_house_front_photo_${order.id}'),
+                    landmarkValue: landmarkValue,
+                    landmarkBytes: landmarkBytes,
+                    houseFrontValue: houseFrontValue,
+                    houseFrontBytes: houseFrontBytes,
+                    isLoading: _loadingImages,
+                    allowExternalNavigation: !isActionLocked,
+                  );
+                }(),
               ],
             )
           : null,

@@ -60,7 +60,10 @@ class JobOrderImagesDto {
   final JobOrderImageFileDto? routerReadingImage;
   final JobOrderImageFileDto? portLabelImage;
   final JobOrderImageFileDto? houseFront;
+  // Gene - Dec, 14, 2026: support installation landmark image in GetJobOrderImage payload
+  final JobOrderImageFileDto? installationLandmark;
 
+  /*
   const JobOrderImagesDto({
     this.setupImage,
     this.clientSignature,
@@ -69,6 +72,17 @@ class JobOrderImagesDto {
     this.routerReadingImage,
     this.portLabelImage,
     this.houseFront,
+  });
+  */
+  const JobOrderImagesDto({
+    this.setupImage,
+    this.clientSignature,
+    this.signedContractImage,
+    this.boxReadingImage,
+    this.routerReadingImage,
+    this.portLabelImage,
+    this.houseFront,
+    this.installationLandmark,
   });
 
   factory JobOrderImagesDto.fromJson(Map<String, dynamic> json) {
@@ -90,6 +104,7 @@ class JobOrderImagesDto {
       return null;
     }
 
+    /*
     return JobOrderImagesDto(
       setupImage: parseFile(json['setupImageFile'] ?? json['setupImage']),
       clientSignature:
@@ -103,6 +118,27 @@ class JobOrderImagesDto {
       portLabelImage:
           parseFile(json['portLabelImageFile'] ?? json['portLabelImage']),
       houseFront: parseFile(json['houseFrontFile'] ?? json['houseFront']),
+    );
+    */
+    return JobOrderImagesDto(
+      setupImage: parseFile(json['setupImageFile'] ?? json['setupImage']),
+      clientSignature:
+          parseFile(json['clientSignatureFile'] ?? json['clientSignature']),
+      signedContractImage: parseFile(
+          json['signedContractImageFile'] ?? json['signedContractImage']),
+      boxReadingImage:
+          parseFile(json['boxReadingImageFile'] ?? json['boxReadingImage']),
+      routerReadingImage: parseFile(
+          json['routerReadingImageFile'] ?? json['routerReadingImage']),
+      portLabelImage:
+          parseFile(json['portLabelImageFile'] ?? json['portLabelImage']),
+      houseFront: parseFile(json['houseFrontFile'] ?? json['houseFront']),
+      installationLandmark: parseFile(
+        json['installationLandmarkFile'] ??
+            json['installationLandmark'] ??
+            json['landmarkImageFile'] ??
+            json['landmarkImage'],
+      ),
     );
   }
 
@@ -119,6 +155,8 @@ class JobOrderImagesDto {
         if (portLabelImage != null)
           'portLabelImageFile': portLabelImage!.toJson(),
         if (houseFront != null) 'houseFrontFile': houseFront!.toJson(),
+        if (installationLandmark != null)
+          'installationLandmarkFile': installationLandmark!.toJson(),
       };
 
   /// True if any of the photo proofs or signature contain image data.
@@ -129,5 +167,6 @@ class JobOrderImagesDto {
       (boxReadingImage?.hasImage ?? false) ||
       (routerReadingImage?.hasImage ?? false) ||
       (portLabelImage?.hasImage ?? false) ||
-      (houseFront?.hasImage ?? false);
+      (houseFront?.hasImage ?? false) ||
+      (installationLandmark?.hasImage ?? false);
 }

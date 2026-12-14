@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +13,8 @@ import '../../../core/sync/powersync_service.dart';
 import '../../../core/widgets/adaptive_dialogs.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/loading_states.dart';
+// Gene - Dec, 14, 2026: show Land Mark and Front of House photos in expanded JO dropdown
+import '../../../core/widgets/order_reference_photos_strip.dart';
 import '../../../core/widgets/status_rail_row.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingBar for Start/Finish controls on Job Order list rows.
 import '../../../core/widgets/work_timing_bar.dart';
@@ -30,6 +34,7 @@ import '../../service_orders/signals/service_orders_signals.dart';
 import '../../teams/models/team_models.dart';
 import '../../teams/signals/teams_signals.dart';
 import '../../teams/widgets/assignment_widgets.dart';
+import '../models/job_order_images_model.dart';
 import '../models/job_order_model.dart';
 import '../signals/jobs_signals.dart';
 import '../widgets/job_history_view.dart';
@@ -2029,11 +2034,72 @@ class _JobRow extends StatefulWidget {
 
 class _JobRowState extends State<_JobRow> {
   bool _isExpanded = false;
+  // Gene - Dec, 14, 2026: lazily load server reference photos when JO dropdown expands
+  JobOrderImagesDto? _serverImages;
+  bool _loadingImages = false;
+  bool _imagesLoaded = false;
+
+  bool _needsRemoteReferenceImages(JobOrderDto job) {
+    final signals = widget.jobsSignals;
+    if (signals == null || signals.isJobNotAssigned(job.id)) return false;
+    final hasLocalHouse =
+        OrderReferencePhotosStrip.isLocallyRenderableOrHttp(job.houseFront);
+    final rawLandmark = job.installationLandmarkImage?.trim() ?? '';
+    final landmarkNeedsFetch = rawLandmark.isNotEmpty &&
+        !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawLandmark);
+    return !hasLocalHouse || landmarkNeedsFetch;
+  }
+
+  Future<void> _loadReferenceImages() async {
+    final signals = widget.jobsSignals;
+    if (signals == null || _loadingImages) return;
+    if (mounted) setState(() => _loadingImages = true);
+    try {
+      final fetched = await signals.getJobOrderImages(widget.job.id);
+      if (mounted) {
+        setState(() {
+          _serverImages = fetched;
+          _imagesLoaded = true;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _imagesLoaded = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingImages = false);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _JobRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.job.id != widget.job.id ||
+        oldWidget.job.updatedAt != widget.job.updatedAt) {
+      _serverImages = null;
+      _imagesLoaded = false;
+      if (_isExpanded && _needsRemoteReferenceImages(widget.job)) {
+        unawaited(_loadReferenceImages());
+      }
+    }
+  }
 
   // Gene - Nov, 20, 2026: Mark job as read when its list card or expand chevron is tapped.
   void _toggleExpanded() {
     widget.onMarkRead?.call();
+    /*
     setState(() => _isExpanded = !_isExpanded);
+    */
+    final nextExpanded = !_isExpanded;
+    setState(() => _isExpanded = nextExpanded);
+    if (nextExpanded &&
+        !_imagesLoaded &&
+        !_loadingImages &&
+        _needsRemoteReferenceImages(widget.job)) {
+      unawaited(_loadReferenceImages());
+    }
   }
 
   @override
@@ -2338,6 +2404,18 @@ class _JobRowState extends State<_JobRow> {
                             ? 'Tap Start Again to view address & contact'
                             : 'Start record to view address & contact',
                   ),
+                // Gene - Dec, 14, 2026: show Land Mark and Front of House photos whenever JO dropdown is expanded
+                OrderReferencePhotosStrip(
+                  key: ValueKey('job_reference_photos_${job.id}'),
+                  landmarkCardKey: ValueKey('job_landmark_photo_${job.id}'),
+                  houseFrontCardKey: ValueKey('job_house_front_photo_${job.id}'),
+                  landmarkValue: job.installationLandmarkImage,
+                  landmarkBytes: _serverImages?.installationLandmark?.bytes,
+                  houseFrontValue: job.houseFront,
+                  houseFrontBytes: _serverImages?.houseFront?.bytes,
+                  isLoading: _loadingImages,
+                  allowExternalNavigation: !isActionLocked,
+                ),
               ],
             )
           : null,
