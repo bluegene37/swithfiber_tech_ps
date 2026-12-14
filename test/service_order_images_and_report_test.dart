@@ -871,5 +871,121 @@ void main() {
       expect(sent['image4'], startsWith('data:image/png;base64,'));
       expect(sent['houseFrontPicture'], startsWith('data:image/jpeg;base64,'));
     });
+
+    // Gene - Dec, 14, 2026: verify Plant / Plan Reassignment renders only for Transfer LCP / NAP repair categories
+    testWidgets(
+        'Plant / Plan Reassignment shows only when Repair Category is Transfer LCP / NAP',
+        (tester) async {
+      final order = makeOrder(
+        id: 903,
+        startTimestamp: DateTime.utc(2026, 12, 14, 8, 0),
+      );
+      signals.allOrders.value = [order];
+
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(402, 915);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            orderId: 903,
+            signals: signals,
+          ),
+        ),
+      );
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final scroller = find.byType(Scrollable).first;
+      final categoryField =
+          find.byKey(const ValueKey('service_order_repair_category_field'));
+      await tester.scrollUntilVisible(categoryField, 250, scrollable: scroller);
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey('service_order_plant_reassignment_toggle')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_lcp_field')),
+        findsNothing,
+      );
+
+      Future<void> selectRepairCategory(String label) async {
+        await tester.scrollUntilVisible(
+          categoryField,
+          250,
+          scrollable: scroller,
+        );
+        await tester.ensureVisible(categoryField);
+        await tester.pump();
+        await tester.tap(categoryField);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final option = find.text(label).last;
+        await tester.scrollUntilVisible(
+          option,
+          120,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(option);
+        await tester.pump();
+        await tester.tap(option);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      // Non-transfer categories keep reassignment hidden
+      await selectRepairCategory('Migrate');
+      expect(
+        find.byKey(const ValueKey('service_order_plant_reassignment_toggle')),
+        findsNothing,
+      );
+
+      // Selecting Transfer LCP / NAP / PORT shows and expands all reassignment fields
+      await selectRepairCategory('Transfer LCP / NAP / PORT');
+      final toggle =
+          find.byKey(const ValueKey('service_order_plant_reassignment_toggle'));
+      await tester.scrollUntilVisible(toggle, 250, scrollable: scroller);
+      await tester.pump();
+      expect(toggle, findsOneWidget);
+
+      expect(
+        find.byKey(const ValueKey('service_order_new_lcp_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_nap_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_port_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_vlan_field')),
+        findsOneWidget,
+      );
+      final planField =
+          find.byKey(const ValueKey('service_order_new_plan_field'));
+      await tester.scrollUntilVisible(planField, 150, scrollable: scroller);
+      await tester.pump();
+      expect(planField, findsOneWidget);
+
+      // Switching away from Transfer LCP / NAP hides reassignment again
+      await selectRepairCategory('Resplice');
+      expect(
+        find.byKey(const ValueKey('service_order_plant_reassignment_toggle')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_lcp_field')),
+        findsNothing,
+      );
+    });
   });
 }

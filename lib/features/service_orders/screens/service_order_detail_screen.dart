@@ -298,6 +298,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     'Others',
   ];
 
+  // Gene - Dec, 14, 2026: show Plant / Plan Reassignment only for Transfer LCP / NAP categories
+  static bool _isTransferLcpNapCategory(String? category) {
+    final clean = (category ?? '').trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    return clean.contains('transfer') &&
+        (clean.contains('lcp') || clean.contains('nap'));
+  }
+
   static String _todayIsoDate() {
     final now = DateTime.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -439,6 +447,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       _initialNewNap = _newNap;
       _initialNewPort = _newPort;
 
+      /*
       final catLower = (_repairCategory ?? order.concern).toLowerCase();
       _plantReassignmentExpanded = _newLcp != null ||
           _newNap != null ||
@@ -449,6 +458,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           catLower.contains('relocat') ||
           catLower.contains('vlan') ||
           catLower.contains('migrat');
+      */
+      // Gene - Dec, 14, 2026: expand Plant / Plan Reassignment only when repair category is Transfer LCP / NAP
+      _plantReassignmentExpanded = _isTransferLcpNapCategory(_repairCategory);
     }
 
     // Show what is on file straight away; the catalog request that follows
@@ -784,6 +796,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         }
         if (draft.containsKey('repairCategory')) {
           _repairCategory = draft['repairCategory'] as String?;
+          // Gene - Dec, 14, 2026: sync Plant / Plan Reassignment expanded state after restoring draft
+          _plantReassignmentExpanded =
+              _isTransferLcpNapCategory(_repairCategory);
         }
         if (draft.containsKey('visitBy')) {
           _visitBy = draft['visitBy'] as String?;
@@ -858,6 +873,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         _newVlanController.text = order?.newVLAN ?? '';
         _visitStatus = _normalizeVisitStatus(order?.visitStatus);
         _repairCategory = _initialRepairCategory(order);
+        // Gene - Dec, 14, 2026: sync Plant / Plan Reassignment expanded state when discarding draft
+        _plantReassignmentExpanded = _isTransferLcpNapCategory(_repairCategory);
         _visitBy = order?.visitBy?.trim().isNotEmpty == true
             ? order!.visitBy!.trim()
             : (AuthSignals.instance.currentUser.value?.fullName ??
@@ -1038,7 +1055,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     final currentNewLcp = _newLcp?.trim() ?? '';
     final currentNewNap = _newNap?.trim() ?? '';
     final currentNewPort = _newPort?.trim() ?? '';
+    /*
     final changedPlantPort = currentNewPort.isNotEmpty &&
+        (currentNewLcp != (_initialNewLcp?.trim() ?? '') ||
+            currentNewNap != (_initialNewNap?.trim() ?? '') ||
+            currentNewPort != (_initialNewPort?.trim() ?? ''));
+    */
+    // Gene - Dec, 14, 2026: only run new port check when Transfer LCP / NAP reassignment is active
+    final changedPlantPort = _isTransferLcpNapCategory(_repairCategory) &&
+        currentNewPort.isNotEmpty &&
         (currentNewLcp != (_initialNewLcp?.trim() ?? '') ||
             currentNewNap != (_initialNewNap?.trim() ?? '') ||
             currentNewPort != (_initialNewPort?.trim() ?? ''));
@@ -4032,6 +4057,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   emptyMessage: (q) => 'No category matching "$q"',
                 );
                 if (picked != null && mounted) {
+                  /*
                   setState(() {
                     _repairCategory = picked;
                     final lower = picked.toLowerCase();
@@ -4042,6 +4068,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       _plantReassignmentExpanded = true;
                     }
                   });
+                  */
+                  // Gene - Dec, 14, 2026: auto-expand reassignment and refresh ports only for Transfer LCP / NAP
+                  setState(() {
+                    _repairCategory = picked;
+                    _plantReassignmentExpanded =
+                        _isTransferLcpNapCategory(picked);
+                  });
+                  if (_plantReassignmentExpanded) {
+                    unawaited(_portService.refreshUsedPorts());
+                    unawaited(
+                      _refreshNewBoxAvailability(
+                        order,
+                        resetIfInvalid: false,
+                      ),
+                    );
+                  }
                   _markDirtyAndSave();
                 }
               },
@@ -4153,6 +4195,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 hintText: 'If different from router S/N',
               ),
             ),
+            // Gene - Dec, 14, 2026: show Plant / Plan Reassignment section only for Transfer LCP / NAP
+            if (_isTransferLcpNapCategory(_repairCategory)) ...[
             const SizedBox(height: 12),
             Container(
               decoration: BoxDecoration(
@@ -4480,6 +4524,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 ],
               ),
             ),
+            ],
           ],
         ),
       ),
