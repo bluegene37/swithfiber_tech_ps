@@ -368,9 +368,18 @@ class _ServiceOrderSitePhotosCardState extends State<ServiceOrderSitePhotosCard>
         serverFile: _sitePhotos?.image1,
         localValue: widget.order.image1,
       ),
+      /*
       makeItem(
         label: 'Drop / NAP',
         icon: Icons.alt_route_rounded,
+        serverFile: _sitePhotos?.image2,
+        localValue: widget.order.image2,
+      ),
+      */
+      // Gene - Dec, 14, 2026: show Speed Test label for SO image2 slot in Site Photo Proofs
+      makeItem(
+        label: 'Speed Test',
+        icon: Icons.speed_rounded,
         serverFile: _sitePhotos?.image2,
         localValue: widget.order.image2,
       ),

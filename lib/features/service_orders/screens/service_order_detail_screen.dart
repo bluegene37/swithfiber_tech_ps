@@ -944,11 +944,23 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (_visitStatus == 'Done') {
       final missing = _missingCompletionFields(order);
       if (missing.isNotEmpty) {
+        /*
         final targetKey = switch (missing.first) {
           'Technician Remarks' => _hardwareSwapCardKey,
           'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
           'Modem Setup photo' ||
           'Drop / NAP photo' ||
+          'Repair Proof photo' ||
+          'House Front photo' =>
+            _photosCardKey,
+          _ => _signatureCardKey,
+        };
+        */
+        // Gene - Dec, 14, 2026: map remaining 3 required SO photos to _photosCardKey
+        final targetKey = switch (missing.first) {
+          'Technician Remarks' => _hardwareSwapCardKey,
+          'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
+          'Modem Setup photo' ||
           'Repair Proof photo' ||
           'House Front photo' =>
             _photosCardKey,
@@ -5119,10 +5131,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     final missingPhotosCount = missing
         .where((item) => item.endsWith(' photo'))
         .length;
+    /*
     final parts = <String>[
       for (final item in missing)
         if (!item.endsWith(' photo')) item,
       if (missingPhotosCount > 0) '$missingPhotosCount of 4 photos',
+    ];
+    */
+    // Gene - Dec, 14, 2026: count 3 required photos now that Speed Test (image2) is optional
+    final parts = <String>[
+      for (final item in missing)
+        if (!item.endsWith(' photo')) item,
+      if (missingPhotosCount > 0) '$missingPhotosCount of 3 photos',
     ];
     return parts.join(' · ');
   }
@@ -5171,8 +5191,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 4),
+            /*
             Text(
               'Capture photos of the repaired hardware, drop line, repair proof, and residence.',
+              style: context.text.labelSmall,
+            ),
+            */
+            // Gene - Dec, 14, 2026: update photo card subtitle for optional Speed Test slot
+            Text(
+              'Capture photos of the repaired hardware, repair proof, residence, and optional speed test.',
               style: context.text.labelSmall,
             ),
             const SizedBox(height: 12),
@@ -5201,11 +5228,27 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     _markDirtyAndSave();
                   },
                 ),
+                /*
                 PhotoCaptureTile(
                   key: const ValueKey('service_order_photo_tile_2'),
                   label: 'Drop / NAP',
                   hint: 'Drop cable',
                   icon: Icons.alt_route_rounded,
+                  value: _effectivePhotoValue(
+                      _photo2, order?.image2, _serverImages?.image2),
+                  pick: pickFn,
+                  onChanged: (v) {
+                    setState(() => _photo2 = v);
+                    _markDirtyAndSave();
+                  },
+                ),
+                */
+                // Gene - Dec, 14, 2026: replace Drop / NAP tile with optional Speed Test upload on image2
+                PhotoCaptureTile(
+                  key: const ValueKey('service_order_photo_tile_2'),
+                  label: 'Speed Test',
+                  hint: 'Optional result',
+                  icon: Icons.speed_rounded,
                   value: _effectivePhotoValue(
                       _photo2, order?.image2, _serverImages?.image2),
                   pick: pickFn,
