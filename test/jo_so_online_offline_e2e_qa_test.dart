@@ -159,6 +159,7 @@ Map<String, dynamic> _joJson(
       'installationFee': 1500,
     };
 
+/*
 ServiceOrderDto _soDto(
   int id, {
   String supportStatus = 'Open',
@@ -189,6 +190,50 @@ ServiceOrderDto _soDto(
       priorityLevel: priorityLevel,
       visitStatus: visitStatus,
       visitRemarks: visitRemarks,
+      assignedEmail: assignedEmail,
+      startTimestamp: startTimestamp,
+      stopTimestamp: stopTimestamp,
+      clientSignature: clientSignature,
+      image1: image1,
+      image2: image2,
+      image3: image3,
+      houseFrontPicture: houseFrontPicture,
+      addressCoordinates: '14.4710, 121.1960',
+    );
+*/
+// Gene - Dec, 14, 2026: allow seeding connectionRemarks in SO E2E fixture helper
+ServiceOrderDto _soDto(
+  int id, {
+  String supportStatus = 'Open',
+  String? visitStatus = 'Scheduled',
+  String? assignedEmail = _techEmail,
+  DateTime? startTimestamp,
+  DateTime? stopTimestamp,
+  String? priorityLevel = 'High',
+  String concern = 'No Connection',
+  String? visitRemarks,
+  String? connectionRemarks,
+  String? clientSignature,
+  String? image1,
+  String? image2,
+  String? image3,
+  String? houseFrontPicture,
+}) =>
+    ServiceOrderDto(
+      id: id,
+      accountNumber: 'SO-$id',
+      fullName: 'Subscriber $id',
+      contactNumber: '09180000$id',
+      emailAddress: 'sub$id@example.com',
+      address: '$id Fiber Rd',
+      barangay: 'Poblacion',
+      city: 'Binangonan',
+      supportStatus: supportStatus,
+      concern: concern,
+      priorityLevel: priorityLevel,
+      visitStatus: visitStatus,
+      visitRemarks: visitRemarks,
+      connectionRemarks: connectionRemarks,
       assignedEmail: assignedEmail,
       startTimestamp: startTimestamp,
       stopTimestamp: stopTimestamp,
@@ -984,7 +1029,13 @@ void main() {
 
       final activeJob = joSignals.allJobs.value.single;
       final rep = ReportSignals()..setJobOrder(activeJob);
+      /*
       rep.routerSerial.value = 'ONT-QA-1001';
+      */
+      // Gene - Dec, 14, 2026: set NAP before Save report since plant fields are required
+      rep
+        ..nap.value = 'NAP-01'
+        ..routerSerial.value = 'ONT-QA-1001';
       var reported = false;
 
       await tester.pumpWidget(
@@ -1257,6 +1308,7 @@ void main() {
         await _waitUntil(
             () => joSignals.allJobs.value.single.isTimingInProgress);
 
+        /*
         await repo.saveCompletionReport(
           id: 1002,
           onsiteStatus: 'Done',
@@ -1265,6 +1317,26 @@ void main() {
           modemRouterSN: 'ONT-OFF-1002',
           routerModel: 'Huawei 5v5',
           nap: 'NAP-01',
+          signedContractImage: _validJpegDataUrl,
+          setupImage: _validJpegDataUrl,
+          boxReadingImage: _validJpegDataUrl,
+          routerReadingImage: _validJpegDataUrl,
+          clientSignature: _validPngDataUrl,
+        );
+        */
+        // Gene - Dec, 14, 2026: include required LCP, port, VLAN, and connection type in offline report save
+        await repo.saveCompletionReport(
+          id: 1002,
+          onsiteStatus: 'Done',
+          onsiteRemarks: 'Offline install',
+          opticalPower: -18.2,
+          modemRouterSN: 'ONT-OFF-1002',
+          routerModel: 'Huawei 5v5',
+          lcp: 'LCP 001',
+          nap: 'NAP-01',
+          port: 'PORT 001',
+          vlan: 'VLAN 100',
+          connectionType: 'PPPoE',
           signedContractImage: _validJpegDataUrl,
           setupImage: _validJpegDataUrl,
           boxReadingImage: _validJpegDataUrl,
@@ -1350,11 +1422,23 @@ void main() {
 
     final start = DateTime(2026, 11, 30, 8, 0).toUtc();
     mockHttp.remoteOrders.add(
+      /*
       _soDto(
         2001,
         supportStatus: 'Open',
         visitStatus: 'Scheduled',
         assignedEmail: _techEmail,
+        startTimestamp: start,
+      ),
+      */
+      // Gene - Dec, 14, 2026: fill required remarks fields for Done SO online E2E test
+      _soDto(
+        2001,
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        assignedEmail: _techEmail,
+        visitRemarks: 'Restored fiber connection',
+        connectionRemarks: 'Rx -18.5 dBm',
         startTimestamp: start,
       ),
     );
@@ -2140,6 +2224,7 @@ void main() {
       await _waitUntil(() => joSignals.allJobs.value.any((j) => j.id == 4999));
 
       // PUT #1: Save report with 4 photos + PNG signature.
+      /*
       await repo.saveCompletionReport(
         id: 4999,
         onsiteStatus: 'Done',
@@ -2148,6 +2233,26 @@ void main() {
         modemRouterSN: 'ONT-STRICT-4999',
         routerModel: 'Huawei 5v5',
         nap: 'NAP-01',
+        signedContractImage: _validJpegDataUrl,
+        setupImage: _validJpegDataUrl,
+        boxReadingImage: _validJpegDataUrl,
+        routerReadingImage: _validJpegDataUrl,
+        clientSignature: _validPngDataUrl,
+      );
+      */
+      // Gene - Dec, 14, 2026: include required LCP, port, VLAN, and connection type in 2-PUT test
+      await repo.saveCompletionReport(
+        id: 4999,
+        onsiteStatus: 'Done',
+        onsiteRemarks: 'Report saved first',
+        opticalPower: -18.5,
+        modemRouterSN: 'ONT-STRICT-4999',
+        routerModel: 'Huawei 5v5',
+        lcp: 'LCP 001',
+        nap: 'NAP-01',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
         signedContractImage: _validJpegDataUrl,
         setupImage: _validJpegDataUrl,
         boxReadingImage: _validJpegDataUrl,

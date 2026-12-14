@@ -69,6 +69,8 @@ class CreateReportScreen extends StatefulWidget {
 class _CreateReportScreenState extends State<CreateReportScreen> {
   final _formKey = GlobalKey<FormState>();
   final _hardwareSectionKey = GlobalKey();
+  // Gene - Dec, 14, 2026: scroll key for required photo proof validation
+  final _photoSectionKey = GlobalKey();
   final _signOffSectionKey = GlobalKey();
   final _signatureController = SignatureController();
   late final TextEditingController _serialController;
@@ -841,6 +843,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       return;
     }
 
+    // Gene - Dec, 14, 2026: validate all required plant, hardware, photo proof, and signature fields
+    /*
     // Check 1: Modem / Router Serial Number
     if (_serialController.text.trim().isEmpty) {
       if (_hardwareSectionKey.currentContext != null) {
@@ -892,6 +896,138 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     }
 
     // Check 3: Customer Signature
+    if (_signatureController.isEmpty && !rep.hasSignature.value) {
+      if (_signOffSectionKey.currentContext != null) {
+        Scrollable.ensureVisible(
+          _signOffSectionKey.currentContext!,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                    'Customer signature is required before saving report.'),
+              ),
+            ],
+          ),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    */
+    // Check 1: Hardware & Port required fields
+    final missingHardware = <String>[
+      if (_serialController.text.trim().isEmpty) 'Modem / ONT Serial Number',
+      if (rep.lcp.value?.trim().isNotEmpty != true) 'LCP Cabinet',
+      if (rep.nap.value?.trim().isNotEmpty != true) 'NAP Box',
+      if (rep.napPort.value.trim().isEmpty) 'NAP Port',
+      if (rep.vlan.value.trim().isEmpty) 'VLAN',
+      if (rep.connectionType.value.trim().isEmpty) 'Connection Type',
+      if (rep.routerModel.value.trim().isEmpty) 'Approved ONT Model',
+    ];
+    if (missingHardware.isNotEmpty) {
+      if (_hardwareSectionKey.currentContext != null) {
+        Scrollable.ensureVisible(
+          _hardwareSectionKey.currentContext!,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
+      _formKey.currentState?.validate();
+      final errorMessage = missingHardware.length == 1 &&
+              missingHardware.first == 'Modem / ONT Serial Number'
+          ? 'Modem / Router Serial Number is required.'
+          : 'Missing required fields: ${missingHardware.join(', ')}.';
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(errorMessage)),
+            ],
+          ),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Check 2: Form validation
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text('Please correct the highlighted form errors.'),
+              ),
+            ],
+          ),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Check 3: Required photo proofs
+    final missingPhotos = [
+      for (final photo in JobPhoto.reportPhotos)
+        if (rep.photoFor(photo)?.trim().isNotEmpty != true) photo.label,
+    ];
+    if (missingPhotos.isNotEmpty) {
+      if (_photoSectionKey.currentContext != null) {
+        Scrollable.ensureVisible(
+          _photoSectionKey.currentContext!,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Missing required photos: ${missingPhotos.join(', ')}.',
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Check 4: Customer Signature
     if (_signatureController.isEmpty && !rep.hasSignature.value) {
       if (_signOffSectionKey.currentContext != null) {
         Scrollable.ensureVisible(
@@ -1179,7 +1315,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                     const SizedBox(height: 16),
 
                     // Step 3: Photo Proof Attachments
-                    _buildPhotoProofSection(rep),
+                    KeyedSubtree(
+                      key: _photoSectionKey,
+                      child: _buildPhotoProofSection(rep),
+                    ),
                     const SizedBox(height: 16),
 
                     // Step 4: Customer Electronic Sign-Off
@@ -1214,6 +1353,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         listenable: _signatureController,
         builder: (context, _) => SignalBuilder(
           builder: (context) {
+            /*
             final submitting = rep.isSubmitting.value;
             final photos = rep.attachedPhotoCount.value;
             /*
@@ -1226,6 +1366,26 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
               if (photos < total) '${total - photos} of $total photos',
               if (!rep.hasSignature.value && _signatureController.isEmpty)
                 'signature',
+            ];
+            */
+            // Gene - Dec, 14, 2026: show all missing required JO fields in bottom save bar
+            final submitting = rep.isSubmitting.value;
+            final total = JobPhoto.reportPhotos.length;
+            final attached = JobPhoto.reportPhotos
+                .where((p) => rep.photoFor(p)?.trim().isNotEmpty == true)
+                .length;
+            final hasSig =
+                rep.hasSignature.value || !_signatureController.isEmpty;
+            final missing = <String>[
+              if (rep.lcp.value?.trim().isNotEmpty != true) 'LCP',
+              if (rep.nap.value?.trim().isNotEmpty != true) 'NAP',
+              if (rep.napPort.value.trim().isEmpty) 'port',
+              if (rep.vlan.value.trim().isEmpty) 'VLAN',
+              if (rep.connectionType.value.trim().isEmpty) 'connection type',
+              if (serial.text.trim().isEmpty) 'serial number',
+              if (rep.routerModel.value.trim().isEmpty) 'ONT model',
+              if (attached < total) '${total - attached} of $total photos',
+              if (!hasSig) 'signature',
             ];
             /*
             return StickyActionBar(
