@@ -450,6 +450,7 @@ void main() {
       expect(missingNote, findsOneWidget);
     });
 
+    /*
     test('4. ServiceOrderDto checks all 8 required fields while keeping swap, crew, materials, charge optional',
         () {
       final complete = _completeSoDto();
@@ -474,6 +475,38 @@ void main() {
           'Connection Remarks',
           'Modem Setup photo',
           'Drop / NAP photo',
+          'Repair Proof photo',
+          'House Front photo',
+          'Subscriber Signature',
+        ],
+      );
+      expect(missingAll.hasRequiredCompletionFields, isFalse);
+    });
+    */
+    // Gene - Dec, 14, 2026: verify 7 required SO fields with optional Speed Test (image2)
+    test('4. ServiceOrderDto checks all 7 required fields while keeping Speed Test, swap, crew, materials, charge optional',
+        () {
+      final completeWithoutSpeedTest = _completeSoDto(image2: '');
+      expect(completeWithoutSpeedTest.missingCompletionFields(), isEmpty);
+      expect(completeWithoutSpeedTest.hasRequiredCompletionFields, isTrue);
+
+      final missingAll = const ServiceOrderDto(
+        id: 301,
+        accountNumber: 'ACC-301',
+        fullName: 'Subscriber Missing',
+        contactNumber: '09170000301',
+        emailAddress: 'sub301@example.com',
+        address: '301 St',
+        supportStatus: 'Open',
+        concern: 'No Connection',
+      );
+      expect(
+        missingAll.missingCompletionFields(),
+        [
+          'Repair Category',
+          'Technician Remarks',
+          'Connection Remarks',
+          'Modem Setup photo',
           'Repair Proof photo',
           'House Front photo',
           'Subscriber Signature',
@@ -552,9 +585,18 @@ void main() {
       await tester.tap(find.text('Complete service order'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      /*
       expect(
         find.text(
           'Cannot complete service order. Missing: Repair Category, Technician Remarks, Connection Remarks, Modem Setup photo, Drop / NAP photo, Repair Proof photo, House Front photo, Subscriber Signature.',
+        ),
+        findsOneWidget,
+      );
+      */
+      // Gene - Dec, 14, 2026: omit optional Speed Test from missing SO completion fields
+      expect(
+        find.text(
+          'Cannot complete service order. Missing: Repair Category, Technician Remarks, Connection Remarks, Modem Setup photo, Repair Proof photo, House Front photo, Subscriber Signature.',
         ),
         findsOneWidget,
       );
@@ -581,9 +623,10 @@ void main() {
       }
       expect(api.updatedOrders[401]?['visitStatus'], 'In Progress');
 
-      // Now test SO 402 with 7 of 8 Done fields (only House Front photo missing):
+      // Now test SO 402 with required fields filled except House Front photo (Speed Test left blank):
       final oneMissingOrder = _completeSoDto(
         id: 402,
+        image2: '',
         houseFrontPicture: '',
         startTimestamp: DateTime.now().toUtc(),
       );
@@ -765,7 +808,7 @@ void main() {
                 label: 'Complete service order',
                 icon: Icons.check_circle_rounded,
                 why:
-                    'Missing: Repair Category · Technician Remarks · Connection Remarks · 4 of 4 photos · Subscriber Signature',
+                    'Missing: Repair Category · Technician Remarks · Connection Remarks · 3 of 3 photos · Subscriber Signature',
                 onPressed: () {},
               ),
             ),

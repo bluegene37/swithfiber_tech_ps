@@ -471,7 +471,12 @@ void main() {
       expect(find.text('1 / 5'), findsOneWidget);
       expect(find.text('House Front'), findsOneWidget);
       expect(find.text('Modem Setup'), findsOneWidget);
+      /*
       expect(find.text('Drop / NAP'), findsOneWidget);
+      */
+      // Gene - Dec, 14, 2026: verify Speed Test replaced Drop / NAP in ServiceOrderSitePhotosCard
+      expect(find.text('Speed Test'), findsOneWidget);
+      expect(find.text('Drop / NAP'), findsNothing);
       expect(find.text('Repair Proof'), findsOneWidget);
       expect(find.text('Signature'), findsOneWidget);
     });
@@ -534,6 +539,8 @@ void main() {
               findsOneWidget);
           expect(find.byKey(const ValueKey('service_order_photo_tile_2')),
               findsOneWidget);
+          expect(find.text('Speed Test'), findsOneWidget);
+          expect(find.text('Drop / NAP'), findsNothing);
           expect(find.byKey(const ValueKey('service_order_photo_tile_3')),
               findsOneWidget);
           expect(
