@@ -1167,6 +1167,14 @@ class JobsSignals {
     */
     // Gene - Dec, 8, 2026: skip completion for rescheduled or already-finished job orders
     if (job.isViewOnlyOrder) return null;
+    // Gene - Dec, 14, 2026: reject JO completion when required fields are still missing
+    final missing = job.missingCompletionFields();
+    if (missing.isNotEmpty) {
+      return SyncResult(
+        success: false,
+        message: 'Cannot complete job order. Missing: ${missing.join(', ')}.',
+      );
+    }
     return repository.completeJob(
       job.id,
       technicianEmail: technicianEmail.value,

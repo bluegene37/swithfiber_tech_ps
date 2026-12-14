@@ -748,10 +748,46 @@ class JobOrderDto {
   bool get hasCompletedReport =>
       hasSignature && modemRouterSN?.trim().isNotEmpty == true;
   */
+  /*
   // Gene - Dec, 13, 2026: count replicated reports with onsiteStatus Done and serial as filed while signature uploads
   bool get hasCompletedReport =>
       modemRouterSN?.trim().isNotEmpty == true &&
       (hasSignature || onsiteStatus?.trim().toLowerCase() == 'done');
+  */
+  // Gene - Dec, 14, 2026: check all required hardware, photo, and signature fields before completing JO
+  List<String> missingCompletionFields({
+    bool allowReplicatedMediaWhenDone = true,
+  }) {
+    final missing = <String>[
+      if (lcp?.trim().isNotEmpty != true && (lcpId == null || lcpId! <= 0))
+        'LCP Cabinet',
+      if (nap?.trim().isNotEmpty != true && (napId == null || napId! <= 0))
+        'NAP Box',
+      if (port?.trim().isNotEmpty != true && portId?.trim().isNotEmpty != true)
+        'NAP Port',
+      if (vlan?.trim().isNotEmpty != true && (vlanId == null || vlanId! <= 0))
+        'VLAN',
+      if (connectionType.trim().isEmpty) 'Connection Type',
+      if (modemRouterSN?.trim().isNotEmpty != true)
+        'Modem / ONT Serial Number',
+      if (routerModel?.trim().isNotEmpty != true) 'Approved ONT Model',
+    ];
+    final skipMediaForReplicated = allowReplicatedMediaWhenDone &&
+        onsiteStatus?.trim().toLowerCase() == 'done';
+    if (!skipMediaForReplicated) {
+      for (final photo in JobPhoto.reportPhotos) {
+        if (!hasImage(photo)) {
+          missing.add('${photo.label} photo');
+        }
+      }
+      if (!hasSignature) {
+        missing.add('Customer Signature');
+      }
+    }
+    return missing;
+  }
+
+  bool get hasCompletedReport => missingCompletionFields().isEmpty;
 
   /// Whether this job is assigned to the technician with [email].
   ///

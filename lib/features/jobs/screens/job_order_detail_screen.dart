@@ -1121,7 +1121,7 @@ class JobOrderDetailScreen extends StatelessWidget {
               _buildViewOnlyNote(context, isDark)
             else if (job.canActivate) ...[
               if (!job.hasCompletedReport)
-                _buildReportRequiredNote(context, isDark)
+                _buildReportRequiredNote(context, job, isDark)
               else
                 _buildReportReadyNote(context, job, isDark),
             ] else
@@ -3169,6 +3169,7 @@ class JobOrderDetailScreen extends StatelessWidget {
   }
 
   /// Informs the technician that a completion report is needed before finalizing.
+  /*
   Widget _buildReportRequiredNote(BuildContext context, bool isDark) {
     return Container(
       width: double.infinity,
@@ -3188,6 +3189,39 @@ class JobOrderDetailScreen extends StatelessWidget {
             child: Text(
               'Step 1 of 2: Completion report required. Tap "Fill Completion '
               'Report" below to record modem serial and subscriber signature.',
+              style: context.text.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  */
+  // Gene - Dec, 14, 2026: list unanswered required fields in Step 1 completion note
+  Widget _buildReportRequiredNote(
+      BuildContext context, JobOrderDto job, bool isDark) {
+    final missing = job.missingCompletionFields();
+    final message = missing.isEmpty
+        ? 'Step 1 of 2: Complete and save the report before completing this job.'
+        : 'Step 1 of 2: Complete all required report fields before completing. '
+            'Missing: ${missing.join(', ')}.';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkInput : AppTheme.lightBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+            color: isDark ? AppTheme.borderDark : AppTheme.borderLight),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 20, color: AppTheme.info),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
               style: context.text.bodySmall,
             ),
           ),
