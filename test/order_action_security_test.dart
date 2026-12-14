@@ -48,6 +48,8 @@ import 'package:swithfiber_tech_ps/features/service_orders/screens/service_order
 import 'package:swithfiber_tech_ps/features/service_orders/screens/service_orders_screen.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/services/service_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/signals/service_orders_signals.dart';
+import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order_card.dart';
+import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_order_site_photos_card.dart';
 import 'package:swithfiber_tech_ps/features/service_orders/widgets/service_orders_map_view.dart';
 import 'package:swithfiber_tech_ps/features/shell/technician_shell.dart';
 
@@ -609,6 +611,26 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      // Gene - Dec, 14, 2026: scroll to lightweight RADIUS username card and check readOnly + removed connection card
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('service_order_radius_username_banner')),
+        300,
+        scrollable: soDetailScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('service_order_radius_username_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('RADIUS Username'), findsOneWidget);
+      expect(find.text('sub511'), findsOneWidget);
+      final roCopyBtn = tester.widget<IconButton>(
+        find.byKey(const ValueKey('service_order_copy_radius_username_button')),
+      );
+      expect(roCopyBtn.onPressed, isNull);
+      // Gene - Dec, 14, 2026: verify RadiusConnectionCard is no longer shown on ServiceOrderDetailScreen
+      /*
       await tester.scrollUntilVisible(
         find.byType(RadiusConnectionCard),
         300,
@@ -621,6 +643,15 @@ void main() {
             .readOnly,
         isTrue,
       );
+      */
+      await tester.scrollUntilVisible(
+        find.text('Materials Consumed On-Site'),
+        300,
+        scrollable: soDetailScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(RadiusConnectionCard), findsNothing);
+      expect(find.text('RADIUS PPPoE Connection'), findsNothing);
     });
   });
 
@@ -844,6 +875,217 @@ void main() {
       final switchWidget =
           tester.widget<Switch>(find.byKey(const ValueKey('radius_toggle')));
       expect(switchWidget.onChanged, isNull);
+    });
+
+    // Gene - Dec, 14, 2026: verify active started ServiceOrderDetailScreen omits RADIUS PPPoE card
+    testWidgets(
+        'Open started ServiceOrderDetailScreen hides RADIUS PPPoE Connection card',
+        (tester) async {
+      final db = AppDatabase.forTesting();
+      final soSignals = ServiceOrdersSignals(
+        api: _RecordingServiceApi(),
+        dao: db.serviceOrdersDao,
+        isReplicatedMode: () => false,
+      )..setTechnicianEmail('tech@example.com');
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        soSignals.dispose();
+        await db.close();
+      });
+
+      final openOrder = ServiceOrderDto(
+        id: 512,
+        accountNumber: 'ACC-512',
+        fullName: 'Subscriber Active',
+        contactNumber: '09171230512',
+        emailAddress: 'active512@example.com',
+        address: 'Lot 512, Fiber St',
+        concern: 'No Connection',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        assignedEmail: 'tech@example.com',
+        username: 'pppoe_example_user',
+        startTimestamp: DateTime.now().toUtc(),
+      );
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(openOrder);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+
+      // Gene - Dec, 14, 2026: test ServiceOrderDto.radiusUsername resolution rules
+      const dtoTrimmed = ServiceOrderDto(
+        id: 500,
+        accountNumber: 'ACC-500',
+        fullName: 'Sub Trim',
+        contactNumber: '09170000500',
+        emailAddress: 'trim@example.com',
+        address: '1 St',
+        supportStatus: 'Open',
+        concern: 'No Connection',
+        username: '  pppoe_trimmed  ',
+      );
+      expect(dtoTrimmed.radiusUsername, 'pppoe_trimmed');
+
+      const dtoRawJson = ServiceOrderDto(
+        id: 501,
+        accountNumber: 'ACC-501',
+        fullName: 'Sub Raw',
+        contactNumber: '09170000501',
+        emailAddress: 'raw@example.com',
+        address: '2 St',
+        supportStatus: 'Open',
+        concern: 'No Connection',
+        rawJson: '{"username":"raw_pppoe_01"}',
+      );
+      expect(dtoRawJson.radiusUsername, 'raw_pppoe_01');
+
+      const dtoSwitch = ServiceOrderDto(
+        id: 502,
+        accountNumber: 'ACC-502',
+        fullName: 'Sub Switch',
+        contactNumber: '09170000502',
+        emailAddress: 'switch@example.com',
+        address: '3 St',
+        supportStatus: 'Open',
+        concern: 'No Connection',
+        username: 'switch',
+      );
+      expect(dtoSwitch.radiusUsername, '');
+
+      const dtoEmpty = ServiceOrderDto(
+        id: 503,
+        accountNumber: 'ACC-503',
+        fullName: 'Sub Empty',
+        contactNumber: '09170000503',
+        emailAddress: 'empty@example.com',
+        address: '4 St',
+        supportStatus: 'Open',
+        concern: 'No Connection',
+      );
+      expect(dtoEmpty.radiusUsername, '');
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: ServiceOrderDetailScreen(
+          orderId: 512,
+          signals: soSignals,
+          initialOrder: openOrder,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      // Gene - Dec, 14, 2026: verify RADIUS username banner renders and copies when active
+      final soScroll = find
+          .descendant(
+            of: find.byType(ServiceOrderDetailScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('service_order_radius_username_banner')),
+        300,
+        scrollable: soScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('service_order_radius_username_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('RADIUS Username'), findsOneWidget);
+      expect(find.text('pppoe_example_user'), findsOneWidget);
+      final copyBtnFinder = find.byKey(
+        const ValueKey('service_order_copy_radius_username_button'),
+      );
+      expect(copyBtnFinder, findsOneWidget);
+      expect(tester.getSize(copyBtnFinder).height, greaterThanOrEqualTo(48));
+      expect(tester.widget<IconButton>(copyBtnFinder).onPressed, isNotNull);
+      await tester.tap(copyBtnFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('RADIUS username copied to clipboard'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byType(ServiceOrderSitePhotosCard),
+        300,
+        scrollable: soScroll,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RadiusConnectionCard), findsNothing);
+      expect(find.text('RADIUS PPPoE Connection'), findsNothing);
+
+      // Gene - Dec, 14, 2026: verify switch/empty username displays Unassigned and disables copy
+      final switchOrder = ServiceOrderDto(
+        id: 513,
+        accountNumber: 'ACC-513',
+        fullName: 'Subscriber Unassigned',
+        contactNumber: '09171230513',
+        emailAddress: 'unassigned513@example.com',
+        address: 'Lot 513, Fiber St',
+        concern: 'No Connection',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        assignedEmail: 'tech@example.com',
+        username: 'switch',
+        startTimestamp: DateTime.now().toUtc(),
+      );
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(switchOrder);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: ServiceOrderDetailScreen(
+          key: const ValueKey('so_detail_513'),
+          orderId: 513,
+          signals: soSignals,
+          initialOrder: switchOrder,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final soScroll513 = find
+          .descendant(
+            of: find.byType(ServiceOrderDetailScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('service_order_radius_username_banner')),
+        300,
+        scrollable: soScroll513,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey('service_order_radius_username_banner'),
+          ),
+          matching: find.text('Unassigned'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<IconButton>(copyBtnFinder).onPressed, isNull);
+
+      // Gene - Dec, 14, 2026: verify expanded ServiceOrderCard displays RADIUS username
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ServiceOrderCard(
+            order: openOrder,
+            signals: soSignals,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('service_order_expand_toggle_512')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('service_order_radius_username_512')),
+        findsOneWidget,
+      );
+      expect(find.text('RADIUS: pppoe_example_user'), findsOneWidget);
     });
   });
 

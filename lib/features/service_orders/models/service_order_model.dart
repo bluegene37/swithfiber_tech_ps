@@ -1058,6 +1058,60 @@ class ServiceOrderDto {
       (image3?.trim().isNotEmpty ?? false) ||
       (houseFrontPicture?.trim().isNotEmpty ?? false);
 
+  // Gene - Dec, 14, 2026: list required SO completion fields that are still blank
+  List<String> missingCompletionFields({
+    bool hasServerImage1 = false,
+    bool hasServerImage2 = false,
+    bool hasServerImage3 = false,
+    bool hasServerHouseFront = false,
+    bool hasServerSignature = false,
+  }) {
+    final hasImg1 = hasServerImage1 || (image1?.trim().isNotEmpty ?? false);
+    final hasImg2 = hasServerImage2 || (image2?.trim().isNotEmpty ?? false);
+    final hasImg3 = hasServerImage3 || (image3?.trim().isNotEmpty ?? false);
+    final hasHouse = hasServerHouseFront ||
+        (houseFrontPicture?.trim().isNotEmpty ?? false);
+    final hasSig =
+        hasServerSignature || (clientSignature?.trim().isNotEmpty ?? false);
+
+    return <String>[
+      if (repairCategory?.trim().isNotEmpty != true) 'Repair Category',
+      if (visitRemarks?.trim().isNotEmpty != true) 'Technician Remarks',
+      if (connectionRemarks?.trim().isNotEmpty != true) 'Connection Remarks',
+      if (!hasImg1) 'Modem Setup photo',
+      if (!hasImg2) 'Drop / NAP photo',
+      if (!hasImg3) 'Repair Proof photo',
+      if (!hasHouse) 'House Front photo',
+      if (!hasSig) 'Subscriber Signature',
+    ];
+  }
+
+  bool get hasRequiredCompletionFields => missingCompletionFields().isEmpty;
+
+  // Gene - Dec, 14, 2026: resolve RADIUS username from username column or rawJson
+  String get radiusUsername {
+    final u = username?.trim();
+    if (u != null && u.isNotEmpty && u.toLowerCase() != 'switch') {
+      return u;
+    }
+    if (rawJson != null && rawJson!.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawJson!);
+        if (decoded is Map<String, dynamic>) {
+          final rawU = (decoded['username'] ?? decoded['Username'])
+              ?.toString()
+              .trim();
+          if (rawU != null &&
+              rawU.isNotEmpty &&
+              rawU.toLowerCase() != 'switch') {
+            return rawU;
+          }
+        }
+      } catch (_) {}
+    }
+    return '';
+  }
+
   // Gene - Oct 12, 2026: Added concernRemarks and supportRemarks getters from payload.
   String? get concernRemarks {
     if (rawJson == null) return null;

@@ -1158,6 +1158,14 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                     icon: Icons.wifi_rounded,
                     text: planOrProvider,
                   ),
+                // Gene - Dec, 14, 2026: show RADIUS username in expanded service order details
+                if (order.radiusUsername.isNotEmpty)
+                  _ServiceDetailLine(
+                    key: ValueKey('service_order_radius_username_${order.id}'),
+                    icon: Icons.wifi_lock_rounded,
+                    text: 'RADIUS: ${order.radiusUsername}',
+                    mono: true,
+                  ),
                 if (!isActionLocked &&
                     (order.contactNumber.trim().isNotEmpty ||
                         order.emailAddress.trim().isNotEmpty))

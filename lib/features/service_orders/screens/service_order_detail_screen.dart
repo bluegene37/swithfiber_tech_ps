@@ -36,7 +36,8 @@ import '../../auth/signals/auth_signals.dart';
 import '../../catalogs/models/catalog_model.dart';
 import '../../catalogs/services/catalog_service.dart';
 import '../../catalogs/widgets/router_model_picker.dart';
-import '../../diagnostics/widgets/radius_connection_card.dart';
+// Gene - Dec, 14, 2026: stop showing RADIUS PPPoE connection card on service orders
+// import '../../diagnostics/widgets/radius_connection_card.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/screens/lcp_nap_detail_screen.dart';
 import '../../lcp_nap/services/nap_port_occupancy.dart';
@@ -121,6 +122,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   final _signatureController = SignaturePadController();
   // Gene - Nov, 29, 2026: Key to ensure the signature card stays scrolled into view when unlocked.
   final _signatureCardKey = GlobalKey();
+  // Gene - Dec, 14, 2026: scroll keys for incomplete required sections before Complete
+  final _hardwareSwapCardKey = GlobalKey();
+  final _repairReportCardKey = GlobalKey();
+  final _photosCardKey = GlobalKey();
 
   late final TextEditingController _remarksController;
   late final TextEditingController _newSnController;
@@ -934,6 +939,53 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (widget.readOnly || !order.isWorkUnlocked) return;
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
+
+    // Gene - Dec, 14, 2026: require all required SO fields before completing as Done
+    if (_visitStatus == 'Done') {
+      final missing = _missingCompletionFields(order);
+      if (missing.isNotEmpty) {
+        final targetKey = switch (missing.first) {
+          'Technician Remarks' => _hardwareSwapCardKey,
+          'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
+          'Modem Setup photo' ||
+          'Drop / NAP photo' ||
+          'Repair Proof photo' ||
+          'House Front photo' =>
+            _photosCardKey,
+          _ => _signatureCardKey,
+        };
+        if (targetKey.currentContext != null) {
+          Scrollable.ensureVisible(
+            targetKey.currentContext!,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
+          );
+        }
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Cannot complete service order. Missing: ${missing.join(', ')}.',
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: AppTheme.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    }
 
     // Gene - Dec, 14, 2026: confirm before closing SO as Failed from Repair Report
     final isFailedSelected = _visitStatus.toLowerCase() == 'failed';
@@ -1765,6 +1817,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                         _isSubmitting ? null : () => _handleSubmit(order),
                   ),
                 */
+                /*
                 // Gene - Dec, 14, 2026: label bottom bar clearly when Failed is selected
                 : StickyActionBar(
                     label: _isSubmitting
@@ -1779,6 +1832,40 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                         : Icons.check_circle_rounded,
                     onPressed:
                         _isSubmitting ? null : () => _handleSubmit(order),
+                  ),
+                */
+                // Gene - Dec, 14, 2026: show missing required fields above Complete service order bar
+                : ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _remarksController,
+                      _connectionRemarksController,
+                      _signatureController,
+                    ]),
+                    builder: (context, _) {
+                      final doneSelected = _visitStatus == 'Done';
+                      final summary = doneSelected
+                          ? _missingCompletionBarSummary(order)
+                          : null;
+                      return StickyActionBar(
+                        label: _isSubmitting
+                            ? 'Saving…'
+                            : (doneSelected
+                                ? 'Complete service order'
+                                : (_visitStatus == 'Failed'
+                                    ? 'Mark service order Failed'
+                                    : 'Save repair report')),
+                        icon: _visitStatus == 'Failed'
+                            ? Icons.cancel_outlined
+                            : Icons.check_circle_rounded,
+                        why: doneSelected
+                            ? (summary == null
+                                ? 'All required fields answered · ready to complete'
+                                : 'Missing: $summary')
+                            : null,
+                        onPressed:
+                            _isSubmitting ? null : () => _handleSubmit(order),
+                      );
+                    },
                   ),
             body: Form(
               key: _formKey,
@@ -1928,11 +2015,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   const SizedBox(height: 16),
 
                   // 3. Hardware Swaps & Pullout Card
-                  IgnorePointer(
-                    ignoring: !canEdit,
-                    child: Opacity(
-                      opacity: formOpacity,
-                      child: _buildHardwareSwapCard(order, isDark),
+                  KeyedSubtree(
+                    key: _hardwareSwapCardKey,
+                    child: IgnorePointer(
+                      ignoring: !canEdit,
+                      child: Opacity(
+                        opacity: formOpacity,
+                        child: _buildHardwareSwapCard(order, isDark),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -1943,6 +2033,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   const SizedBox(height: 16),
                   */
 
+                  // Gene - Dec, 14, 2026: remove RADIUS PPPoE connection card from service order details
+                  /*
                   // 3b. Live RADIUS PPPoE Connection & Reconnect Test
                   RadiusConnectionCard(
                     accountName: (order.username != null &&
@@ -1952,6 +2044,83 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                         : order.accountNumber,
                     subscriberName: order.fullName,
                     readOnly: !canEdit,
+                  ),
+                  const SizedBox(height: 16),
+                  */
+
+                  // Gene - Dec, 14, 2026: show lightweight RADIUS username card in place of live RADIUS connection card
+                  Card(
+                    key: const ValueKey('service_order_radius_username_banner'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.wifi_lock_rounded,
+                            size: 20,
+                            color: AppTheme.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'RADIUS Username',
+                                  style: context.text.labelSmall!.copyWith(
+                                    color: AppTheme.secondaryInkOf(context),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  order.radiusUsername.isNotEmpty
+                                      ? order.radiusUsername
+                                      : 'Unassigned',
+                                  style: context.text.bodyMedium!.copyWith(
+                                    fontFamily: AppTheme.fontMono,
+                                    fontWeight: FontWeight.w700,
+                                    color: order.radiusUsername.isNotEmpty
+                                        ? AppTheme.brandInkOf(context)
+                                        : AppTheme.secondaryInkOf(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey(
+                              'service_order_copy_radius_username_button',
+                            ),
+                            icon: const Icon(Icons.copy_rounded, size: 20),
+                            tooltip: 'Copy RADIUS username',
+                            constraints: const BoxConstraints(
+                              minWidth: AppTheme.minTarget,
+                              minHeight: AppTheme.minTarget,
+                            ),
+                            onPressed: (order.radiusUsername.isEmpty || !canEdit)
+                                ? null
+                                : () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: order.radiusUsername),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'RADIUS username copied to clipboard',
+                                        ),
+                                        duration: Duration(seconds: 2),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  },
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 16),
 
@@ -1966,11 +2135,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   const SizedBox(height: 16),
 
                   // 5. Field Repair Report (Status, Category, Crew, Charge, Pullout Model/CPE, Reassignment)
-                  IgnorePointer(
-                    ignoring: !canEdit,
-                    child: Opacity(
-                      opacity: formOpacity,
-                      child: _buildRepairReportCard(order, isDark),
+                  KeyedSubtree(
+                    key: _repairReportCardKey,
+                    child: IgnorePointer(
+                      ignoring: !canEdit,
+                      child: Opacity(
+                        opacity: formOpacity,
+                        child: _buildRepairReportCard(order, isDark),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -1989,11 +2161,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   const SizedBox(height: 16),
 
                   // 7. Photos Proofs (with GPS EXIF)
-                  IgnorePointer(
-                    ignoring: !canEdit,
-                    child: Opacity(
-                      opacity: formOpacity,
-                      child: _buildPhotosCard(isDark),
+                  KeyedSubtree(
+                    key: _photosCardKey,
+                    child: IgnorePointer(
+                      ignoring: !canEdit,
+                      child: Opacity(
+                        opacity: formOpacity,
+                        child: _buildPhotosCard(isDark),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -4888,6 +5063,68 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         ),
       ),
     );
+  }
+
+  // Gene - Dec, 14, 2026: compute live missing required completion fields for Service Order
+  List<String> _missingCompletionFields(ServiceOrderDto order) {
+    final img1 = _effectivePhotoValue(
+      _photo1,
+      order.image1,
+      _serverImages?.image1,
+    );
+    final img2 = _effectivePhotoValue(
+      _photo2,
+      order.image2,
+      _serverImages?.image2,
+    );
+    final img3 = _effectivePhotoValue(
+      _photo3,
+      order.image3,
+      _serverImages?.image3,
+    );
+    final house = _effectivePhotoValue(
+      _houseFrontPhoto,
+      order.houseFrontPicture,
+      _serverImages?.houseFrontPicture,
+    );
+    final hasSig = !_signatureController.isEmpty ||
+        (!_signatureCleared &&
+            ((_draftSignature?.trim().isNotEmpty ?? false) ||
+                (order.clientSignature?.trim().isNotEmpty ?? false) ||
+                (_serverImages?.clientSignature?.hasImage == true)));
+
+    return ServiceOrderDto(
+      id: order.id,
+      accountNumber: order.accountNumber,
+      fullName: order.fullName,
+      contactNumber: order.contactNumber,
+      emailAddress: order.emailAddress,
+      address: order.address,
+      supportStatus: order.supportStatus,
+      concern: order.concern,
+      repairCategory: _repairCategory,
+      visitRemarks: _remarksController.text,
+      connectionRemarks: _connectionRemarksController.text,
+      image1: img1,
+      image2: img2,
+      image3: img3,
+      houseFrontPicture: house,
+      clientSignature: hasSig ? 'signed' : null,
+    ).missingCompletionFields();
+  }
+
+  String? _missingCompletionBarSummary(ServiceOrderDto order) {
+    final missing = _missingCompletionFields(order);
+    if (missing.isEmpty) return null;
+    final missingPhotosCount = missing
+        .where((item) => item.endsWith(' photo'))
+        .length;
+    final parts = <String>[
+      for (final item in missing)
+        if (!item.endsWith(' photo')) item,
+      if (missingPhotosCount > 0) '$missingPhotosCount of 4 photos',
+    ];
+    return parts.join(' · ');
   }
 
   // Gene - Nov, 25, 2026: Resolve photo tile value preferring explicit local edits/clears, then fetched server DataUrl, then order field.
