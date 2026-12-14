@@ -114,6 +114,8 @@ void main() {
       expect(soColTypes['item_quantity_1'], ColumnType.integer);
       expect(soColTypes['item_quantity_10'], ColumnType.integer);
       expect(soColTypes['service_charge'], ColumnType.real);
+      // Gene - Dec, 14, 2026: verify image4 column exists on service_orders schema
+      expect(soColTypes['image4'], ColumnType.text);
 
       final lcpNap = powerSyncSchema.tables
           .firstWhere((t) => t.name == 'lcp_nap_locations');

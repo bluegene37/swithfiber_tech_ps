@@ -451,6 +451,8 @@ class ServiceOrdersSignals {
     var img1 = baseDto?.image1;
     var img2 = baseDto?.image2;
     var img3 = baseDto?.image3;
+    // Gene - Dec, 14, 2026: overlay pending image4 attachments alongside existing SO slots
+    var img4 = baseDto?.image4;
     var hf = baseDto?.houseFrontPicture;
 
     Future<ServiceOrderImageFileDto?> decodeAttachment(
@@ -491,18 +493,32 @@ class ServiceOrdersSignals {
         case 'image3':
           img3 = att.deleteFlag ? null : (overrideFile ?? img3);
           break;
+        case 'image4':
+          img4 = att.deleteFlag ? null : (overrideFile ?? img4);
+          break;
         case 'house_front_picture':
           hf = att.deleteFlag ? null : (overrideFile ?? hf);
           break;
       }
     }
 
+    /*
     return ServiceOrderImagesDto(
       clientSignature: sig,
       image1: img1,
       image2: img2,
       image3: img3,
       houseFrontPicture: hf,
+    );
+    */
+    return ServiceOrderImagesDto(
+      clientSignature: sig,
+      image1: img1,
+      image2: img2,
+      image3: img3,
+      image4: img4,
+      houseFrontPicture: hf,
+      landmarkImage: baseDto?.landmarkImage,
     );
   }
 
@@ -1544,17 +1560,35 @@ class ServiceOrdersSignals {
       tag: 'img3',
       entityId: updated.id,
     );
+    // Gene - Dec, 14, 2026: persist image4 locally before SO sync
+    final savedImg4 = await photoStorage.savePhotoLocally(
+      updated.image4,
+      tag: 'img4',
+      entityId: updated.id,
+    );
     final savedHf = await photoStorage.savePhotoLocally(
       updated.houseFrontPicture,
       tag: 'house_front',
       entityId: updated.id,
     );
 
+    /*
     final prepared = updated.copyWith(
       clientSignature: savedSig,
       image1: savedImg1,
       image2: savedImg2,
       image3: savedImg3,
+      houseFrontPicture: savedHf,
+      isSynced: false,
+      updatedAt: DateTime.now(),
+    );
+    */
+    final prepared = updated.copyWith(
+      clientSignature: savedSig,
+      image1: savedImg1,
+      image2: savedImg2,
+      image3: savedImg3,
+      image4: savedImg4,
       houseFrontPicture: savedHf,
       isSynced: false,
       updatedAt: DateTime.now(),
@@ -1622,6 +1656,8 @@ class ServiceOrdersSignals {
       await stageSlot('image1', updated.image1, existing?.image1);
       await stageSlot('image2', updated.image2, existing?.image2);
       await stageSlot('image3', updated.image3, existing?.image3);
+      // Gene - Dec, 14, 2026: stage image4 attachment in replicated SO submit flow
+      await stageSlot('image4', updated.image4, existing?.image4);
       await stageSlot('house_front_picture', updated.houseFrontPicture,
           existing?.houseFrontPicture);
 
@@ -1705,17 +1741,35 @@ class ServiceOrdersSignals {
       tag: 'img3',
       entityId: updated.id,
     );
+    // Gene - Dec, 14, 2026: persist image4 locally before SO sync
+    final savedImg4 = await photoStorage.savePhotoLocally(
+      updated.image4,
+      tag: 'img4',
+      entityId: updated.id,
+    );
     final savedHf = await photoStorage.savePhotoLocally(
       updated.houseFrontPicture,
       tag: 'house_front',
       entityId: updated.id,
     );
 
+    /*
     final prepared = updated.copyWith(
       clientSignature: savedSig,
       image1: savedImg1,
       image2: savedImg2,
       image3: savedImg3,
+      houseFrontPicture: savedHf,
+      isSynced: false,
+      updatedAt: DateTime.now(),
+    );
+    */
+    final prepared = updated.copyWith(
+      clientSignature: savedSig,
+      image1: savedImg1,
+      image2: savedImg2,
+      image3: savedImg3,
+      image4: savedImg4,
       houseFrontPicture: savedHf,
       isSynced: false,
       updatedAt: DateTime.now(),

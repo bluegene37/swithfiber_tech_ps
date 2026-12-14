@@ -223,6 +223,7 @@ class ServiceOrdersApi {
   */
   // Gene - Nov, 25, 2026: Align PUT /api/ServiceOrders/{id} with live OpenAPI contract: PascalCase queryParameters for scalars + multipart/form-data IFormFile attachments (including explicit empty file clears and PNG/JPG mime detection).
   Future<bool> updateServiceOrder(int id, Map<String, dynamic> payload) async {
+    /*
     const fileFieldMapping = <String, String>{
       'clientSignature': 'ClientSignature',
       'image1': 'Image1',
@@ -233,6 +234,22 @@ class ServiceOrdersApi {
       'Image1': 'Image1',
       'Image2': 'Image2',
       'Image3': 'Image3',
+      'HouseFrontPicture': 'HouseFrontPicture',
+    };
+    */
+    // Gene - Dec, 14, 2026: add Image4 file mapping for SO Speed Test upload
+    const fileFieldMapping = <String, String>{
+      'clientSignature': 'ClientSignature',
+      'image1': 'Image1',
+      'image2': 'Image2',
+      'image3': 'Image3',
+      'image4': 'Image4',
+      'houseFrontPicture': 'HouseFrontPicture',
+      'ClientSignature': 'ClientSignature',
+      'Image1': 'Image1',
+      'Image2': 'Image2',
+      'Image3': 'Image3',
+      'Image4': 'Image4',
       'HouseFrontPicture': 'HouseFrontPicture',
     };
 

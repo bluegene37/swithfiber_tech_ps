@@ -174,6 +174,8 @@ ServiceOrderDto _soDto(
   String? image1,
   String? image2,
   String? image3,
+  // Gene - Dec, 14, 2026: support optional image4 on _soDto E2E helper
+  String? image4,
   String? houseFrontPicture,
 }) =>
     ServiceOrderDto(
@@ -197,6 +199,7 @@ ServiceOrderDto _soDto(
       image1: image1,
       image2: image2,
       image3: image3,
+      image4: image4,
       houseFrontPicture: houseFrontPicture,
       addressCoordinates: '14.4710, 121.1960',
     );
@@ -217,6 +220,8 @@ ServiceOrderDto _soDto(
   String? image1,
   String? image2,
   String? image3,
+  // Gene - Dec, 14, 2026: support optional image4 on _soDto E2E helper
+  String? image4,
   String? houseFrontPicture,
 }) =>
     ServiceOrderDto(
@@ -241,6 +246,7 @@ ServiceOrderDto _soDto(
       image1: image1,
       image2: image2,
       image3: image3,
+      image4: image4,
       houseFrontPicture: houseFrontPicture,
       addressCoordinates: '14.4710, 121.1960',
     );
@@ -536,6 +542,12 @@ class _MockSoHttpAdapter implements HttpClientAdapter {
           'fileContents': _validJpegBase64,
           'contentType': 'image/jpeg',
           'fileDownloadName': 'image3.jpg',
+        },
+        // Gene - Dec, 14, 2026: include image4File on mock server image map
+        'image4File': {
+          'fileContents': _validJpegBase64,
+          'contentType': 'image/jpeg',
+          'fileDownloadName': 'image4.jpg',
         },
         'houseFrontPictureFile': {
           'fileContents': _validJpegBase64,
@@ -1500,10 +1512,20 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('open_so_detail_btn')));
       await _pumpFrames(tester, count: 10);
 
+      /*
       for (final keyStr in const [
         'service_order_photo_tile_1',
         'service_order_photo_tile_2',
         'service_order_photo_tile_3',
+        'service_order_photo_tile_house_front',
+      ]) {
+      */
+      // Gene - Dec, 14, 2026: capture all 5 SO photo tiles including tile_4 Speed Test
+      for (final keyStr in const [
+        'service_order_photo_tile_2',
+        'service_order_photo_tile_3',
+        'service_order_photo_tile_1',
+        'service_order_photo_tile_4',
         'service_order_photo_tile_house_front',
       ]) {
         expect(
@@ -1592,6 +1614,7 @@ void main() {
       expect(wirePut.rawMultipartBody, contains('name="Image1"'));
       expect(wirePut.rawMultipartBody, contains('name="Image2"'));
       expect(wirePut.rawMultipartBody, contains('name="Image3"'));
+      expect(wirePut.rawMultipartBody, contains('name="Image4"'));
       expect(wirePut.rawMultipartBody, contains('name="HouseFrontPicture"'));
       expect(wirePut.rawMultipartBody,
           contains('name="ClientSignature"; filename="clientsignature.png"'));
@@ -1638,12 +1661,21 @@ void main() {
           ),
         ),
       );
+      /*
       await _pumpUntil(
         tester,
         () => find.text('5 / 5').evaluate().isNotEmpty,
         reason: 'Expected ServiceOrderSitePhotosCard to render 5 / 5 photos',
       );
       expect(find.text('5 / 5'), findsOneWidget);
+      */
+      // Gene - Dec, 14, 2026: expect 6 / 6 on ServiceOrderSitePhotosCard with image4 Speed Test included
+      await _pumpUntil(
+        tester,
+        () => find.text('6 / 6').evaluate().isNotEmpty,
+        reason: 'Expected ServiceOrderSitePhotosCard to render 6 / 6 photos',
+      );
+      expect(find.text('6 / 6'), findsOneWidget);
     } finally {
       AuthSignals.instance.currentUser.value = prevAuthUser;
       await tester.runAsync(() async {
@@ -1887,6 +1919,8 @@ void main() {
           image1: _validJpegDataUrl,
           image2: _validJpegDataUrl,
           image3: _validJpegDataUrl,
+          // Gene - Dec, 14, 2026: test offline staging and upload of image4 alongside existing SO slots
+          image4: _validJpegDataUrl,
           houseFrontPicture: _validJpegDataUrl,
           clientSignature: _validPngDataUrl,
         ),
@@ -1903,7 +1937,10 @@ void main() {
       final soAtts = await appDb.pendingAttachmentsDao
           .getAllForEntity('service_orders', '3002');
       expect(joAtts.length, 5);
+      /*
       expect(soAtts.length, 5);
+      */
+      expect(soAtts.length, 6);
       for (final att in [...joAtts, ...soAtts]) {
         expect(File(att.filePath!).existsSync(), isTrue);
       }
@@ -1930,10 +1967,20 @@ void main() {
       final soUpload = mockGatewayAdapter.uploads
           .firstWhere((u) => u.path.contains('/ServiceOrders/3002'));
       expect(soUpload.method, 'PATCH');
+      /*
       for (final slot in const [
         'image1',
         'image2',
         'image3',
+        'house_front_picture',
+        'client_signature',
+      ]) {
+      */
+      for (final slot in const [
+        'image1',
+        'image2',
+        'image3',
+        'image4',
         'house_front_picture',
         'client_signature',
       ]) {
@@ -2387,6 +2434,7 @@ void main() {
           image1: _validJpegDataUrl,
           image2: _validJpegDataUrl,
           image3: _validJpegDataUrl,
+          image4: _validJpegDataUrl,
           houseFrontPicture: _validJpegDataUrl,
           clientSignature: _validPngDataUrl,
         ),
@@ -2402,6 +2450,7 @@ void main() {
             'image1',
             'image2',
             'image3',
+            'image4',
             'houseFrontPicture',
           ]));
 
@@ -2421,6 +2470,7 @@ void main() {
       );
 
       expect(strictSoApi.fetchImagesCalls, greaterThanOrEqualTo(1));
+      /*
       expect(
           strictSoApi.serverImages.keys,
           containsAll([
@@ -2432,6 +2482,19 @@ void main() {
           ]),
           reason:
               'Second SO PUT must preserve all 5 images via GetServiceOrderImage hydration');
+      */
+      expect(
+          strictSoApi.serverImages.keys,
+          containsAll([
+            'clientSignature',
+            'image1',
+            'image2',
+            'image3',
+            'image4',
+            'houseFrontPicture',
+          ]),
+          reason:
+              'Second SO PUT must preserve all 6 images via GetServiceOrderImage hydration');
       expect(strictSoApi.serverOrder.visitRemarks, 'Follow-up note');
 
       // PUT #3: Further mutations once Done/Resolved are blocked.
@@ -2910,6 +2973,7 @@ class _StrictAspNetServiceOrdersApi extends ServiceOrdersApi {
       if (serverImages['image1'] != null) 'image1File': serverImages['image1'],
       if (serverImages['image2'] != null) 'image2File': serverImages['image2'],
       if (serverImages['image3'] != null) 'image3File': serverImages['image3'],
+      if (serverImages['image4'] != null) 'image4File': serverImages['image4'],
       if (serverImages['houseFrontPicture'] != null)
         'houseFrontPictureFile': serverImages['houseFrontPicture'],
     };
@@ -2936,6 +3000,7 @@ class _StrictAspNetServiceOrdersApi extends ServiceOrdersApi {
     final i1 = serverPathFor('image1');
     final i2 = serverPathFor('image2');
     final i3 = serverPathFor('image3');
+    final i4 = serverPathFor('image4');
     final hf = serverPathFor('houseFrontPicture');
 
     serverImages
@@ -2953,6 +3018,7 @@ class _StrictAspNetServiceOrdersApi extends ServiceOrdersApi {
       image1: i1,
       image2: i2,
       image3: i3,
+      image4: i4,
       houseFrontPicture: hf,
     );
     return true;

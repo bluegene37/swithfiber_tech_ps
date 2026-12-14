@@ -227,6 +227,8 @@ const List<Column> _serviceOrdersColumns = [
   Column.text('image1'),
   Column.text('image2'),
   Column.text('image3'),
+  // Gene - Dec, 14, 2026: add image4 column for SO Speed Test photo
+  Column.text('image4'),
   Column.text('house_front_picture'),
   Column.text('address_coordinates'),
   Column.real('service_charge'),

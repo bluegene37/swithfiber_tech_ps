@@ -266,11 +266,22 @@ class ServiceOrdersSyncWorker {
     Map<String, dynamic> payload,
     ServiceOrdersApi api,
   ) async {
+    /*
     const slots = <String>[
       'clientSignature',
       'image1',
       'image2',
       'image3',
+      'houseFrontPicture',
+    ];
+    */
+    // Gene - Dec, 14, 2026: include image4 when re-hydrating existing server SO photos
+    const slots = <String>[
+      'clientSignature',
+      'image1',
+      'image2',
+      'image3',
+      'image4',
       'houseFrontPicture',
     ];
     final slotsToHydrate = <String>[];
@@ -297,11 +308,21 @@ class ServiceOrdersSyncWorker {
     if (rawImages == null) return;
 
     final dto = ServiceOrderImagesDto.fromJson(rawImages);
+    /*
     final fileMap = <String, ServiceOrderImageFileDto?>{
       'clientSignature': dto.clientSignature,
       'image1': dto.image1,
       'image2': dto.image2,
       'image3': dto.image3,
+      'houseFrontPicture': dto.houseFrontPicture,
+    };
+    */
+    final fileMap = <String, ServiceOrderImageFileDto?>{
+      'clientSignature': dto.clientSignature,
+      'image1': dto.image1,
+      'image2': dto.image2,
+      'image3': dto.image3,
+      'image4': dto.image4,
       'houseFrontPicture': dto.houseFrontPicture,
     };
 
@@ -460,6 +481,7 @@ class ServiceOrdersSyncWorker {
   }
   */
   // Gene - Nov, 30, 2026: Extract _hasNewerLocalEdit helper and guard before GET, after GET, and before fallback markAsSynced so in-flight local edits are never clobbered.
+  /*
   bool _hasNewerLocalEdit(ServiceOrderDto? latest, ServiceOrderDto pushedDto) {
     return latest != null &&
         !latest.isSynced &&
@@ -470,6 +492,25 @@ class ServiceOrdersSyncWorker {
             latest.image1 != pushedDto.image1 ||
             latest.image2 != pushedDto.image2 ||
             latest.image3 != pushedDto.image3 ||
+            latest.houseFrontPicture != pushedDto.houseFrontPicture ||
+            latest.startTimestamp != pushedDto.startTimestamp ||
+            latest.stopTimestamp != pushedDto.stopTimestamp ||
+            (latest.updatedAt != null &&
+                pushedDto.updatedAt != null &&
+                latest.updatedAt!.isAfter(pushedDto.updatedAt!)));
+  }
+  */
+  bool _hasNewerLocalEdit(ServiceOrderDto? latest, ServiceOrderDto pushedDto) {
+    return latest != null &&
+        !latest.isSynced &&
+        (latest.visitStatus != pushedDto.visitStatus ||
+            latest.supportStatus != pushedDto.supportStatus ||
+            latest.visitRemarks != pushedDto.visitRemarks ||
+            latest.clientSignature != pushedDto.clientSignature ||
+            latest.image1 != pushedDto.image1 ||
+            latest.image2 != pushedDto.image2 ||
+            latest.image3 != pushedDto.image3 ||
+            latest.image4 != pushedDto.image4 ||
             latest.houseFrontPicture != pushedDto.houseFrontPicture ||
             latest.startTimestamp != pushedDto.startTimestamp ||
             latest.stopTimestamp != pushedDto.stopTimestamp ||

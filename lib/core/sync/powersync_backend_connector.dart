@@ -920,11 +920,22 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       'port_label_image',
       'house_front',
     },
+    /*
     'service_orders': {
       'client_signature',
       'image1',
       'image2',
       'image3',
+      'house_front_picture',
+    },
+    */
+    // Gene - Dec, 14, 2026: add image4 photo slot for SO Speed Test upload
+    'service_orders': {
+      'client_signature',
+      'image1',
+      'image2',
+      'image3',
+      'image4',
       'house_front_picture',
     },
     'lcp_nap_locations': {
