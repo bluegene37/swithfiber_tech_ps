@@ -761,6 +761,7 @@ void main() {
             );
           }
 
+          /*
           await appDb.jobOrdersDao.insertOrUpdateJob(
             JobOrderDto(
               id: 3001,
@@ -769,6 +770,32 @@ void main() {
               address: 'First St',
               status: 'Scheduled',
               onsiteStatus: 'Done',
+              modemRouterSN: 'SN-3001',
+              clientSignature: 'data:image/png;base64,abc',
+              startTimeStamp: DateTime.now().toUtc(),
+              // Gene - Dec, 13, 2026: include finished timing so Complete job CTA is unlocked
+              endTimeStamp:
+                  DateTime.now().toUtc().add(const Duration(minutes: 10)),
+              assignedEmail: 'juan@example.com',
+            ),
+            synced: true,
+          );
+          */
+          // Gene - Dec, 14, 2026: include required plant and router model on JO-3001 pop test
+          await appDb.jobOrdersDao.insertOrUpdateJob(
+            JobOrderDto(
+              id: 3001,
+              ticketNumber: 'JO-3001',
+              customerName: 'Pop On Complete',
+              address: 'First St',
+              status: 'Scheduled',
+              onsiteStatus: 'Done',
+              lcp: 'LCP 001',
+              nap: 'NAP 001',
+              port: 'PORT 001',
+              vlan: 'VLAN 100',
+              connectionType: 'PPPoE',
+              routerModel: 'Huawei 5v5',
               modemRouterSN: 'SN-3001',
               clientSignature: 'data:image/png;base64,abc',
               startTimeStamp: DateTime.now().toUtc(),

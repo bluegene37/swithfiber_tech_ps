@@ -173,11 +173,31 @@ void main() {
           ServiceOrdersSignals(api: mockApi, dao: db.serviceOrdersDao);
       addTearDown(signals.dispose);
 
+      // Gene - Dec, 14, 2026: valid 1x1 PNG for required SO photos in pullout test
+      const validPngDataUrl =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
       // Gene - Nov, 25, 2026: Seed active Start timestamp so pullout remarks editing and completion are unlocked.
       await tester.runAsync(() async {
+        /*
         await db.serviceOrdersDao.insertOrUpdateOrder(
             samplePullout.copyWith(
                 startTimestamp: DateTime.utc(2026, 11, 25, 8, 0)),
+            synced: true);
+        */
+        // Gene - Dec, 14, 2026: fill required SO Done fields for pullout remarks test
+        await db.serviceOrdersDao.insertOrUpdateOrder(
+            samplePullout.copyWith(
+              repairCategory: 'Pullout',
+              visitRemarks: 'Pulled out ONU',
+              connectionRemarks: 'Disconnected',
+              image1: validPngDataUrl,
+              image2: validPngDataUrl,
+              image3: validPngDataUrl,
+              houseFrontPicture: validPngDataUrl,
+              clientSignature: validPngDataUrl,
+              startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
+            ),
             synced: true);
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
@@ -222,7 +242,11 @@ void main() {
       // The tap's write and this read both run on PowerSync's isolate, on
       // real time, so poll cleanly across async frames until SQLite persists.
       ServiceOrderDto? updatedInDb;
+      /*
       for (var i = 0; i < 40; i++) {
+      */
+      // Gene - Dec, 14, 2026: allow enough poll headroom for 5 local photo writes on macOS
+      for (var i = 0; i < 80; i++) {
         await tester.runAsync(() async {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           updatedInDb = await db.serviceOrdersDao.getOrderById(101);

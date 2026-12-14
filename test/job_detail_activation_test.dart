@@ -61,6 +61,7 @@ void main() {
         modemRouterSN: serial,
       );
   */
+  /*
   // Gene - Dec, 13, 2026: allow setting endTimeStamp to test Finish-before-Complete gating
   JobOrderDto job({String? signature, String? serial, DateTime? endTimeStamp}) =>
       JobOrderDto(
@@ -72,6 +73,30 @@ void main() {
         onsiteStatus: 'Scheduled',
         startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
         endTimeStamp: endTimeStamp,
+        clientSignature: signature,
+        modemRouterSN: serial,
+      );
+  */
+  // Gene - Dec, 14, 2026: include required plant, router model, and 3 photos in base fixture
+  JobOrderDto job({String? signature, String? serial, DateTime? endTimeStamp}) =>
+      JobOrderDto(
+        id: 42,
+        ticketNumber: 'SF-2026-0042',
+        customerName: 'Subscriber Santos',
+        address: 'Lot 42, Fiber Street',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+        endTimeStamp: endTimeStamp,
+        lcp: 'LCP 001',
+        nap: 'NAP 001',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
+        routerModel: 'Huawei 5v5',
+        setupImage: _signature,
+        boxReadingImage: _signature,
+        routerReadingImage: _signature,
         clientSignature: signature,
         modemRouterSN: serial,
       );

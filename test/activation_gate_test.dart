@@ -3,12 +3,33 @@ import 'package:swithfiber_tech_ps/core/utils/data_url.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 import 'dart:typed_data';
 
+/*
 JobOrderDto _job({String? signature, String? serial}) => JobOrderDto(
       id: 1,
       ticketNumber: 'SF-1',
       customerName: 'Subscriber',
       address: 'Lot 1',
       status: 'Scheduled',
+      clientSignature: signature,
+      modemRouterSN: serial,
+    );
+*/
+// Gene - Dec, 14, 2026: supply required plant, router model, and 3 photos in base fixture
+JobOrderDto _job({String? signature, String? serial}) => JobOrderDto(
+      id: 1,
+      ticketNumber: 'SF-1',
+      customerName: 'Subscriber',
+      address: 'Lot 1',
+      status: 'Scheduled',
+      lcp: 'LCP 001',
+      nap: 'NAP 001',
+      port: 'PORT 001',
+      vlan: 'VLAN 100',
+      connectionType: 'PPPoE',
+      routerModel: 'Huawei 5v5',
+      setupImage: _signature,
+      boxReadingImage: _signature,
+      routerReadingImage: _signature,
       clientSignature: signature,
       modemRouterSN: serial,
     );

@@ -139,7 +139,18 @@ void main() {
 
     test('a drawn signature is required and paths do not count', () {
       final report = ReportSignals()..setJobOrder(signals.allJobs.value.single);
+      /*
       report.routerSerial.value = 'SN1';
+      */
+      // Gene - Dec, 14, 2026: fill required plant and router model fields so signature remains the gate
+      report
+        ..lcp.value = 'LCP 001'
+        ..nap.value = 'NAP 001'
+        ..napPort.value = 'PORT 001'
+        ..vlan.value = 'VLAN 100'
+        ..connectionType.value = 'PPPoE'
+        ..routerModel.value = 'Huawei 5v5'
+        ..routerSerial.value = 'SN1';
       expect(report.isFormValid.value, isFalse);
 
       report.setSignature(_signature);

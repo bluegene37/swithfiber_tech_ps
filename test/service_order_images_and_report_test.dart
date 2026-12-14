@@ -79,6 +79,7 @@ void main() {
   const sampleBase64 =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
+  /*
   ServiceOrderDto makeOrder({
     int id = 501,
     String? routerModel = 'Huawei 5v5',
@@ -108,6 +109,50 @@ void main() {
         priorityLevel: 'Urgent',
         supportStatus: 'Open',
         visitStatus: 'Scheduled',
+        routerModel: routerModel,
+        image1: image1,
+        image2: image2,
+        image3: image3,
+        houseFrontPicture: houseFrontPicture,
+        clientSignature: clientSignature,
+        serviceCharge: serviceCharge,
+        startTimestamp: startTimestamp,
+        isSynced: isSynced,
+        rawJson: rawJson,
+      );
+  */
+  // Gene - Dec, 14, 2026: allow optional visitRemarks on makeOrder test helper
+  ServiceOrderDto makeOrder({
+    int id = 501,
+    String? routerModel = 'Huawei 5v5',
+    String? visitRemarks,
+    String? image1,
+    String? image2,
+    String? image3,
+    String? houseFrontPicture,
+    String? clientSignature,
+    double serviceCharge = 0.0,
+    bool isSynced = true,
+    String? rawJson,
+    // Gene - Nov, 25, 2026: Optional active Start timestamp parameter for unlocked detail tests.
+    DateTime? startTimestamp,
+  }) =>
+      ServiceOrderDto(
+        id: id,
+        accountNumber: 'ACC-2026-501',
+        fullName: 'Example Subscriber',
+        contactNumber: '09170000001',
+        emailAddress: 'subscriber@example.com',
+        address: '123 Sample Street, Barangay Uno',
+        lcp: 'LCP 01',
+        nap: 'NAP 004',
+        port: 'PORT 002',
+        vlan: '100',
+        concern: 'No Connection',
+        priorityLevel: 'Urgent',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        visitRemarks: visitRemarks,
         routerModel: routerModel,
         image1: image1,
         image2: image2,
@@ -508,8 +553,26 @@ void main() {
         'submitting ServiceOrderDetailScreen persists Repair Report fields, 4 independent photos, and copies report summary',
         (tester) async {
       // Gene - Nov, 25, 2026: Seed active Start timestamp so ServiceOrderDetailScreen submit flow is unlocked.
+      /*
       final order = makeOrder(
         id: 902,
+        serviceCharge: 200.0,
+        startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
+        rawJson: jsonEncode({
+          'id': 902,
+          'accountNumber': 'ACC-2026-501',
+          'createdDate': '2026-11-24T10:00:00Z',
+          'requestedBy': 'ops@example.com',
+        }),
+      );
+      */
+      // Gene - Dec, 14, 2026: seed required Done remarks and initial photos while keeping image3 and houseFrontPicture null
+      final order = makeOrder(
+        id: 902,
+        visitRemarks: 'Replaced connector',
+        image1: 'data:image/png;base64,$sampleBase64',
+        image2: 'data:image/png;base64,$sampleBase64',
+        clientSignature: 'data:image/png;base64,$sampleBase64',
         serviceCharge: 200.0,
         startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
         rawJson: jsonEncode({
@@ -537,13 +600,20 @@ void main() {
       tester.view.physicalSize = const Size(402, 915);
       addTearDown(tester.view.reset);
 
+      var pickCount = 0;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
           home: ServiceOrderDetailScreen(
             orderId: 902,
             signals: signals,
+            /*
             pickImage: (_) async => 'data:image/jpeg;base64,$sampleBase64',
+            */
+            // Gene - Dec, 14, 2026: return jpeg on tile3 then png on house_front to prove slots stay separate
+            pickImage: (_) async => (pickCount++ == 0)
+                ? 'data:image/jpeg;base64,$sampleBase64'
+                : 'data:image/png;base64,$sampleBase64',
           ),
         ),
       );
@@ -607,6 +677,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       // Submit
+      /*
       await tester.tap(find.text('Complete service order'));
       for (var i = 0; i < 40 && !api.updatedPayloads.containsKey(902); i++) {
         await tester.runAsync(
@@ -625,6 +696,51 @@ void main() {
       expect(sent['requestedBy'], 'ops@example.com');
       expect(sent['image3'], startsWith('data:image/jpeg;base64,'));
       expect(sent['houseFrontPicture'], isNull);
+      */
+      // Gene - Dec, 14, 2026: confirm missing house front blocks Done before capturing house front to complete
+      await tester.tap(find.text('Complete service order'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(api.updatedPayloads.containsKey(902), isFalse);
+      expect(
+        find.text('Cannot complete service order. Missing: House Front photo.'),
+        findsOneWidget,
+      );
+      ScaffoldMessenger.of(tester.element(find.byType(ServiceOrderDetailScreen)))
+          .clearSnackBars();
+      await tester.pump();
+
+      final houseTile = find.byKey(
+        const ValueKey('service_order_photo_tile_house_front'),
+      );
+      await scrollIntoCenter(houseTile);
+      await tester.tap(houseTile);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Take photo with GPS'));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      await tester.tap(find.text('Complete service order'));
+      for (var i = 0; i < 80 && !api.updatedPayloads.containsKey(902); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(api.updatedPayloads.containsKey(902), isTrue,
+          reason: 'syncError=${signals.syncError.value}');
+      final sent = api.updatedPayloads[902]!;
+      expect(sent['visitStatus'], 'Done');
+      expect(sent['supportStatus'], 'Resolved');
+      expect(sent['serviceCharge'], 350.0);
+      expect(sent['connectionRemarks'], 'Rx -18.9 dBm');
+      expect(sent['requestedBy'], 'ops@example.com');
+      expect(sent['image3'], startsWith('data:image/jpeg;base64,'));
+      expect(sent['houseFrontPicture'], startsWith('data:image/png;base64,'));
     });
   });
 }

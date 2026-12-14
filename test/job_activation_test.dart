@@ -152,8 +152,18 @@ void main() {
       () async {
     final report = ReportSignals();
     report.setJobOrder(signals.allJobs.value.firstWhere((j) => j.id == 1));
+    /*
     report.setSignature('data:image/png;base64,abc');
     report.routerSerial.value = 'SN-12345';
+    */
+    // Gene - Dec, 14, 2026: fill nap and 3 required report photos before completing job
+    report
+      ..nap.value = 'NAP-01'
+      ..routerSerial.value = 'SN-12345'
+      ..setPhoto(JobPhoto.setup, 'data:image/png;base64,abc')
+      ..setPhoto(JobPhoto.boxReading, 'data:image/png;base64,abc')
+      ..setPhoto(JobPhoto.routerReading, 'data:image/png;base64,abc')
+      ..setSignature('data:image/png;base64,abc');
     final ok = await report.submitReport(repository,
         technicianEmail: 'tech@switchfiber.ph');
     await settle();

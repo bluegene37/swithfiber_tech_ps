@@ -310,6 +310,7 @@ void main() {
           barangay: 'Batingan',
           city: 'Binangonan',
         ));
+        /*
         await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
           id: 42,
           ticketNumber: 'SF-42',
@@ -323,6 +324,27 @@ void main() {
           napId: 12,
           nap: 'NAP 008',
           portId: 'PORT 003',
+          modemRouterSN: 'HWTC42',
+          clientSignature: _sigDataUrl,
+        ));
+        */
+        // Gene - Dec, 14, 2026: add vlan, connectionType, and routerModel so filed report stays complete
+        await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
+          id: 42,
+          ticketNumber: 'SF-42',
+          customerName: 'Subscriber Santos',
+          address: 'Lot 42',
+          status: 'Scheduled',
+          onsiteStatus: 'Done',
+          // Gene - Nov, 25, 2026: Seed active Start timestamp so Edit completion report CTA is unlocked.
+          startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+          lcpId: 1,
+          napId: 12,
+          nap: 'NAP 008',
+          portId: 'PORT 003',
+          vlan: 'VLAN 100',
+          connectionType: 'PPPoE',
+          routerModel: 'Huawei 5v5',
           modemRouterSN: 'HWTC42',
           clientSignature: _sigDataUrl,
         ));

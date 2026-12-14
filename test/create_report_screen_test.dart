@@ -56,12 +56,34 @@ final _signature = DataUrl.encode(
   mimeType: 'image/png',
 );
 
+/*
 JobOrderDto _job(int id) => JobOrderDto(
       id: id,
       ticketNumber: 'SF-$id',
       customerName: 'Subscriber $id',
       address: 'Lot $id',
       status: 'Scheduled',
+      modemRouterSN: 'SN$id',
+      // Gene - Nov, 26, 2026: Seed active Start timestamp so completion report tests run against started jobs.
+      startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),
+    );
+*/
+// Gene - Dec, 14, 2026: include required plant, router model, and 3 report photos in JO fixture
+JobOrderDto _job(int id) => JobOrderDto(
+      id: id,
+      ticketNumber: 'SF-$id',
+      customerName: 'Subscriber $id',
+      address: 'Lot $id',
+      status: 'Scheduled',
+      lcp: 'LCP 001',
+      nap: 'NAP 001',
+      port: 'PORT 001',
+      vlan: 'VLAN 100',
+      connectionType: 'PPPoE',
+      routerModel: 'Huawei 5v5',
+      setupImage: _signature,
+      boxReadingImage: _signature,
+      routerReadingImage: _signature,
       modemRouterSN: 'SN$id',
       // Gene - Nov, 26, 2026: Seed active Start timestamp so completion report tests run against started jobs.
       startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),
@@ -187,12 +209,34 @@ void main() {
       jobsSignals =
           JobsSignals(JobRepository(db.jobOrdersDao, api: _QuietApi()));
       await db.jobOrdersDao.insertAllJobs([
+        /*
         JobOrderDto(
           id: 1,
           ticketNumber: 'SF-1',
           customerName: 'Subscriber 1',
           address: 'Lot 1',
           status: 'Scheduled',
+          modemRouterSN: '', // blank serial
+          // Gene - Nov, 26, 2026: Seed active Start timestamp so Save report button validation runs.
+          startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),
+        )
+        */
+        // Gene - Dec, 14, 2026: fill plant, router model, and photos so test still hits serial and signature checks
+        JobOrderDto(
+          id: 1,
+          ticketNumber: 'SF-1',
+          customerName: 'Subscriber 1',
+          address: 'Lot 1',
+          status: 'Scheduled',
+          lcp: 'LCP 001',
+          nap: 'NAP 001',
+          port: 'PORT 001',
+          vlan: 'VLAN 100',
+          connectionType: 'PPPoE',
+          routerModel: 'Huawei 5v5',
+          setupImage: _signature,
+          boxReadingImage: _signature,
+          routerReadingImage: _signature,
           modemRouterSN: '', // blank serial
           // Gene - Nov, 26, 2026: Seed active Start timestamp so Save report button validation runs.
           startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),

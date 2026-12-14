@@ -112,6 +112,10 @@ ResponseBody _jsonBody(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  // Gene - Dec, 14, 2026: reusable 1x1 PNG fixture for required report media checks
+  const validPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
   late Directory tempDir;
   var dbSeq = 0;
 
@@ -728,10 +732,20 @@ void main() {
         port: 'PORT 001', // Occupied in used_ports
         startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
       );
+      /*
       final rep = ReportSignals()
         ..setJobOrder(job)
         ..routerSerial.value = 'SN-501'
         ..setSignature('data:image/png;base64,abc');
+      */
+      // Gene - Dec, 14, 2026: attach required 3 photos so Save report reaches occupied-port check
+      final rep = ReportSignals()
+        ..setJobOrder(job)
+        ..routerSerial.value = 'SN-501'
+        ..setPhoto(JobPhoto.setup, validPngDataUrl)
+        ..setPhoto(JobPhoto.boxReading, validPngDataUrl)
+        ..setPhoto(JobPhoto.routerReading, validPngDataUrl)
+        ..setSignature(validPngDataUrl);
 
       var submitted = false;
       await tester.pumpWidget(
@@ -781,6 +795,7 @@ void main() {
       var simulateOnline = false;
       var failCheckAsOccupied = false;
 
+      /*
       const so = ServiceOrderDto(
         id: 601,
         accountNumber: 'ACC-601',
@@ -789,6 +804,31 @@ void main() {
         emailAddress: 'sub601@example.com',
         address: '20 Repair St',
         concern: 'Relocation',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        lcp: 'LCP 014',
+        nap: 'NAP 004',
+        port: 'PORT 001',
+        startTimestamp: null,
+      );
+      */
+      // Gene - Dec, 14, 2026: populate required SO Done fields for relocation port check
+      const so = ServiceOrderDto(
+        id: 601,
+        accountNumber: 'ACC-601',
+        fullName: 'Repair Tech Test',
+        contactNumber: '09170000601',
+        emailAddress: 'sub601@example.com',
+        address: '20 Repair St',
+        concern: 'Relocation',
+        repairCategory: 'Transfer LCP / NAP / PORT',
+        visitRemarks: 'Checked port',
+        connectionRemarks: 'Rx -18 dBm',
+        image1: validPngDataUrl,
+        image2: validPngDataUrl,
+        image3: validPngDataUrl,
+        houseFrontPicture: validPngDataUrl,
+        clientSignature: validPngDataUrl,
         supportStatus: 'Open',
         visitStatus: 'Scheduled',
         lcp: 'LCP 014',
@@ -921,9 +961,16 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 150)),
       );
       */
+      /*
       // Gene - Dec, 13, 2026: poll async SQLite + sync worker completion so teardown never closes db mid-submit
       for (var i = 0;
           i < 40 &&
+              (api.updateCalls < 1 || signals.syncWorker?.isSyncing.value == true);
+          i++) {
+      */
+      // Gene - Dec, 14, 2026: allow enough poll headroom for 5 local photo writes on macOS
+      for (var i = 0;
+          i < 80 &&
               (api.updateCalls < 1 || signals.syncWorker?.isSyncing.value == true);
           i++) {
         await tester.runAsync(

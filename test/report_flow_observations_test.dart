@@ -547,9 +547,19 @@ void main() {
             builder: (ctx) => JobOrdersScreen(
               jobsSignals: jobsSignals,
               onSelectJobForReport: (job) {
+                /*
                 final rep = ReportSignals()
                   ..setJobOrder(job)
                   ..routerSerial.value = 'HWTC21'
+                  ..setSignature(_pngSignature);
+                */
+                // Gene - Dec, 14, 2026: attach 3 required photos so Save report completes
+                final rep = ReportSignals()
+                  ..setJobOrder(job)
+                  ..routerSerial.value = 'HWTC21'
+                  ..setPhoto(JobPhoto.setup, _pngSignature)
+                  ..setPhoto(JobPhoto.boxReading, _pngSignature)
+                  ..setPhoto(JobPhoto.routerReading, _pngSignature)
                   ..setSignature(_pngSignature);
                 Navigator.of(ctx).push(
                   MaterialPageRoute(
@@ -613,6 +623,7 @@ void main() {
       () {
     test('hasCompletedReport and isReadyToComplete handle replicated rows without local signature column',
         () {
+      /*
       final replicatedReportedInProgress = JobOrderDto(
         id: 30,
         ticketNumber: 'JO-30',
@@ -650,6 +661,63 @@ void main() {
         startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
         endTimeStamp: DateTime.utc(2026, 12, 13, 8, 30),
       );
+      */
+      // Gene - Dec, 14, 2026: include required plant and router model on replicated test DTOs
+      final replicatedReportedInProgress = JobOrderDto(
+        id: 30,
+        ticketNumber: 'JO-30',
+        customerName: 'Tech Test',
+        address: '30 Fiber Rd',
+        status: 'Scheduled',
+        onsiteStatus: 'Done',
+        lcp: 'LCP 001',
+        nap: 'NAP 001',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
+        routerModel: 'Huawei 5v5',
+        modemRouterSN: 'ONT-30',
+        startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
+      );
+      expect(replicatedReportedInProgress.hasCompletedReport, isTrue);
+      expect(replicatedReportedInProgress.isReadyToComplete, isFalse);
+
+      final replicatedFinished = JobOrderDto(
+        id: 30,
+        ticketNumber: 'JO-30',
+        customerName: 'Tech Test',
+        address: '30 Fiber Rd',
+        status: 'Scheduled',
+        onsiteStatus: 'Done',
+        lcp: 'LCP 001',
+        nap: 'NAP 001',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
+        routerModel: 'Huawei 5v5',
+        modemRouterSN: 'ONT-30',
+        startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
+        endTimeStamp: DateTime.utc(2026, 12, 13, 8, 30),
+      );
+      expect(replicatedFinished.isReadyToComplete, isTrue);
+
+      final serialOnlyScheduled = JobOrderDto(
+        id: 31,
+        ticketNumber: 'JO-31',
+        customerName: 'Unreported',
+        address: '31 Fiber Rd',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        lcp: 'LCP 001',
+        nap: 'NAP 001',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
+        routerModel: 'Huawei 5v5',
+        modemRouterSN: 'ONT-31',
+        startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
+        endTimeStamp: DateTime.utc(2026, 12, 13, 8, 30),
+      );
       expect(serialOnlyScheduled.hasCompletedReport, isFalse);
       expect(serialOnlyScheduled.isReadyToComplete, isFalse);
     });
@@ -666,6 +734,7 @@ void main() {
 
       await tester.runAsync(() async {
         db = await openDb();
+        /*
         await db.jobOrdersDao.insertAllJobs([
           JobOrderDto(
             id: 41,
@@ -690,6 +759,51 @@ void main() {
             city: 'Binangonan',
             status: 'Scheduled',
             onsiteStatus: 'Done',
+            modemRouterSN: 'HWTC42',
+            clientSignature: _pngSignature,
+            startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
+            endTimeStamp: DateTime.utc(2026, 12, 13, 9, 0),
+            assignedEmail: 'tech@example.com',
+          ),
+        ]);
+        */
+        // Gene - Dec, 14, 2026: include required plant and router model on JO-41 and JO-42
+        await db.jobOrdersDao.insertAllJobs([
+          JobOrderDto(
+            id: 41,
+            ticketNumber: 'JO-41',
+            customerName: 'List Complete Flow',
+            address: '41 Fiber St',
+            barangay: 'San Roque',
+            city: 'Binangonan',
+            status: 'Scheduled',
+            onsiteStatus: 'Done',
+            lcp: 'LCP 001',
+            nap: 'NAP 001',
+            port: 'PORT 001',
+            vlan: 'VLAN 100',
+            connectionType: 'PPPoE',
+            routerModel: 'Huawei 5v5',
+            modemRouterSN: 'HWTC41',
+            clientSignature: _pngSignature,
+            startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),
+            assignedEmail: 'tech@example.com',
+          ),
+          JobOrderDto(
+            id: 42,
+            ticketNumber: 'JO-42',
+            customerName: 'Status Sheet Flow',
+            address: '42 Fiber St',
+            barangay: 'San Roque',
+            city: 'Binangonan',
+            status: 'Scheduled',
+            onsiteStatus: 'Done',
+            lcp: 'LCP 001',
+            nap: 'NAP 001',
+            port: 'PORT 001',
+            vlan: 'VLAN 100',
+            connectionType: 'PPPoE',
+            routerModel: 'Huawei 5v5',
             modemRouterSN: 'HWTC42',
             clientSignature: _pngSignature,
             startTimeStamp: DateTime.utc(2026, 12, 13, 8, 0),

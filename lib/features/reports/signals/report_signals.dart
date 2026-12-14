@@ -89,11 +89,37 @@ class ReportSignals {
         .length;
   });
 
+  /*
   late final ReadonlySignal<bool> isFormValid = computed(() {
     return selectedJobOrder.value != null &&
         routerSerial.value.trim().isNotEmpty &&
         hasSignature.value;
   });
+  */
+  // Gene - Dec, 14, 2026: require all plant, hardware, photo proof, and signature fields before valid
+  List<String> missingRequiredFields({
+    String? serialOverride,
+    bool hasLiveSignature = false,
+  }) {
+    final serial = (serialOverride ?? routerSerial.value).trim();
+    final hasSig = hasSignature.value || hasLiveSignature;
+    return <String>[
+      if (lcp.value?.trim().isNotEmpty != true) 'LCP Cabinet',
+      if (nap.value?.trim().isNotEmpty != true) 'NAP Box',
+      if (napPort.value.trim().isEmpty) 'NAP Port',
+      if (vlan.value.trim().isEmpty) 'VLAN',
+      if (connectionType.value.trim().isEmpty) 'Connection Type',
+      if (serial.isEmpty) 'Modem / ONT Serial Number',
+      if (routerModel.value.trim().isEmpty) 'Approved ONT Model',
+      for (final photo in JobPhoto.reportPhotos)
+        if (photoFor(photo)?.trim().isNotEmpty != true) '${photo.label} photo',
+      if (!hasSig) 'Customer Signature',
+    ];
+  }
+
+  late final ReadonlySignal<bool> isFormValid = computed(
+    () => selectedJobOrder.value != null && missingRequiredFields().isEmpty,
+  );
 
   /// The photo currently held for [photo]: this session's capture, else what
   /// the job already carries.

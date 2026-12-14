@@ -52,6 +52,7 @@ void main() {
 
   Future<void> seedJob(WidgetTester tester) async {
     await tester.runAsync(() async {
+      /*
       await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
         id: 7,
         ticketNumber: 'SF-2026-0007',
@@ -62,6 +63,33 @@ void main() {
         // Gene - Nov, 25, 2026: Seed active Start timestamp so Complete job CTA renders for tap-target check.
         startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
         contactNumber: '09171234567',
+        clientSignature: _signature,
+        modemRouterSN: 'HWTC7',
+        isSynced: true,
+        updatedAt: DateTime.now(),
+        rawJson: '{"coordinates": "14.469586, 121.195615"}',
+      ));
+      */
+      // Gene - Dec, 14, 2026: include required plant, router model, and 3 photos in seeded JO
+      await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
+        id: 7,
+        ticketNumber: 'SF-2026-0007',
+        customerName: 'Target Torres',
+        address: 'Lot 7, Fiber Street',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        // Gene - Nov, 25, 2026: Seed active Start timestamp so Complete job CTA renders for tap-target check.
+        startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+        contactNumber: '09171234567',
+        lcp: 'LCP 001',
+        nap: 'NAP 001',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
+        routerModel: 'Huawei 5v5',
+        setupImage: _signature,
+        boxReadingImage: _signature,
+        routerReadingImage: _signature,
         clientSignature: _signature,
         modemRouterSN: 'HWTC7',
         isSynced: true,
@@ -124,6 +152,7 @@ void main() {
         reason: 'finish primary action');
 
     await tester.runAsync(() async {
+      /*
       await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
         id: 7,
         ticketNumber: 'SF-2026-0007',
@@ -134,6 +163,33 @@ void main() {
         startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
         endTimeStamp: DateTime.utc(2026, 11, 25, 9, 0),
         contactNumber: '09171234567',
+        clientSignature: _signature,
+        modemRouterSN: 'HWTC7',
+        isSynced: true,
+        updatedAt: DateTime.now(),
+        rawJson: '{"coordinates": "14.469586, 121.195615"}',
+      ));
+      */
+      // Gene - Dec, 14, 2026: include required plant, router model, and 3 photos so Complete job button renders
+      await db.jobOrdersDao.insertOrUpdateJob(JobOrderDto(
+        id: 7,
+        ticketNumber: 'SF-2026-0007',
+        customerName: 'Target Torres',
+        address: 'Lot 7, Fiber Street',
+        status: 'Scheduled',
+        onsiteStatus: 'Scheduled',
+        startTimeStamp: DateTime.utc(2026, 11, 25, 8, 0),
+        endTimeStamp: DateTime.utc(2026, 11, 25, 9, 0),
+        contactNumber: '09171234567',
+        lcp: 'LCP 001',
+        nap: 'NAP 001',
+        port: 'PORT 001',
+        vlan: 'VLAN 100',
+        connectionType: 'PPPoE',
+        routerModel: 'Huawei 5v5',
+        setupImage: _signature,
+        boxReadingImage: _signature,
+        routerReadingImage: _signature,
         clientSignature: _signature,
         modemRouterSN: 'HWTC7',
         isSynced: true,
