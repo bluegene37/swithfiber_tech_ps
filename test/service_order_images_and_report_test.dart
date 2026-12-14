@@ -121,6 +121,7 @@ void main() {
         rawJson: rawJson,
       );
   */
+  /*
   // Gene - Dec, 14, 2026: allow optional visitRemarks on makeOrder test helper
   ServiceOrderDto makeOrder({
     int id = 501,
@@ -164,6 +165,51 @@ void main() {
         isSynced: isSynced,
         rawJson: rawJson,
       );
+  */
+  // Gene - Dec, 14, 2026: support optional image4 on makeOrder test helper
+  ServiceOrderDto makeOrder({
+    int id = 501,
+    String? routerModel = 'Huawei 5v5',
+    String? visitRemarks,
+    String? image1,
+    String? image2,
+    String? image3,
+    String? image4,
+    String? houseFrontPicture,
+    String? clientSignature,
+    double serviceCharge = 0.0,
+    bool isSynced = true,
+    String? rawJson,
+    DateTime? startTimestamp,
+  }) =>
+      ServiceOrderDto(
+        id: id,
+        accountNumber: 'ACC-2026-501',
+        fullName: 'Example Subscriber',
+        contactNumber: '09170000001',
+        emailAddress: 'subscriber@example.com',
+        address: '123 Sample Street, Barangay Uno',
+        lcp: 'LCP 01',
+        nap: 'NAP 004',
+        port: 'PORT 002',
+        vlan: '100',
+        concern: 'No Connection',
+        priorityLevel: 'Urgent',
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        visitRemarks: visitRemarks,
+        routerModel: routerModel,
+        image1: image1,
+        image2: image2,
+        image3: image3,
+        image4: image4,
+        houseFrontPicture: houseFrontPicture,
+        clientSignature: clientSignature,
+        serviceCharge: serviceCharge,
+        startTimestamp: startTimestamp,
+        isSynced: isSynced,
+        rawJson: rawJson,
+      );
 
   group('ServiceOrderImagesDto parsing', () {
     test('parses live *File response keys and decodes bytes / dataUrl', () {
@@ -188,6 +234,12 @@ void main() {
           'contentType': 'image/jpeg',
           'fileDownloadName': 'img3.jpg',
         },
+        // Gene - Dec, 14, 2026: parse image4File Speed Test slot
+        'image4File': {
+          'fileContents': sampleBase64,
+          'contentType': 'image/jpeg',
+          'fileDownloadName': 'img4.jpg',
+        },
         'houseFrontPictureFile': {
           'fileContents': sampleBase64,
           'contentType': 'image/jpeg',
@@ -202,6 +254,7 @@ void main() {
       expect(dto.image1?.hasImage, isTrue);
       expect(dto.image2?.hasImage, isTrue);
       expect(dto.image3?.hasImage, isTrue);
+      expect(dto.image4?.hasImage, isTrue);
       expect(dto.houseFrontPicture?.hasImage, isTrue);
     });
 
@@ -210,12 +263,14 @@ void main() {
         'image1': 'data:image/jpeg;base64,$sampleBase64',
         'image2File': null,
         'image3File': {'fileContents': '%%%not-valid-base64%%%'},
+        'image4File': null,
       });
 
       expect(dto.image1?.hasImage, isTrue);
       expect(dto.image2, isNull);
       expect(dto.image3?.hasImage, isTrue);
       expect(dto.image3?.bytes, isNull);
+      expect(dto.image4, isNull);
       expect(dto.houseFrontPicture, isNull);
     });
   });
@@ -260,6 +315,7 @@ void main() {
         'pulloutRouterModelSN': 'OLD-SN-1',
         'pulloutCPESN': 'CPE-999',
         'serviceCharge': 250.0,
+        'image4': 'speedtest_4.jpg',
         'itemName1': 'Drop Cable (m)',
         'itemQuantity1': 30,
         'itemName2': 'Old Connector',
@@ -287,8 +343,10 @@ void main() {
       expect(loaded.newPLAN, 'SwitchNet - P999');
       expect(loaded.pulloutCPESN, 'CPE-999');
       expect(loaded.serviceCharge, 250.0);
+      expect(loaded.image4, 'speedtest_4.jpg');
 
       final outJson = loaded.toJson();
+      expect(outJson['image4'], 'speedtest_4.jpg');
       expect(outJson['requestedBy'], 'dispatch@example.com');
       expect(outJson['supportRemarks'], 'Check splice box');
       expect(outJson['itemName1'], 'Drop Cable (m)');
@@ -372,6 +430,8 @@ void main() {
           'image1': 'data:image/jpeg;base64,$sampleBase64',
           'image2': '', // explicit removal
           'image3': 'server_existing_img3.jpg', // untouched server ref
+          // Gene - Dec, 14, 2026: verify Image4 multipart upload on ServiceOrdersApi
+          'image4': 'data:image/jpeg;base64,$sampleBase64',
           'clientSignature': 'data:image/png;base64,$sampleBase64',
         });
 
@@ -405,6 +465,11 @@ void main() {
           isTrue,
         );
         expect(form.files.any((f) => f.key == 'Image3'), isFalse);
+        expect(
+          form.files.any(
+              (f) => f.key == 'Image4' && f.value.filename == 'image4.jpg'),
+          isTrue,
+        );
       } finally {
         ApiClient.instance.dio.httpClientAdapter = originalAdapter;
         ApiClient.blockNetworkForTesting = originalBlock;
@@ -468,6 +533,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Site Photo Proofs'), findsOneWidget);
+      /*
       expect(find.text('1 / 5'), findsOneWidget);
       expect(find.text('House Front'), findsOneWidget);
       expect(find.text('Modem Setup'), findsOneWidget);
@@ -479,10 +545,21 @@ void main() {
       expect(find.text('Drop / NAP'), findsNothing);
       expect(find.text('Repair Proof'), findsOneWidget);
       expect(find.text('Signature'), findsOneWidget);
+      */
+      // Gene - Dec, 14, 2026: verify Before Repair, After Repair, Modem Setup, Speed Test, House Front, and Signature
+      expect(find.text('1 / 6'), findsOneWidget);
+      expect(find.text('Before Repair'), findsOneWidget);
+      expect(find.text('After Repair'), findsOneWidget);
+      expect(find.text('Modem Setup'), findsOneWidget);
+      expect(find.text('Speed Test'), findsOneWidget);
+      expect(find.text('House Front'), findsOneWidget);
+      expect(find.text('Signature'), findsOneWidget);
+      expect(find.text('Drop / NAP'), findsNothing);
+      expect(find.text('Repair Proof'), findsNothing);
     });
 
     testWidgets(
-        'ServiceOrderDetailScreen renders 4 distinct photo slots and Repair Report fields without overflow at 1.0x and 2.0x',
+        'ServiceOrderDetailScreen renders 5 distinct photo slots and Repair Report fields without overflow at 1.0x and 2.0x',
         (tester) async {
       for (final scale in [1.0, 2.0]) {
         final overflows = <String>[];
@@ -529,24 +606,31 @@ void main() {
               find.byKey(const ValueKey('service_order_repair_category_field')),
               findsOneWidget);
 
-          // Verify 4 distinct photo capture tiles
+          // Verify 5 distinct photo capture tiles
           final photosGrid =
               find.byKey(const ValueKey('service_order_photos_grid'));
           await tester.scrollUntilVisible(photosGrid, 300,
               scrollable: scroller);
           await tester.pump();
-          expect(find.byKey(const ValueKey('service_order_photo_tile_1')),
-              findsOneWidget);
           expect(find.byKey(const ValueKey('service_order_photo_tile_2')),
               findsOneWidget);
-          expect(find.text('Speed Test'), findsOneWidget);
-          expect(find.text('Drop / NAP'), findsNothing);
           expect(find.byKey(const ValueKey('service_order_photo_tile_3')),
+              findsOneWidget);
+          expect(find.byKey(const ValueKey('service_order_photo_tile_1')),
+              findsOneWidget);
+          expect(find.byKey(const ValueKey('service_order_photo_tile_4')),
               findsOneWidget);
           expect(
               find.byKey(
                   const ValueKey('service_order_photo_tile_house_front')),
               findsOneWidget);
+          expect(find.text('Before Repair'), findsOneWidget);
+          expect(find.text('After Repair'), findsOneWidget);
+          expect(find.text('Modem Setup'), findsOneWidget);
+          expect(find.text('Speed Test'), findsOneWidget);
+          expect(find.text('House Front'), findsOneWidget);
+          expect(find.text('Drop / NAP'), findsNothing);
+          expect(find.text('Repair Proof'), findsNothing);
         } finally {
           FlutterError.onError = originalOnError;
         }
@@ -617,8 +701,14 @@ void main() {
             /*
             pickImage: (_) async => 'data:image/jpeg;base64,$sampleBase64',
             */
+            /*
             // Gene - Dec, 14, 2026: return jpeg on tile3 then png on house_front to prove slots stay separate
             pickImage: (_) async => (pickCount++ == 0)
+                ? 'data:image/jpeg;base64,$sampleBase64'
+                : 'data:image/png;base64,$sampleBase64',
+            */
+            // Gene - Dec, 14, 2026: cycle jpeg and png across tile3, tile4, and house_front
+            pickImage: (_) async => (pickCount++).isEven
                 ? 'data:image/jpeg;base64,$sampleBase64'
                 : 'data:image/png;base64,$sampleBase64',
           ),
@@ -671,6 +761,7 @@ void main() {
       await scrollIntoCenter(connField);
       await tester.enterText(connField, 'Rx -18.9 dBm');
 
+      /*
       // Capture Repair Proof (photo 3) and House Front separately
       final tile3 = find.byKey(const ValueKey('service_order_photo_tile_3'));
       await scrollIntoCenter(tile3);
@@ -684,26 +775,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       // Submit
-      /*
-      await tester.tap(find.text('Complete service order'));
-      for (var i = 0; i < 40 && !api.updatedPayloads.containsKey(902); i++) {
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 25)));
-        await tester.pump();
-      }
-      await tester.pump(const Duration(milliseconds: 350));
-
-      expect(api.updatedPayloads.containsKey(902), isTrue,
-          reason: 'syncError=${signals.syncError.value}');
-      final sent = api.updatedPayloads[902]!;
-      expect(sent['visitStatus'], 'Done');
-      expect(sent['supportStatus'], 'Resolved');
-      expect(sent['serviceCharge'], 350.0);
-      expect(sent['connectionRemarks'], 'Rx -18.9 dBm');
-      expect(sent['requestedBy'], 'ops@example.com');
-      expect(sent['image3'], startsWith('data:image/jpeg;base64,'));
-      expect(sent['houseFrontPicture'], isNull);
-      */
       // Gene - Dec, 14, 2026: confirm missing house front blocks Done before capturing house front to complete
       await tester.tap(find.text('Complete service order'));
       await tester.pump();
@@ -748,6 +819,57 @@ void main() {
       expect(sent['requestedBy'], 'ops@example.com');
       expect(sent['image3'], startsWith('data:image/jpeg;base64,'));
       expect(sent['houseFrontPicture'], startsWith('data:image/png;base64,'));
+      */
+      // Gene - Dec, 14, 2026: block Done when After Repair (image3) is missing, then capture tile3/tile4/house_front
+      await tester.tap(find.text('Complete service order'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(api.updatedPayloads.containsKey(902), isFalse);
+      expect(
+        find.text(
+            'Cannot complete service order. Missing: After Repair photo.'),
+        findsOneWidget,
+      );
+      ScaffoldMessenger.of(tester.element(find.byType(ServiceOrderDetailScreen)))
+          .clearSnackBars();
+      await tester.pump();
+
+      Future<void> captureTile(String keyName) async {
+        final tile = find.byKey(ValueKey(keyName));
+        await scrollIntoCenter(tile);
+        await tester.tap(tile);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text('Take photo with GPS'));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      await captureTile('service_order_photo_tile_3');
+      await captureTile('service_order_photo_tile_4');
+      await captureTile('service_order_photo_tile_house_front');
+
+      await tester.tap(find.text('Complete service order'));
+      for (var i = 0; i < 80 && !api.updatedPayloads.containsKey(902); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(api.updatedPayloads.containsKey(902), isTrue,
+          reason: 'syncError=${signals.syncError.value}');
+      final sent = api.updatedPayloads[902]!;
+      expect(sent['visitStatus'], 'Done');
+      expect(sent['supportStatus'], 'Resolved');
+      expect(sent['serviceCharge'], 350.0);
+      expect(sent['connectionRemarks'], 'Rx -18.9 dBm');
+      expect(sent['requestedBy'], 'ops@example.com');
+      expect(sent['image3'], startsWith('data:image/jpeg;base64,'));
+      expect(sent['image4'], startsWith('data:image/png;base64,'));
+      expect(sent['houseFrontPicture'], startsWith('data:image/jpeg;base64,'));
     });
   });
 }

@@ -57,6 +57,8 @@ class ServiceOrderDto {
   final String? image1;
   final String? image2;
   final String? image3;
+  // Gene - Dec, 14, 2026: add image4 field for SO Speed Test photo
+  final String? image4;
   final String? houseFrontPicture;
   final String? addressCoordinates;
   final double serviceCharge;
@@ -131,6 +133,8 @@ class ServiceOrderDto {
     this.image1,
     this.image2,
     this.image3,
+    // Gene - Dec, 14, 2026: accept image4 in ServiceOrderDto constructor
+    this.image4,
     this.houseFrontPicture,
     this.addressCoordinates,
     this.serviceCharge = 0.0,
@@ -195,6 +199,8 @@ class ServiceOrderDto {
     this.image1,
     this.image2,
     this.image3,
+    // Gene - Dec, 14, 2026: accept image4 in ServiceOrderDto constructor
+    this.image4,
     this.houseFrontPicture,
     this.addressCoordinates,
     this.serviceCharge = 0.0,
@@ -250,6 +256,8 @@ class ServiceOrderDto {
     String? image1,
     String? image2,
     String? image3,
+    // Gene - Dec, 14, 2026: allow copying image4 on ServiceOrderDto
+    String? image4,
     String? houseFrontPicture,
     String? addressCoordinates,
     double? serviceCharge,
@@ -313,6 +321,8 @@ class ServiceOrderDto {
     String? image1,
     String? image2,
     String? image3,
+    // Gene - Dec, 14, 2026: allow copying image4 on ServiceOrderDto
+    String? image4,
     String? houseFrontPicture,
     String? addressCoordinates,
     double? serviceCharge,
@@ -380,6 +390,7 @@ class ServiceOrderDto {
       image1: image1 ?? this.image1,
       image2: image2 ?? this.image2,
       image3: image3 ?? this.image3,
+      image4: image4 ?? this.image4,
       houseFrontPicture: houseFrontPicture ?? this.houseFrontPicture,
       addressCoordinates: addressCoordinates ?? this.addressCoordinates,
       serviceCharge: serviceCharge ?? this.serviceCharge,
@@ -549,6 +560,8 @@ class ServiceOrderDto {
       image1: rowText(row['image1']),
       image2: rowText(row['image2']),
       image3: rowText(row['image3']),
+      // Gene - Dec, 14, 2026: read image4 from local SQLite row
+      image4: rowText(row['image4']),
       houseFrontPicture: rowText(row['house_front_picture']),
       addressCoordinates: rowText(row['address_coordinates']),
       serviceCharge: rowDouble(row['service_charge']) ?? 0.0,
@@ -777,6 +790,8 @@ class ServiceOrderDto {
       if (!omitPhotoColumns) 'image1': image1,
       if (!omitPhotoColumns) 'image2': image2,
       if (!omitPhotoColumns) 'image3': image3,
+      // Gene - Dec, 14, 2026: write image4 to local SQLite row
+      if (!omitPhotoColumns) 'image4': image4,
       if (!omitPhotoColumns) 'house_front_picture': houseFrontPicture,
       'address_coordinates': addressCoordinates,
       'service_charge': serviceCharge,
@@ -803,6 +818,10 @@ class ServiceOrderDto {
     }
     if (image3 != null) {
       base['image3'] = await photoStorage.resolveToDataUrl(image3);
+    }
+    // Gene - Dec, 14, 2026: resolve image4 local path to data URL for upload
+    if (image4 != null) {
+      base['image4'] = await photoStorage.resolveToDataUrl(image4);
     }
     if (houseFrontPicture != null) {
       base['houseFrontPicture'] =
@@ -1009,6 +1028,7 @@ class ServiceOrderDto {
       image1: image1,
       image2: image2,
       image3: image3,
+      image4: image4,
       houseFrontPicture: houseFrontPicture,
       addressCoordinates: addressCoordinates,
       serviceCharge: serviceCharge,
@@ -1056,6 +1076,7 @@ class ServiceOrderDto {
       (image1?.trim().isNotEmpty ?? false) ||
       (image2?.trim().isNotEmpty ?? false) ||
       (image3?.trim().isNotEmpty ?? false) ||
+      (image4?.trim().isNotEmpty ?? false) ||
       (houseFrontPicture?.trim().isNotEmpty ?? false);
 
   /*
@@ -1087,6 +1108,7 @@ class ServiceOrderDto {
     ];
   }
   */
+  /*
   // Gene - Dec, 14, 2026: replace Drop / NAP photo requirement with optional Speed Test slot (image2)
   List<String> missingCompletionFields({
     bool hasServerImage1 = false,
@@ -1109,6 +1131,32 @@ class ServiceOrderDto {
       if (!hasImg1) 'Modem Setup photo',
       if (!hasImg3) 'Repair Proof photo',
       if (!hasHouse) 'House Front photo',
+      if (!hasSig) 'Subscriber Signature',
+    ];
+  }
+  */
+  // Gene - Dec, 14, 2026: require Before Repair, After Repair, and Modem Setup; keep Speed Test and House Front optional
+  List<String> missingCompletionFields({
+    bool hasServerImage1 = false,
+    bool hasServerImage2 = false,
+    bool hasServerImage3 = false,
+    bool hasServerImage4 = false,
+    bool hasServerHouseFront = false,
+    bool hasServerSignature = false,
+  }) {
+    final hasImg1 = hasServerImage1 || (image1?.trim().isNotEmpty ?? false);
+    final hasImg2 = hasServerImage2 || (image2?.trim().isNotEmpty ?? false);
+    final hasImg3 = hasServerImage3 || (image3?.trim().isNotEmpty ?? false);
+    final hasSig =
+        hasServerSignature || (clientSignature?.trim().isNotEmpty ?? false);
+
+    return <String>[
+      if (repairCategory?.trim().isNotEmpty != true) 'Repair Category',
+      if (visitRemarks?.trim().isNotEmpty != true) 'Technician Remarks',
+      if (connectionRemarks?.trim().isNotEmpty != true) 'Connection Remarks',
+      if (!hasImg2) 'Before Repair photo',
+      if (!hasImg3) 'After Repair photo',
+      if (!hasImg1) 'Modem Setup photo',
       if (!hasSig) 'Subscriber Signature',
     ];
   }
@@ -1276,6 +1324,8 @@ class ServiceOrderDto {
       image1: json['image1']?.toString(),
       image2: json['image2']?.toString(),
       image3: json['image3']?.toString(),
+      // Gene - Dec, 14, 2026: parse image4 from SO API JSON
+      image4: json['image4']?.toString(),
       houseFrontPicture: json['houseFrontPicture']?.toString(),
       addressCoordinates: json['addressCoordinates']?.toString().trim(),
       serviceCharge: json['serviceCharge'] is num
@@ -1325,6 +1375,7 @@ class ServiceOrderDto {
       'image1': image1,
       'image2': image2,
       'image3': image3,
+      'image4': image4,
       'houseFrontPicture': houseFrontPicture,
       'addressCoordinates': addressCoordinates,
       'serviceCharge': serviceCharge,
@@ -1422,6 +1473,7 @@ class ServiceOrderDto {
       'image1': image1,
       'image2': image2,
       'image3': image3,
+      'image4': image4,
       'houseFrontPicture': houseFrontPicture,
       'addressCoordinates': addressCoordinates,
       'serviceCharge': serviceCharge,

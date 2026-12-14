@@ -137,6 +137,8 @@ ServiceOrderDto _completeSoDto({
   String? image1,
   String? image2,
   String? image3,
+  // Gene - Dec, 14, 2026: support optional image4 in _completeSoDto helper
+  String? image4,
   String? houseFrontPicture,
   String? clientSignature,
   DateTime? startTimestamp,
@@ -158,6 +160,7 @@ ServiceOrderDto _completeSoDto({
       image1: image1 ?? _samplePngDataUrl,
       image2: image2 ?? _samplePngDataUrl,
       image3: image3 ?? _samplePngDataUrl,
+      image4: image4 ?? _samplePngDataUrl,
       houseFrontPicture: houseFrontPicture ?? _samplePngDataUrl,
       clientSignature: clientSignature ?? _samplePngDataUrl,
       startTimestamp: startTimestamp,
@@ -483,6 +486,7 @@ void main() {
       expect(missingAll.hasRequiredCompletionFields, isFalse);
     });
     */
+    /*
     // Gene - Dec, 14, 2026: verify 7 required SO fields with optional Speed Test (image2)
     test('4. ServiceOrderDto checks all 7 required fields while keeping Speed Test, swap, crew, materials, charge optional',
         () {
@@ -509,6 +513,41 @@ void main() {
           'Modem Setup photo',
           'Repair Proof photo',
           'House Front photo',
+          'Subscriber Signature',
+        ],
+      );
+      expect(missingAll.hasRequiredCompletionFields, isFalse);
+    });
+    */
+    // Gene - Dec, 14, 2026: verify 7 required SO fields with optional Speed Test (image4) and House Front
+    test('4. ServiceOrderDto checks all 7 required fields while keeping Speed Test, House Front, swap, crew, materials, charge optional',
+        () {
+      final completeWithoutOptionalPhotos = _completeSoDto(
+        image4: '',
+        houseFrontPicture: '',
+      );
+      expect(completeWithoutOptionalPhotos.missingCompletionFields(), isEmpty);
+      expect(completeWithoutOptionalPhotos.hasRequiredCompletionFields, isTrue);
+
+      final missingAll = const ServiceOrderDto(
+        id: 301,
+        accountNumber: 'ACC-301',
+        fullName: 'Subscriber Missing',
+        contactNumber: '09170000301',
+        emailAddress: 'sub301@example.com',
+        address: '301 St',
+        supportStatus: 'Open',
+        concern: 'No Connection',
+      );
+      expect(
+        missingAll.missingCompletionFields(),
+        [
+          'Repair Category',
+          'Technician Remarks',
+          'Connection Remarks',
+          'Before Repair photo',
+          'After Repair photo',
+          'Modem Setup photo',
           'Subscriber Signature',
         ],
       );
@@ -593,10 +632,19 @@ void main() {
         findsOneWidget,
       );
       */
+      /*
       // Gene - Dec, 14, 2026: omit optional Speed Test from missing SO completion fields
       expect(
         find.text(
           'Cannot complete service order. Missing: Repair Category, Technician Remarks, Connection Remarks, Modem Setup photo, Repair Proof photo, House Front photo, Subscriber Signature.',
+        ),
+        findsOneWidget,
+      );
+      */
+      // Gene - Dec, 14, 2026: expect Before Repair, After Repair, Modem Setup in missing completion fields
+      expect(
+        find.text(
+          'Cannot complete service order. Missing: Repair Category, Technician Remarks, Connection Remarks, Before Repair photo, After Repair photo, Modem Setup photo, Subscriber Signature.',
         ),
         findsOneWidget,
       );
@@ -623,6 +671,7 @@ void main() {
       }
       expect(api.updatedOrders[401]?['visitStatus'], 'In Progress');
 
+      /*
       // Now test SO 402 with required fields filled except House Front photo (Speed Test left blank):
       final oneMissingOrder = _completeSoDto(
         id: 402,
@@ -667,6 +716,53 @@ void main() {
       await tester.ensureVisible(houseTile);
       await tester.pump();
       await tester.tap(houseTile);
+      */
+      // Gene - Dec, 14, 2026: block when Before Repair (image2) is missing while Speed Test (image4) and House Front are blank
+      final oneMissingOrder = _completeSoDto(
+        id: 402,
+        image2: '',
+        image4: '',
+        houseFrontPicture: '',
+        startTimestamp: DateTime.now().toUtc(),
+      );
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(oneMissingOrder);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('app_402'),
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            key: const ValueKey('so_one_missing_402'),
+            orderId: 402,
+            signals: soSignals,
+            pickImage: (_) async => _samplePngDataUrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Complete service order'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text(
+            'Cannot complete service order. Missing: Before Repair photo.'),
+        findsOneWidget,
+      );
+      expect(api.updatedOrders.containsKey(402), isFalse);
+
+      // Capture Before Repair photo while optional Speed Test and House Front stay blank -> Complete succeeds!
+      final scroller402 = find.byType(Scrollable).first;
+      final beforeTile = find.byKey(
+        const ValueKey('service_order_photo_tile_2'),
+      );
+      await tester.scrollUntilVisible(beforeTile, 300, scrollable: scroller402);
+      await tester.ensureVisible(beforeTile);
+      await tester.pump();
+      await tester.tap(beforeTile);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(find.text('Take photo with GPS'));

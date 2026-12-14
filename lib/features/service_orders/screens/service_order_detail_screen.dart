@@ -250,6 +250,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   String? _photo1;
   String? _photo2;
   String? _photo3;
+  // Gene - Dec, 14, 2026: add _photo4 state for SO Speed Test upload
+  String? _photo4;
   String? _houseFrontPhoto;
   ServiceOrderImagesDto? _serverImages;
 
@@ -411,6 +413,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       _photo1 = order.image1;
       _photo2 = order.image2;
       _photo3 = order.image3;
+      _photo4 = order.image4;
       _houseFrontPhoto = order.houseFrontPicture;
 
       _visitStatus = _normalizeVisitStatus(order.visitStatus);
@@ -734,6 +737,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       'photo1': _photo1,
       'photo2': _photo2,
       'photo3': _photo3,
+      'photo4': _photo4,
       'houseFrontPhoto': _houseFrontPhoto,
       'signature': sig,
       'signatureCleared': _signatureCleared,
@@ -817,6 +821,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         if (draft.containsKey('photo1')) _photo1 = draft['photo1'] as String?;
         if (draft.containsKey('photo2')) _photo2 = draft['photo2'] as String?;
         if (draft.containsKey('photo3')) _photo3 = draft['photo3'] as String?;
+        if (draft.containsKey('photo4')) _photo4 = draft['photo4'] as String?;
         if (draft.containsKey('houseFrontPhoto')) {
           _houseFrontPhoto = draft['houseFrontPhoto'] as String?;
         }
@@ -885,6 +890,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         _photo1 = order?.image1;
         _photo2 = order?.image2;
         _photo3 = order?.image3;
+        _photo4 = order?.image4;
         _houseFrontPhoto = order?.houseFrontPicture;
         _selectedRouterModel = _initialRouterModel(_availableRouters);
         _draftSignature = null;
@@ -956,6 +962,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           _ => _signatureCardKey,
         };
         */
+        /*
         // Gene - Dec, 14, 2026: map remaining 3 required SO photos to _photosCardKey
         final targetKey = switch (missing.first) {
           'Technician Remarks' => _hardwareSwapCardKey,
@@ -963,6 +970,17 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           'Modem Setup photo' ||
           'Repair Proof photo' ||
           'House Front photo' =>
+            _photosCardKey,
+          _ => _signatureCardKey,
+        };
+        */
+        // Gene - Dec, 14, 2026: map Before Repair, After Repair, and Modem Setup to photos card
+        final targetKey = switch (missing.first) {
+          'Technician Remarks' => _hardwareSwapCardKey,
+          'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
+          'Before Repair photo' ||
+          'After Repair photo' ||
+          'Modem Setup photo' =>
             _photosCardKey,
           _ => _signatureCardKey,
         };
@@ -1182,6 +1200,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       image1: _photo1 ?? order.image1,
       image2: _photo2 ?? order.image2,
       image3: _photo3 ?? order.image3,
+      image4: _photo4 ?? order.image4,
       houseFrontPicture: _houseFrontPhoto ?? order.houseFrontPicture,
     );
     */
@@ -1299,6 +1318,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       image1: _photo1 ?? order.image1,
       image2: _photo2 ?? order.image2,
       image3: _photo3 ?? order.image3,
+      image4: _photo4 ?? order.image4,
       houseFrontPicture: _houseFrontPhoto ?? order.houseFrontPicture,
     );
 
@@ -5094,6 +5114,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       order.image3,
       _serverImages?.image3,
     );
+    // Gene - Dec, 14, 2026: include image4 when evaluating live SO photo fields
+    final img4 = _effectivePhotoValue(
+      _photo4,
+      order.image4,
+      _serverImages?.image4,
+    );
     final house = _effectivePhotoValue(
       _houseFrontPhoto,
       order.houseFrontPicture,
@@ -5120,6 +5146,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       image1: img1,
       image2: img2,
       image3: img3,
+      image4: img4,
       houseFrontPicture: house,
       clientSignature: hasSig ? 'signed' : null,
     ).missingCompletionFields();
@@ -5138,7 +5165,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       if (missingPhotosCount > 0) '$missingPhotosCount of 4 photos',
     ];
     */
+    /*
     // Gene - Dec, 14, 2026: count 3 required photos now that Speed Test (image2) is optional
+    */
+    // Gene - Dec, 14, 2026: count 3 required photos (Before Repair, After Repair, Modem Setup)
     final parts = <String>[
       for (final item in missing)
         if (!item.endsWith(' photo')) item,
@@ -5197,9 +5227,16 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               style: context.text.labelSmall,
             ),
             */
+            /*
             // Gene - Dec, 14, 2026: update photo card subtitle for optional Speed Test slot
             Text(
               'Capture photos of the repaired hardware, repair proof, residence, and optional speed test.',
+              style: context.text.labelSmall,
+            ),
+            */
+            // Gene - Dec, 14, 2026: update photo card subtitle for before/after repair, modem setup, and speed test
+            Text(
+              'Capture before/after repair, modem setup, and optional speed test or house front.',
               style: context.text.labelSmall,
             ),
             const SizedBox(height: 12),
@@ -5214,6 +5251,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       : 0.98,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
+              /*
               children: [
                 PhotoCaptureTile(
                   key: const ValueKey('service_order_photo_tile_1'),
@@ -5274,6 +5312,77 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   key: const ValueKey('service_order_photo_tile_house_front'),
                   label: 'House Front',
                   hint: 'House facade',
+                  icon: Icons.home_rounded,
+                  value: _effectivePhotoValue(
+                      _houseFrontPhoto,
+                      order?.houseFrontPicture,
+                      _serverImages?.houseFrontPicture),
+                  pick: pickFn,
+                  onChanged: (v) {
+                    setState(() => _houseFrontPhoto = v);
+                    _markDirtyAndSave();
+                  },
+                ),
+              ],
+              */
+              // Gene - Dec, 14, 2026: show Before Repair, After Repair, Modem Setup, Speed Test, and House Front tiles
+              children: [
+                PhotoCaptureTile(
+                  key: const ValueKey('service_order_photo_tile_2'),
+                  label: 'Before Repair',
+                  hint: 'Issue before fix',
+                  icon: Icons.build_circle_outlined,
+                  value: _effectivePhotoValue(
+                      _photo2, order?.image2, _serverImages?.image2),
+                  pick: pickFn,
+                  onChanged: (v) {
+                    setState(() => _photo2 = v);
+                    _markDirtyAndSave();
+                  },
+                ),
+                PhotoCaptureTile(
+                  key: const ValueKey('service_order_photo_tile_3'),
+                  label: 'After Repair',
+                  hint: 'Completed fix',
+                  icon: Icons.verified_rounded,
+                  value: _effectivePhotoValue(
+                      _photo3, order?.image3, _serverImages?.image3),
+                  pick: pickFn,
+                  onChanged: (v) {
+                    setState(() => _photo3 = v);
+                    _markDirtyAndSave();
+                  },
+                ),
+                PhotoCaptureTile(
+                  key: const ValueKey('service_order_photo_tile_1'),
+                  label: 'Modem Setup',
+                  hint: 'Modem lights',
+                  icon: Icons.router_rounded,
+                  value: _effectivePhotoValue(
+                      _photo1, order?.image1, _serverImages?.image1),
+                  pick: pickFn,
+                  onChanged: (v) {
+                    setState(() => _photo1 = v);
+                    _markDirtyAndSave();
+                  },
+                ),
+                PhotoCaptureTile(
+                  key: const ValueKey('service_order_photo_tile_4'),
+                  label: 'Speed Test',
+                  hint: 'After repair (opt)',
+                  icon: Icons.speed_rounded,
+                  value: _effectivePhotoValue(
+                      _photo4, order?.image4, _serverImages?.image4),
+                  pick: pickFn,
+                  onChanged: (v) {
+                    setState(() => _photo4 = v);
+                    _markDirtyAndSave();
+                  },
+                ),
+                PhotoCaptureTile(
+                  key: const ValueKey('service_order_photo_tile_house_front'),
+                  label: 'House Front',
+                  hint: 'Facade (optional)',
                   icon: Icons.home_rounded,
                   value: _effectivePhotoValue(
                       _houseFrontPhoto,

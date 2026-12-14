@@ -355,6 +355,7 @@ class _ServiceOrderSitePhotosCardState extends State<ServiceOrderSitePhotosCard>
       );
     }
 
+    /*
     return [
       makeItem(
         label: 'House Front',
@@ -388,6 +389,46 @@ class _ServiceOrderSitePhotosCardState extends State<ServiceOrderSitePhotosCard>
         icon: CupertinoIcons.wrench_fill,
         serverFile: _sitePhotos?.image3,
         localValue: widget.order.image3,
+      ),
+      makeItem(
+        label: 'Signature',
+        icon: CupertinoIcons.pencil_outline,
+        serverFile: _sitePhotos?.clientSignature,
+        localValue: widget.order.clientSignature,
+      ),
+    ];
+    */
+    // Gene - Dec, 14, 2026: align Site Photo Proofs with Before/After Repair, Modem Setup, Speed Test, and House Front
+    return [
+      makeItem(
+        label: 'Before Repair',
+        icon: Icons.build_circle_outlined,
+        serverFile: _sitePhotos?.image2,
+        localValue: widget.order.image2,
+      ),
+      makeItem(
+        label: 'After Repair',
+        icon: Icons.verified_rounded,
+        serverFile: _sitePhotos?.image3,
+        localValue: widget.order.image3,
+      ),
+      makeItem(
+        label: 'Modem Setup',
+        icon: Icons.router_rounded,
+        serverFile: _sitePhotos?.image1,
+        localValue: widget.order.image1,
+      ),
+      makeItem(
+        label: 'Speed Test',
+        icon: Icons.speed_rounded,
+        serverFile: _sitePhotos?.image4,
+        localValue: widget.order.image4,
+      ),
+      makeItem(
+        label: 'House Front',
+        icon: CupertinoIcons.house_fill,
+        serverFile: _sitePhotos?.houseFrontPicture,
+        localValue: widget.order.houseFrontPicture,
       ),
       makeItem(
         label: 'Signature',
