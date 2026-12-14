@@ -607,8 +607,14 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       if (photosRaw is Map) {
         final restoredPhotos = <JobPhoto, String>{};
         photosRaw.forEach((k, v) {
+          /*
           final match =
               JobPhoto.values.where((p) => p.name == k.toString()).firstOrNull;
+          */
+          // Gene - Dec, 14, 2026: ignore removed report slots when restoring saved drafts
+          final match = JobPhoto.reportPhotos
+              .where((p) => p.name == k.toString())
+              .firstOrNull;
           if (match != null && v is String) {
             restoredPhotos[match] = v;
           }

@@ -1,7 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
+import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
+import 'package:swithfiber_tech_ps/core/utils/data_url.dart';
 import 'package:swithfiber_tech_ps/core/widgets/port_tile_grid.dart';
 import 'package:swithfiber_tech_ps/core/widgets/step_header.dart';
 import 'package:swithfiber_tech_ps/core/widgets/sticky_action_bar.dart';
@@ -37,6 +42,7 @@ void main() {
   late JobsSignals jobs;
   late ReportSignals report;
 
+  /*
   Future<void> pumpReport(WidgetTester tester) async {
     tester.view.devicePixelRatio = 3.0;
     tester.view.physicalSize = const Size(402 * 3.0, 874 * 3.0);
@@ -65,6 +71,44 @@ void main() {
         jobsSignals: jobs,
         reportSignals: report,
         pickImage: (_) async => null,
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+  */
+  // Gene - Dec, 14, 2026: allow injecting pickImage in report step widget tests
+  Future<void> pumpReport(
+    WidgetTester tester, {
+    Future<String?> Function(ImageSource source)? pickImage,
+  }) async {
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.physicalSize = const Size(402 * 3.0, 874 * 3.0);
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      db = AppDatabase.forTesting();
+      jobs = JobsSignals(JobRepository(db.jobOrdersDao, api: _QuietApi()));
+      await db.jobOrdersDao.insertAllJobs([
+        JobOrderDto(
+          id: 1,
+          ticketNumber: 'SF-1',
+          customerName: 'Subscriber One',
+          address: 'Lot 1',
+          status: 'Scheduled',
+          // Gene - Nov, 26, 2026: Seed active Start timestamp so CreateReportScreen is unlocked.
+          startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),
+        ),
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    report = ReportSignals()
+      ..setJobOrder(jobs.allJobs.value.firstWhere((j) => j.id == 1));
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: CreateReportScreen(
+        jobsSignals: jobs,
+        reportSignals: report,
+        pickImage: pickImage ?? (_) async => null,
       ),
     ));
     await tester.pump();
@@ -146,8 +190,12 @@ void main() {
     /*
     expect(find.textContaining('7 of 7 photos'), findsOneWidget);
     */
+    /*
     // Gene - Oct 13, 2026: Expect 4 of 4 photos now that unneeded photo proofs are removed.
     expect(find.textContaining('4 of 4 photos'), findsOneWidget);
+    */
+    // Gene - Dec, 14, 2026: expect 3 of 3 photos after dropping Signed Contract
+    expect(find.textContaining('3 of 3 photos'), findsOneWidget);
     expect(find.textContaining('signature'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -317,5 +365,102 @@ void main() {
     expect(PortTileGrid.tileLabel('PORT 001'), '01');
     expect(PortTileGrid.tileLabel('PORT 016'), '16');
     expect(PortTileGrid.tileLabel('Spare'), 'Spare');
+  });
+
+  // Gene - Dec, 14, 2026: check JO report hides Signed Contract and finishes step 3 at 3 photos
+  testWidgets(
+      'photo proofs exclude Signed Contract and complete Step 3 at 3 of 3',
+      (tester) async {
+    expect(
+      JobPhoto.reportPhotos,
+      [JobPhoto.setup, JobPhoto.boxReading, JobPhoto.routerReading],
+    );
+
+    final samplePng = DataUrl.encode(
+      Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]),
+      mimeType: 'image/png',
+    );
+
+    await pumpReport(tester, pickImage: (_) async => samplePng);
+
+    final step3 =
+        find.byWidgetPredicate((w) => w is StepHeader && w.number == 3);
+    await tester.scrollUntilVisible(step3, 300, scrollable: scrollable());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey(JobPhoto.setup)), findsOneWidget);
+    expect(find.byKey(const ValueKey(JobPhoto.boxReading)), findsOneWidget);
+    expect(find.byKey(const ValueKey(JobPhoto.routerReading)), findsOneWidget);
+    expect(find.byKey(const ValueKey(JobPhoto.signedContract)), findsNothing);
+    expect(find.text('Signed Contract'), findsNothing);
+    expect(find.text('0 / 3'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+          (w) => w is StepHeader && w.number == 3 && w.done),
+      findsNothing,
+    );
+
+    for (final photo in JobPhoto.reportPhotos) {
+      final tile = find.byKey(ValueKey(photo));
+      await tester.scrollUntilVisible(tile, 200, scrollable: scrollable());
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Take photo with GPS'));
+      await tester.pumpAndSettle();
+    }
+
+    expect(report.attachedPhotoCount.value, 3);
+    expect(find.text('3 / 3'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+          (w) => w is StepHeader && w.number == 3 && w.done),
+      findsOneWidget,
+    );
+    expect(find.textContaining('of 3 photos'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // Gene - Dec, 14, 2026: ignore legacy signedContract entries when restoring old saved drafts
+  testWidgets('draft restore skips removed Signed Contract photo slot',
+      (tester) async {
+    DraftStorageService.instance.resetForTesting();
+    addTearDown(DraftStorageService.instance.resetForTesting);
+
+    final samplePng = DataUrl.encode(
+      Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]),
+      mimeType: 'image/png',
+    );
+
+    await tester.runAsync(() async {
+      await DraftStorageService.instance.saveDraft('job_report_1', {
+        'photos': {
+          'signedContract': samplePng,
+          'setup': samplePng,
+        },
+      });
+    });
+
+    await pumpReport(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    expect(report.photos.value.containsKey(JobPhoto.setup), isTrue);
+    expect(report.photos.value.containsKey(JobPhoto.signedContract), isFalse);
+    expect(report.attachedPhotoCount.value, 1);
+    expect(tester.takeException(), isNull);
   });
 }

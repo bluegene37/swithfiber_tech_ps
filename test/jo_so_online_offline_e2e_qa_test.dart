@@ -1010,7 +1010,11 @@ void main() {
         lockKey: const ValueKey('lock_signature_pad_button'),
       );
 
+      /*
       expect(rep.attachedPhotoCount.value, 4);
+      */
+      // Gene - Dec, 14, 2026: reportPhotos has 3 slots after dropping Signed Contract
+      expect(rep.attachedPhotoCount.value, 3);
       expect(rep.hasSignature.value, isTrue);
 
       // Save report -> triggers first in-flight multipart upload held by holdUpload.
@@ -1078,6 +1082,7 @@ void main() {
       expect(completeRes?.message, isNot('Sync already in progress'));
 
       final finalUpload = joApi.multipartUploads.last;
+      /*
       for (final wireKey in const [
         'SignedContractImage',
         'SetupImage',
@@ -1089,6 +1094,19 @@ void main() {
             reason:
                 '$wireKey must be present in final coalesced multipart upload');
       }
+      */
+      // Gene - Dec, 14, 2026: verify SignedContractImage is omitted while the 3 report photos and signature upload
+      for (final wireKey in const [
+        'SetupImage',
+        'BoxReadingImage',
+        'RouterReadingImage',
+        'ClientSignature',
+      ]) {
+        expect(finalUpload.bytesLenByField[wireKey], greaterThan(0),
+            reason:
+                '$wireKey must be present in final coalesced multipart upload');
+      }
+      expect(finalUpload.bytesLenByField['SignedContractImage'], isNull);
       expect(finalUpload.filenamesByField['ClientSignature'], endsWith('.png'));
       expect(finalUpload.fields['status'], 'Completed');
       expect(finalUpload.fields['onsiteStatus'], 'Done');
@@ -1137,12 +1155,21 @@ void main() {
           ),
         ),
       );
+      /*
       await _pumpUntil(
         tester,
         () => find.text('5 / 6').evaluate().isNotEmpty,
         reason: 'Expected JobSitePhotosCard to render 5 / 6 photos',
       );
       expect(find.text('5 / 6'), findsOneWidget);
+      */
+      // Gene - Dec, 14, 2026: expect 4 of 6 gallery slots (3 report photos + signature)
+      await _pumpUntil(
+        tester,
+        () => find.text('4 / 6').evaluate().isNotEmpty,
+        reason: 'Expected JobSitePhotosCard to render 4 / 6 photos',
+      );
+      expect(find.text('4 / 6'), findsOneWidget);
 
       // Also verify HouseFront and PortLabelImage multipart serialization on DTO.
       final fullMediaDto = JobOrderDto(
@@ -1653,11 +1680,19 @@ void main() {
       clientSignature: '/tmp/signature.png',
     );
     final rep = ReportSignals()..setJobOrder(existingFourPhotoJob);
+    /*
     expect(rep.attachedPhotoCount.value, 4);
     expect(rep.hasSignature.value, isTrue);
 
     rep.setPhoto(JobPhoto.setup, _validJpegDataUrl);
     expect(rep.attachedPhotoCount.value, 4);
+    */
+    // Gene - Dec, 14, 2026: attachedPhotoCount counts the 3 report photos and ignores legacy signedContractImage
+    expect(rep.attachedPhotoCount.value, 3);
+    expect(rep.hasSignature.value, isTrue);
+
+    rep.setPhoto(JobPhoto.setup, _validJpegDataUrl);
+    expect(rep.attachedPhotoCount.value, 3);
   });
 
   test(

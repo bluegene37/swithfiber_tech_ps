@@ -196,9 +196,17 @@ enum JobPhoto {
   final String label;
   final String hint;
 
+  /*
   /// The 4 standard photo proofs required on the installation completion report matching AppSheet flow.
   static const List<JobPhoto> reportPhotos = [
     JobPhoto.signedContract,
+    JobPhoto.setup,
+    JobPhoto.boxReading,
+    JobPhoto.routerReading,
+  ];
+  */
+  // Gene - Dec, 14, 2026: drop Signed Contract from JO report photo uploads
+  static const List<JobPhoto> reportPhotos = [
     JobPhoto.setup,
     JobPhoto.boxReading,
     JobPhoto.routerReading,
