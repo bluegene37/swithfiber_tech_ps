@@ -68,9 +68,23 @@ class JobOrdersDao {
     // Gene - Dec, 13, 2026: skip SQL assigned_email filter so v14 team-assigned orders remain visible in history
 
     final cleanStatus = statusFilter?.trim().toLowerCase();
+    /*
     if (cleanStatus != null && cleanStatus.isNotEmpty && cleanStatus != 'all') {
       whereParts.add("LOWER(COALESCE(status, '')) = ?");
       params.add(cleanStatus);
+    }
+    */
+    // Gene - Dec, 14, 2026: match failed, cancelled, or failed onsite rows when filtering Failed history
+    if (cleanStatus != null && cleanStatus.isNotEmpty && cleanStatus != 'all') {
+      if (cleanStatus == 'failed') {
+        whereParts.add(
+          "(LOWER(COALESCE(status, '')) IN ('failed', 'cancelled', 'canceled') OR "
+          "LOWER(COALESCE(onsite_status, '')) IN ('failed', 'cancelled', 'canceled'))",
+        );
+      } else {
+        whereParts.add("LOWER(COALESCE(status, '')) = ?");
+        params.add(cleanStatus);
+      }
     }
 
     final cleanCity = city?.trim().toLowerCase();
@@ -174,6 +188,7 @@ class JobOrdersDao {
       });
 
   // Gene - Dec, 8, 2026: allow setting start/end timestamps atomically when rescheduling an active job
+  /*
   Future<void> updateStatusWithRemarks(
     int id, {
     required String status,
@@ -188,6 +203,28 @@ class JobOrdersDao {
         'status_remarks': statusRemarks,
         if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
         if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
+        if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
+          'modified_by': modifiedBy.trim(),
+        'is_synced': boolInt(isSynced),
+      });
+  */
+  // Gene - Dec, 14, 2026: support optional modifiedDate so Failed jobs sort into history
+  Future<void> updateStatusWithRemarks(
+    int id, {
+    required String status,
+    required String? statusRemarks,
+    DateTime? startTimeStamp,
+    DateTime? endTimeStamp,
+    DateTime? modifiedDate,
+    String? modifiedBy,
+    bool isSynced = false,
+  }) =>
+      _patch(id, {
+        'status': status,
+        'status_remarks': statusRemarks,
+        if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
+        if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
+        if (modifiedDate != null) 'modified_date': dateText(modifiedDate),
         if (modifiedBy != null && modifiedBy.trim().isNotEmpty)
           'modified_by': modifiedBy.trim(),
         'is_synced': boolInt(isSynced),

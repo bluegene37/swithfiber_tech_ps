@@ -248,9 +248,17 @@ class JobOrderDetailScreen extends StatelessWidget {
                 child: Center(
                   child: StatusStamp(
                     label: job.status,
+                    /*
                     color: job.isHistory
                         ? AppTheme.successInkOf(context)
                         : AppTheme.infoInkOf(context),
+                    */
+                    // Gene - Dec, 14, 2026: color Failed stamp red instead of green
+                    color: job.isFailed
+                        ? AppTheme.dangerInkOf(context)
+                        : (job.isHistory
+                            ? AppTheme.successInkOf(context)
+                            : AppTheme.infoInkOf(context)),
                   ),
                 ),
               ),
@@ -471,6 +479,42 @@ class JobOrderDetailScreen extends StatelessWidget {
                 );
               }),
 
+              // Gene - Dec, 14, 2026: quick Rescheduled and Failed buttons visible after Start
+              if (_canActOnJob(job))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      WorkStatusQuickActionButton(
+                        key: ValueKey('job_detail_reschedule_button_${job.id}'),
+                        label: 'Rescheduled',
+                        icon: Icons.event_repeat_rounded,
+                        inkColor: AppTheme.warningInkOf(context),
+                        borderColor: AppTheme.warning.withValues(alpha: 0.5),
+                        onPressed: () => _handleChangeStatus(
+                          context,
+                          job,
+                          initialStatus: JobStatus.rescheduled,
+                        ),
+                      ),
+                      WorkStatusQuickActionButton(
+                        key: ValueKey('job_detail_failed_button_${job.id}'),
+                        label: 'Failed',
+                        icon: Icons.cancel_outlined,
+                        inkColor: AppTheme.dangerInkOf(context),
+                        borderColor: AppTheme.danger.withValues(alpha: 0.5),
+                        onPressed: () => _handleChangeStatus(
+                          context,
+                          job,
+                          initialStatus: JobStatus.failed,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
               // What the technician reads on the ladder.
               /*
               _buildPlantLine(context, job),
@@ -484,7 +528,16 @@ class JobOrderDetailScreen extends StatelessWidget {
                 const SizedBox(height: 14),
               ],
 */
+              /*
               if (job.siteException != null || job.isRescheduled) ...[
+                _buildExceptionBanner(context, job, isDark),
+                const SizedBox(height: 14),
+              ],
+              */
+              // Gene - Dec, 14, 2026: show exception banner for Failed jobs as well
+              if (job.siteException != null ||
+                  job.isRescheduled ||
+                  job.isFailed) ...[
                 _buildExceptionBanner(context, job, isDark),
                 const SizedBox(height: 14),
               ],
@@ -1047,7 +1100,17 @@ class JobOrderDetailScreen extends StatelessWidget {
             else if (readOnly)
               _buildViewOnlyNote(context, isDark)
             */
+            /*
             if (!readOnly && (job.canActivate || job.isRescheduledOrder)) ...[
+              _buildStatusRow(context, job),
+              const SizedBox(height: 12),
+            ],
+            */
+            // Gene - Dec, 14, 2026: keep status row visible on Failed records in view-only mode
+            if (!readOnly &&
+                (job.canActivate ||
+                    job.isRescheduledOrder ||
+                    job.isFailed)) ...[
               _buildStatusRow(context, job),
               const SizedBox(height: 12),
             ],
@@ -1081,7 +1144,13 @@ class JobOrderDetailScreen extends StatelessWidget {
     final status = job.isRescheduled
         ? JobStatus.rescheduled
         : (job.jobStatus ?? JobStatus.scheduled);
+    /*
     final reason = job.isRescheduled ? job.statusRemarks?.trim() : null;
+    */
+    // Gene - Dec, 14, 2026: display status remarks reason on Failed jobs too
+    final reason = (job.isRescheduled || job.isFailed)
+        ? job.statusRemarks?.trim()
+        : null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -1136,6 +1205,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     );
   }
 
+  /*
   Future<void> _handleChangeStatus(
       BuildContext context, JobOrderDto job) async {
     /*
@@ -1192,6 +1262,78 @@ class JobOrderDetailScreen extends StatelessWidget {
               : 'Back to Scheduled')),
     ));
   }
+  */
+  // Gene - Dec, 14, 2026: support quick initialStatus and confirm dialog for Failed
+  Future<void> _handleChangeStatus(
+    BuildContext context,
+    JobOrderDto job, {
+    JobStatus? initialStatus,
+  }) async {
+    if (!_canActOnJob(job) && !_canCompleteJob(job)) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final change = await StatusChangeSheet.show(
+      context,
+      current: job.jobStatus ?? JobStatus.scheduled,
+      currentRemarks: job.statusRemarks,
+      allowComplete: _canCompleteJob(job),
+      allowOpenStatuses: _canActOnJob(job),
+      initialStatus: initialStatus,
+    );
+    if (change == null) return;
+    if (change.status == JobStatus.completed) {
+      if (!context.mounted) return;
+      await _handleComplete(context, job, isDark);
+      return;
+    }
+    if (!_canActOnJob(job)) return;
+    final unchanged = change.status == (job.jobStatus ?? JobStatus.scheduled) &&
+        (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '');
+    if (unchanged) return;
+
+    if (change.status == JobStatus.failed) {
+      if (!context.mounted) return;
+      final reasonText = change.statusRemarks?.trim();
+      final reasonNote = (reasonText != null && reasonText.isNotEmpty)
+          ? ' ($reasonText)'
+          : '';
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Mark as Failed?',
+        message:
+            '${job.ticketNumber} for ${job.customerName} will be marked Failed$reasonNote and moved to your job history. This cannot be undone from the app.',
+        confirmLabel: 'Mark Failed',
+        destructive: true,
+      );
+      if (confirmed != true) return;
+    }
+
+    await jobsSignals.changeJobStatus(
+      job,
+      status: change.status,
+      statusRemarks: change.statusRemarks,
+    );
+    if (!context.mounted) return;
+
+    final feedback = switch (change.status) {
+      JobStatus.rescheduled => 'Marked Rescheduled · ${change.statusRemarks}',
+      JobStatus.failed =>
+        '${job.ticketNumber} marked Failed · ${change.statusRemarks}. Moved to History.',
+      JobStatus.inProgress => 'Marked In Progress',
+      _ => 'Back to Scheduled',
+    };
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(feedback),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    if (change.status == JobStatus.failed &&
+        automaticallyImplyLeading &&
+        Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
 
   /// The technician email Dispatch assigned this job to. Emails run long, so
   /// unlike [_buildSpecRow] the value wraps rather than overflowing.
@@ -1221,10 +1363,21 @@ class JobOrderDetailScreen extends StatelessWidget {
 
   Widget _buildStepper(BuildContext context, JobOrderDto job, bool isDark) {
     final status = job.jobStatus;
+    /*
     final isFinished =
         status == JobStatus.activated || status == JobStatus.completed;
     final terminalLabel =
         status == JobStatus.activated ? 'Activated' : 'Completed';
+    */
+    // Gene - Dec, 14, 2026: show Failed as terminal step in danger color
+    final isFailed = status == JobStatus.failed;
+    final isFinished = status == JobStatus.activated ||
+        status == JobStatus.completed ||
+        isFailed;
+    final terminalLabel = status == JobStatus.activated
+        ? 'Activated'
+        : (isFailed ? 'Failed' : 'Completed');
+    final activeTone = isFailed ? AppTheme.danger : AppTheme.primary;
     /*
     final steps = [
       {'label': 'Scheduled', 'active': true},
@@ -1250,7 +1403,7 @@ class JobOrderDetailScreen extends StatelessWidget {
             child: Container(
               height: 3,
               color: isPrevActive && isNextActive
-                  ? AppTheme.primary
+                  ? activeTone
                   : (isDark ? AppTheme.borderDark : AppTheme.borderLight),
             ),
           );
@@ -1269,19 +1422,25 @@ class JobOrderDetailScreen extends StatelessWidget {
                 height: 26,
                 decoration: BoxDecoration(
                   color: isActive
-                      ? AppTheme.primary
+                      ? activeTone
                       : (isDark ? AppTheme.darkInput : AppTheme.lightBg),
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: isActive
-                        ? AppTheme.primary
+                        ? activeTone
                         : (isDark ? AppTheme.borderDark : AppTheme.borderLight),
                     width: 2,
                   ),
                 ),
                 child: Center(
                   child: isActive
-                      ? const Icon(Icons.check, size: 20, color: Colors.white)
+                      ? Icon(
+                          isFailed && stepIndex == 1
+                              ? Icons.close_rounded
+                              : Icons.check,
+                          size: 20,
+                          color: Colors.white,
+                        )
                       : Text(
                           '${stepIndex + 1}',
                           style: context.text.labelMedium!.copyWith(
@@ -1313,6 +1472,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     final exception = job.siteException;
     final isReschedule =
         job.isRescheduled || exception == SiteException.reschedule;
+    /*
     final title = job.isRescheduled
         ? 'Rescheduled'
         : 'Site Exception: ${exception!.label}';
@@ -1320,6 +1480,20 @@ class JobOrderDetailScreen extends StatelessWidget {
         ? (job.statusRemarks?.trim().isNotEmpty == true
             ? job.statusRemarks!.trim()
             : null)
+        : (job.onsiteRemarks?.trim().isNotEmpty == true
+            ? job.onsiteRemarks!.trim()
+            : null);
+    */
+    // Gene - Dec, 14, 2026: render Failed status remarks inside the exception banner
+    final title = job.isRescheduled
+        ? 'Rescheduled'
+        : (job.isFailed ? 'Failed' : 'Site Exception: ${exception!.label}');
+    final detail = (job.isRescheduled || job.isFailed)
+        ? (job.statusRemarks?.trim().isNotEmpty == true
+            ? job.statusRemarks!.trim()
+            : (job.onsiteRemarks?.trim().isNotEmpty == true
+                ? job.onsiteRemarks!.trim()
+                : null))
         : (job.onsiteRemarks?.trim().isNotEmpty == true
             ? job.onsiteRemarks!.trim()
             : null);
@@ -3192,6 +3366,7 @@ class JobOrderDetailScreen extends StatelessWidget {
   }
 
   // Gene - Dec, 8, 2026: top locked notice shown on rescheduled or completed job order details
+  /*
   Widget _buildLockedViewOnlyBanner(
       BuildContext context, JobOrderDto job, bool isDark) {
     final isResched = job.isRescheduledOrder;
@@ -3233,6 +3408,62 @@ class JobOrderDetailScreen extends StatelessWidget {
       ),
     );
   }
+  */
+  // Gene - Dec, 14, 2026: show red Failed view-only banner in details
+  Widget _buildLockedViewOnlyBanner(
+      BuildContext context, JobOrderDto job, bool isDark) {
+    final isResched = job.isRescheduledOrder;
+    final isFailed = job.isFailed;
+    final ink = isResched
+        ? AppTheme.warningInkOf(context)
+        : (isFailed
+            ? AppTheme.dangerInkOf(context)
+            : AppTheme.secondaryInkOf(context));
+    final bg = isResched
+        ? (isDark ? const Color(0xFF3B2506) : AppTheme.warningSubtle)
+        : (isFailed
+            ? (isDark ? const Color(0xFF3B1215) : AppTheme.dangerSubtle)
+            : (isDark ? AppTheme.darkInput : AppTheme.lightBg));
+    final border = isResched
+        ? (isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A))
+        : (isFailed
+            ? (isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA))
+            : (isDark ? AppTheme.borderDark : AppTheme.borderLight));
+    final icon = isResched
+        ? Icons.event_repeat_rounded
+        : (isFailed ? Icons.cancel_outlined : Icons.lock_outline_rounded);
+    final message = isResched
+        ? 'Rescheduled record: contact, navigation, copy, and editing are disabled.'
+        : (isFailed
+            ? 'Failed record: contact, navigation, copy, and editing are disabled.'
+            : 'Completed record: contact, navigation, copy, and editing are disabled.');
+    return Container(
+      key: const ValueKey('job_detail_locked_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 20,
+            color: ink,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: context.text.bodySmall!.copyWith(color: ink),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   // Gene - Oct 6, 2026: Notice explaining that a rescheduled job is view-only and cannot be reported on or completed.
   Widget _buildRescheduledNote(BuildContext context, bool isDark) {
@@ -3264,6 +3495,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     );
   }
 
+  /*
   Widget _buildActivatedNote(
       BuildContext context, JobOrderDto job, bool isDark) {
     final when = job.dateInstalled;
@@ -3296,6 +3528,68 @@ class JobOrderDetailScreen extends StatelessWidget {
               label,
               style: context.text.labelMedium!
                   .copyWith(color: AppTheme.successInkOf(context)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  */
+  // Gene - Dec, 14, 2026: style workflow footer note red when job is Failed
+  Widget _buildActivatedNote(
+      BuildContext context, JobOrderDto job, bool isDark) {
+    final isFailed = job.isFailed;
+    final when = isFailed ? (job.dateInstalled ?? job.modifiedDate) : job.dateInstalled;
+    final prefix = isFailed
+        ? 'Failed'
+        : (job.isCompleted ? 'Completed' : 'Activated');
+    final reason = isFailed ? job.statusRemarks?.trim() : null;
+    final baseLabel = when == null
+        ? prefix
+        : '$prefix on ${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')}';
+    final label = (reason != null && reason.isNotEmpty)
+        ? '$baseLabel · $reason'
+        : baseLabel;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isFailed
+            ? (isDark
+                ? const Color(0xFF3B1215)
+                : AppTheme.dangerSubtle)
+            : (isDark
+                ? const Color(0xFF059669).withValues(alpha: 0.2)
+                : AppTheme.successSubtle),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isFailed
+              ? (isDark
+                  ? const Color(0xFF7F1D1D)
+                  : const Color(0xFFFECACA))
+              : (isDark
+                  ? const Color(0xFF059669).withValues(alpha: 0.4)
+                  : const Color(0xFFBBF7D0)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isFailed ? Icons.cancel_outlined : Icons.verified_rounded,
+            size: 20,
+            color: isFailed
+                ? AppTheme.dangerInkOf(context)
+                : (isDark ? const Color(0xFF4ADE80) : AppTheme.success),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: context.text.labelMedium!.copyWith(
+                color: isFailed
+                    ? AppTheme.dangerInkOf(context)
+                    : AppTheme.successInkOf(context),
+              ),
             ),
           ),
         ],

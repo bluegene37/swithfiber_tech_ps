@@ -33,10 +33,23 @@ import '../repositories/job_repository.dart';
 import '../services/sync_worker.dart';
 
 /// Which terminal status of the technician's job history is shown.
+/*
 enum HistoryStatusFilter {
   all('All'),
   activated('Activated'),
   completed('Completed');
+
+  const HistoryStatusFilter(this.label);
+
+  final String label;
+}
+*/
+// Gene - Dec, 14, 2026: add Failed filter option to job history
+enum HistoryStatusFilter {
+  all('All'),
+  activated('Activated'),
+  completed('Completed'),
+  failed('Failed');
 
   const HistoryStatusFilter(this.label);
 
@@ -655,8 +668,14 @@ class JobsSignals {
         .toList();
     */
     // Gene - Dec, 13, 2026: use team-aware _matchesScope for history jobs too
+    /*
     final history = allJobs.value
         .where((j) => (j.isActivated || j.isCompleted) && _matchesScope(j))
+        .toList();
+    */
+    // Gene - Dec, 14, 2026: use isHistory so Failed jobs show in history
+    final history = allJobs.value
+        .where((j) => j.isHistory && _matchesScope(j))
         .toList();
 
     history.sort((a, b) {
@@ -723,6 +742,10 @@ class JobsSignals {
       if (status == HistoryStatusFilter.completed && !job.isCompleted) {
         return false;
       }
+      // Gene - Dec, 14, 2026: filter Failed jobs in history
+      if (status == HistoryStatusFilter.failed && !job.isFailed) {
+        return false;
+      }
       if (!_inWindow(job, window)) return false;
       if (city != null &&
           city.isNotEmpty &&
@@ -747,6 +770,10 @@ class JobsSignals {
 
   late final ReadonlySignal<int> historyCompletedCount = computed(
     () => assignedJobs.value.where((j) => j.isCompleted).length,
+  );
+  // Gene - Dec, 14, 2026: count Failed jobs in history
+  late final ReadonlySignal<int> historyFailedCount = computed(
+    () => assignedJobs.value.where((j) => j.isFailed).length,
   );
 
   int _historyCountIn(HistoryRange range) {
@@ -1160,6 +1187,25 @@ class JobsSignals {
         technicianEmail: technicianEmail.value);
   }
 
+  // Gene - Dec, 14, 2026: change job status with tech context and reload clock overlays
+  Future<void> changeJobStatus(
+    JobOrderDto job, {
+    required JobStatus status,
+    String? statusRemarks,
+    String? techId,
+  }) async {
+    await repository.changeStatus(
+      job.id,
+      status: status,
+      statusRemarks: statusRemarks,
+      techId: _resolveTechId(techId),
+      userName: _resolveTechName(),
+      technicianEmail: technicianEmail.value,
+    );
+    _refreshClockOverlaysNow();
+    await reloadFromLocal();
+  }
+
   // Gene - Nov, 25, 2026: Start/Finish work timing actions on Job Orders; returns null when synced or a short warning when saved locally offline.
   // Gene - Nov, 26, 2026: Expose timingHistory DAO and resolve technician ID/name via shared helpers.
   WorkTimingHistoryDao? get timingHistory => repository.timingHistory;
@@ -1213,9 +1259,17 @@ class JobsSignals {
     String? startNotes,
   }) async {
     if (!job.canActivate) {
+      /*
       return job.isRescheduledOrder
           ? 'Rescheduled job orders are view-only.'
           : 'Completed job orders cannot be started.';
+      */
+      // Gene - Dec, 14, 2026: show specific message when trying to start a Failed job
+      return job.isRescheduledOrder
+          ? 'Rescheduled job orders are view-only.'
+          : (job.isFailed
+              ? 'Failed job orders cannot be started.'
+              : 'Completed job orders cannot be started.');
     }
     if (job.id <= 0) {
       return 'Could not start clock: invalid job order ID.';
@@ -1310,9 +1364,17 @@ class JobsSignals {
   }) async {
     // Gene - Dec, 8, 2026: block starting rescheduled or completed jobs at the signal layer
     if (!job.canActivate) {
+      /*
       return job.isRescheduledOrder
           ? 'Rescheduled job orders are view-only.'
           : 'Completed job orders cannot be started.';
+      */
+      // Gene - Dec, 14, 2026: show specific message when trying to start a Failed job
+      return job.isRescheduledOrder
+          ? 'Rescheduled job orders are view-only.'
+          : (job.isFailed
+              ? 'Failed job orders cannot be started.'
+              : 'Completed job orders cannot be started.');
     }
     if (busyTimingJobIds.value.contains(job.id)) return null;
     final currentActive = activeStartedJob.value;

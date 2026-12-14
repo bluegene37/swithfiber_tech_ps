@@ -113,8 +113,13 @@ void main() {
       await tester.pump();
 
       final initialJobsCalls = jobsApi.fetchCallCount;
+      /*
       expect(initialJobsCalls, 5,
           reason: 'Initial load must fetch all 5 statuses');
+      */
+      // Gene - Dec, 14, 2026: initial load now pulls 6 statuses including Failed
+      expect(initialJobsCalls, 6,
+          reason: 'Initial load must fetch all 6 statuses');
 
       // Transition lifecycle to resumed
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -187,8 +192,13 @@ void main() {
       await tester.pump();
 
       final initialJobsCalls = jobsApi.fetchCallCount;
+      /*
       expect(initialJobsCalls, 5,
           reason: 'Initial load must fetch all 5 statuses');
+      */
+      // Gene - Dec, 14, 2026: initial load now pulls 6 statuses including Failed
+      expect(initialJobsCalls, 6,
+          reason: 'Initial load must fetch all 6 statuses');
 
       // Tap on Repairs tab inside runAsync
       await tester.runAsync(() async {

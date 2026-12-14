@@ -364,6 +364,7 @@ class JobRepository {
       );
       */
       // Gene - Oct 3, 2026: Fetch status-assigned endpoints concurrently with Future.wait to accelerate sync from ~1s to ~150ms.
+      /*
       final results = await Future.wait([
         _api.fetchByStatusAssigned(
           status: JobStatus.scheduled.wireValue,
@@ -391,6 +392,42 @@ class JobRepository {
       final activated = results[2];
       final completed = results[3];
       final rescheduled = results[4];
+      */
+      // Gene - Dec, 14, 2026: also fetch Failed jobs in REST fallback mode
+      final results = await Future.wait([
+        _api.fetchByStatusAssigned(
+          status: JobStatus.scheduled.wireValue,
+          assignedEmail: assignedEmail,
+        ),
+        _api.fetchByStatusAssigned(
+          status: JobStatus.inProgress.wireValue,
+          assignedEmail: assignedEmail,
+        ),
+        _api.fetchByStatusAssigned(
+          status: JobStatus.activated.wireValue,
+          assignedEmail: assignedEmail,
+        ),
+        _api.fetchByStatusAssigned(
+          status: JobStatus.completed.wireValue,
+          assignedEmail: assignedEmail,
+        ),
+        _api.fetchByStatusAssigned(
+          status: JobStatus.rescheduled.wireValue,
+          assignedEmail: assignedEmail,
+        ),
+        _api
+            .fetchByStatusAssigned(
+              status: JobStatus.failed.wireValue,
+              assignedEmail: assignedEmail,
+            )
+            .catchError((_) => <Map<String, dynamic>>[]),
+      ]);
+      final scheduled = results[0];
+      final inProgress = results[1];
+      final activated = results[2];
+      final completed = results[3];
+      final rescheduled = results[4];
+      final failed = results[5];
 
       final pending = await _dao.getUnsyncedIds();
       final existingJobs = await _dao.getAllJobs();
@@ -423,6 +460,10 @@ class JobRepository {
         take(JobOrderDto.fromJson(item), item);
       }
       for (final item in rescheduled) {
+        take(JobOrderDto.fromJson(item), item);
+      }
+      // Gene - Dec, 14, 2026: merge Failed job rows into local cache
+      for (final item in failed) {
         take(JobOrderDto.fromJson(item), item);
       }
 
@@ -700,6 +741,7 @@ class JobRepository {
   }
   */
   // Gene - Dec, 13, 2026: stop active v2 clock on reschedule without patching job_orders timing columns or calling legacy updatetiming
+  /*
   Future<void> changeStatus(
     int id, {
     required JobStatus status,
@@ -737,6 +779,60 @@ class JobRepository {
       isSynced: false,
     );
     if (status == JobStatus.rescheduled) {
+      await DraftStorageService.instance.clearDraft('job_report_$id');
+    }
+    if (_isReplicatedMode()) return;
+    await syncWorker.refreshPendingCount();
+    unawaited(syncWorker.syncPendingJobs());
+  }
+  */
+  // Gene - Dec, 14, 2026: handle Failed alongside Rescheduled in changeStatus
+  Future<void> changeStatus(
+    int id, {
+    required JobStatus status,
+    String? statusRemarks,
+    String? techId,
+    String? userName,
+    String? technicianEmail,
+  }) async {
+    assert(
+        status == JobStatus.scheduled ||
+            status == JobStatus.inProgress ||
+            status == JobStatus.rescheduled ||
+            status == JobStatus.failed,
+        'changeStatus only supports Scheduled, In Progress, Rescheduled, or Failed');
+    final existing = await _dao.getJobById(id);
+    if (existing != null && existing.isHistory) {
+      throw StateError(
+          'Cannot change status of a completed, activated, or failed job order.');
+    }
+
+    final closesWork =
+        status == JobStatus.rescheduled || status == JobStatus.failed;
+    if (closesWork) {
+      final parsedUid = int.tryParse(techId?.trim() ?? '');
+      try {
+        await workClocks.stopActiveClockForOrder(
+          entityType: WorkClockEntityType.jobOrder,
+          entityId: id,
+          pauseReason: status == JobStatus.failed
+              ? WorkClockPauseReasons.failed
+              : WorkClockPauseReasons.rescheduled,
+          stopNotes: statusRemarks,
+          userId: parsedUid,
+        );
+      } catch (_) {}
+    }
+
+    await _dao.updateStatusWithRemarks(
+      id,
+      status: status.wireValue,
+      statusRemarks: closesWork ? statusRemarks : '',
+      modifiedDate: closesWork ? DateTime.now() : null,
+      modifiedBy: _resolveModifiedBy(technicianEmail),
+      isSynced: false,
+    );
+    if (closesWork) {
       await DraftStorageService.instance.clearDraft('job_report_$id');
     }
     if (_isReplicatedMode()) return;

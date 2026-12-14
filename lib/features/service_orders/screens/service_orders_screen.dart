@@ -17,6 +17,7 @@ import '../../../core/database/models/work_timing_entry.dart';
 import '../../../core/database/models/work_clock_session.dart';
 import '../../diagnostics/screens/work_timing_history_screen.dart';
 import '../../work_clocks/signals/work_clock_signals.dart';
+import '../../work_clocks/widgets/order_clock_history_sheet.dart';
 import '../../auth/signals/auth_signals.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../jobs/widgets/today_glance_panel.dart';
@@ -495,6 +496,12 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                   final label = acct.isNotEmpty
                       ? '$soCode ($acct) · ${activeOrder.fullName}'
                       : '$soCode · ${activeOrder.fullName}';
+                  // Gene - Dec, 14, 2026: include total clock time and tap-to-history sheet on active SO banner
+                  final soClockSummary = signals.workClocks.orderSummaryFor(
+                    WorkClockEntityType.serviceOrder,
+                    activeOrder.id,
+                  );
+                  /*
                   return ActiveWorkOrderBanner(
                     key: const ValueKey('active_work_order_banner'),
                     orderLabel: label,
@@ -513,17 +520,90 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                       }
                     },
                   );
+                  */
+                  return ActiveWorkOrderBanner(
+                    key: const ValueKey('active_work_order_banner'),
+                    orderLabel: label,
+                    startTime: activeOrder.effectiveTimingStart,
+                    totalCompletedSeconds: soClockSummary.totalCompletedSeconds,
+                    sessionCount: soClockSummary.sessionCount > 0
+                        ? soClockSummary.sessionCount
+                        : activeOrder.clockSessionCount,
+                    isBusy: busy,
+                    isServiceOrder: true,
+                    onTapClockRecord: () => OrderClockHistorySheet.show(
+                      context: context,
+                      entityType: WorkClockEntityType.serviceOrder,
+                      entityId: activeOrder.id,
+                      orderTitle: label,
+                      workClockSignals: signals.workClocks,
+                      fallbackStartTime: activeOrder.effectiveTimingStart,
+                      fallbackEndTime: activeOrder.effectiveTimingEnd,
+                      fallbackTechnicianName:
+                          activeOrder.visitBy ?? activeOrder.assignedEmail,
+                    ),
+                    onFinish: () async {
+                      final warning = await signals.finishOrder(activeOrder);
+                      if (warning != null && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(warning),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                  );
                 }
                 final jobsSignals = widget.jobsSignals!;
                 final job = activeJob!;
                 final busy =
                     jobsSignals.busyTimingJobIds.value.contains(job.id);
+                // Gene - Dec, 14, 2026: include total clock time and tap-to-history sheet on active JO banner
+                final jobClockSummary = jobsSignals.workClocks.orderSummaryFor(
+                  WorkClockEntityType.jobOrder,
+                  job.id,
+                );
+                /*
                 return ActiveWorkOrderBanner(
                   key: const ValueKey('active_work_order_banner'),
                   orderLabel: 'JO #${job.id} · ${job.customerName}',
                   startTime: job.effectiveTimingStart,
                   isBusy: busy,
                   isServiceOrder: false,
+                  onFinish: () async {
+                    final warning = await jobsSignals.finishJob(job);
+                    if (warning != null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(warning),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  },
+                );
+                */
+                return ActiveWorkOrderBanner(
+                  key: const ValueKey('active_work_order_banner'),
+                  orderLabel: 'JO #${job.id} · ${job.customerName}',
+                  startTime: job.effectiveTimingStart,
+                  totalCompletedSeconds: jobClockSummary.totalCompletedSeconds,
+                  sessionCount: jobClockSummary.sessionCount > 0
+                      ? jobClockSummary.sessionCount
+                      : job.clockSessionCount,
+                  isBusy: busy,
+                  isServiceOrder: false,
+                  onTapClockRecord: () => OrderClockHistorySheet.show(
+                    context: context,
+                    entityType: WorkClockEntityType.jobOrder,
+                    entityId: job.id,
+                    orderTitle: 'JO #${job.id} · ${job.customerName}',
+                    workClockSignals: jobsSignals.workClocks,
+                    fallbackStartTime: job.effectiveTimingStart,
+                    fallbackEndTime: job.effectiveTimingEnd,
+                    fallbackTechnicianName: job.assignedEmail,
+                  ),
                   onFinish: () async {
                     final warning = await jobsSignals.finishJob(job);
                     if (warning != null && context.mounted) {

@@ -381,8 +381,19 @@ void main() {
       );
       expect(jobsSignals.unreadScheduledCount.value, 0);
 
+      /*
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('job_finish_button_2')));
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      });
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 14, 2026: scroll Finish back out from under pinned header after tapping Details
+      final jobTwoFinish = find.byKey(const ValueKey('job_finish_button_2'));
+      await tester.ensureVisible(jobTwoFinish);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(jobTwoFinish);
         await Future<void>.delayed(const Duration(milliseconds: 120));
       });
       await tester.pumpAndSettle();

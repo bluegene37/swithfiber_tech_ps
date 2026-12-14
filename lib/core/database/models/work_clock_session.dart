@@ -39,14 +39,28 @@ class WorkClockPauseReasons {
   static const String breakTime = 'Break';
   static const String waitingForParts = 'Waiting for Parts';
   static const String rescheduled = 'Rescheduled';
+  // Gene - Dec, 14, 2026: add Failed pause reason when closing work clock on failed orders
+  static const String failed = 'Failed';
   static const String other = 'Other';
 
+  /*
   static const List<String> all = [
     completed,
     waitingForCustomer,
     breakTime,
     waitingForParts,
     rescheduled,
+    other,
+  ];
+  */
+  // Gene - Dec, 14, 2026: include Failed in WorkClockPauseReasons.all
+  static const List<String> all = [
+    completed,
+    waitingForCustomer,
+    breakTime,
+    waitingForParts,
+    rescheduled,
+    failed,
     other,
   ];
 }

@@ -92,8 +92,18 @@ class JobHistoryTile extends StatelessWidget {
     // column keeps only the day and the full date moves to the footnote.
     final large = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.2;
     final d = job.historyDate?.toLocal();
+    /*
     final footnote = [
       if (large) dateLabel(job) ?? 'No date recorded',
+      if (job.planName?.isNotEmpty == true) job.planName!,
+      if (power != null) '${power.toStringAsFixed(1)} dBm',
+    ].join(' · ');
+    */
+    // Gene - Dec, 14, 2026: include failure reason in history tile footnote when present
+    final footnote = [
+      if (large) dateLabel(job) ?? 'No date recorded',
+      if (job.isFailed && job.statusRemarks?.trim().isNotEmpty == true)
+        job.statusRemarks!.trim(),
       if (job.planName?.isNotEmpty == true) job.planName!,
       if (power != null) '${power.toStringAsFixed(1)} dBm',
     ].join(' · ');
@@ -131,6 +141,10 @@ class JobHistoryTile extends StatelessWidget {
       return ('Reschedule', AppTheme.warning, AppTheme.warningInkOf(context));
     case null:
       break;
+  }
+  // Gene - Dec, 14, 2026: style Failed jobs in history list
+  if (j.isFailed) {
+    return ('Failed', AppTheme.danger, AppTheme.dangerInkOf(context));
   }
   if (j.isCompleted) {
     return ('Completed', AppTheme.success, AppTheme.successInkOf(context));

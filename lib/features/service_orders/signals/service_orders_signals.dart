@@ -2238,6 +2238,7 @@ class ServiceOrdersSignals {
   */
 
   // Gene - Dec, 13, 2026: stop active v2 clock on reschedule without mutating service_orders timestamps or calling legacy updatetiming
+  /*
   Future<bool> changeOrderStatus(
     ServiceOrderDto order, {
     required String visitStatus,
@@ -2275,6 +2276,64 @@ class ServiceOrdersSignals {
       supportStatus: normalized.toLowerCase() == 'in progress'
           ? 'In Progress'
           : (order.supportStatus.toLowerCase() == 'in progress' && !isReschedule
+              ? 'Open'
+              : order.supportStatus),
+      modifiedBy: resolvedUserName,
+      modifiedDate: now,
+      techModifiedDate: now,
+      userEmail: resolvedEmail,
+      updatedAt: now,
+    );
+    return submitCompletion(updated);
+  }
+  */
+  // Gene - Dec, 14, 2026: close active v2 clock and persist reason for Failed as well as Rescheduled
+  Future<bool> changeOrderStatus(
+    ServiceOrderDto order, {
+    required String visitStatus,
+    String? visitRemarks,
+  }) async {
+    if (order.isHistory || order.isRescheduled) {
+      syncError.value =
+          'This service order is view-only and cannot be modified.';
+      return false;
+    }
+    final normalized = visitStatus.trim();
+    final lower = normalized.toLowerCase();
+    final isReschedule = lower.startsWith('reschedule');
+    final isFailed = lower == 'failed';
+    final closesWork = isReschedule || isFailed;
+    final now = DateTime.now().toUtc();
+    final resolvedUserName = _resolveModifiedBy(order);
+    final resolvedEmail = _resolveUserEmail(order);
+
+    if (closesWork) {
+      await workClocks.stopActiveClockForOrder(
+        entityType: WorkClockEntityType.serviceOrder,
+        entityId: order.id,
+        pauseReason: isFailed
+            ? WorkClockPauseReasons.failed
+            : WorkClockPauseReasons.rescheduled,
+        stopNotes: visitRemarks,
+      );
+      _refreshClockOverlaysNow();
+    }
+
+    final cleanRemarks = visitRemarks?.trim();
+    final nextVisitStatus = isReschedule
+        ? 'Rescheduled'
+        : (isFailed ? 'Failed' : normalized);
+    final updated = order.copyWith(
+      visitStatus: nextVisitStatus,
+      visitRemarks: closesWork
+          ? (cleanRemarks != null && cleanRemarks.isNotEmpty
+              ? cleanRemarks
+              : order.visitRemarks)
+          : order.visitRemarks,
+      supportStatus: lower == 'in progress'
+          ? 'In Progress'
+          : (order.supportStatus.toLowerCase() == 'in progress' &&
+                  !isReschedule
               ? 'Open'
               : order.supportStatus),
       modifiedBy: resolvedUserName,

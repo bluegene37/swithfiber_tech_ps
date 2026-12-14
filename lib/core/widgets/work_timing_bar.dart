@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../features/auth/signals/auth_signals.dart';
 import '../theme/app_text.dart';
+import '../database/models/work_clock_session.dart';
 import '../theme/app_theme.dart';
 
 // Gene - Nov, 25, 2026: Shared work-timing lifecycle helpers and widgets (Start -> Finish -> Finished) for Job Orders and Service Orders.
@@ -234,6 +235,12 @@ class WorkTimingBar extends StatelessWidget {
   final VoidCallback? onFinish;
   // Gene - Dec, 13, 2026: optional extra button rendered beside timing action (e.g. Complete after Finish)
   final Widget? trailingAction;
+  // Gene - Dec, 14, 2026: extra status buttons shown beside Finish after Start
+  final List<Widget> trailingActions;
+  // Gene - Dec, 14, 2026: cumulative completed seconds and tap callback for clock history
+  final int? totalCompletedSeconds;
+  final Key? clockRecordKey;
+  final VoidCallback? onTapClockRecord;
 
   /*
   const WorkTimingBar({
@@ -242,12 +249,19 @@ class WorkTimingBar extends StatelessWidget {
     this.startTime,
     this.endTime,
     this.isBusy = false,
+    this.hideStart = false,
+    this.lockedHint,
+    this.finishLabel = 'Finish',
+    this.restartLabel = 'Start Again',
+    this.accentColor,
+    this.sessionCount,
     this.startButtonKey,
     this.finishButtonKey,
     this.finishedButtonKey,
     this.onStart,
     this.onFinish,
     this.trailingAction,
+    this.trailingActions = const [],
   });
   */
   const WorkTimingBar({
@@ -268,6 +282,10 @@ class WorkTimingBar extends StatelessWidget {
     this.onStart,
     this.onFinish,
     this.trailingAction,
+    this.trailingActions = const [],
+    this.totalCompletedSeconds,
+    this.clockRecordKey,
+    this.onTapClockRecord,
   });
 
   @override
@@ -303,9 +321,27 @@ class WorkTimingBar extends StatelessWidget {
         ),
     };
     */
-    // Gene - Nov, 26, 2026: Display date + time in WorkTimingBar summary and append session count when restarted.
+    // Gene - Dec, 14, 2026: show cumulative total time and let users tap clocked records for history
     final sessionsSuffix =
         (sessionCount != null && sessionCount! > 1) ? ' · $sessionCount×' : '';
+    final priorSecs =
+        (totalCompletedSeconds != null && totalCompletedSeconds! > 0)
+            ? totalCompletedSeconds!
+            : 0;
+    final runningTotalSuffix =
+        priorSecs > 0 ? ' · Total ${formatClockReadable(priorSecs)}+' : '';
+    final effectiveFinishedSecs = () {
+      if (priorSecs > 0) return priorSecs;
+      if (normalizedStart != null && normalizedEnd != null) {
+        final diff = normalizedEnd.difference(normalizedStart).inSeconds;
+        return diff > 0 ? diff : 0;
+      }
+      return 0;
+    }();
+    final finishedTotalSuffix = effectiveFinishedSecs > 0
+        ? ' · Total ${formatClockReadable(effectiveFinishedSecs)}'
+        : '';
+    /*
     final (IconData statusIcon, Color statusColor, String summaryText) =
         switch (status) {
       WorkTimingStatus.notStarted => (
@@ -346,7 +382,90 @@ class WorkTimingBar extends StatelessWidget {
           }(),
         ),
     };
+    */
+    final (IconData statusIcon, Color statusColor, String summaryText) =
+        switch (status) {
+      WorkTimingStatus.notStarted => (
+          Icons.lock_outline_rounded,
+          secondaryInk,
+          hideStart
+              ? (lockedHint ?? 'Finish active order first')
+              : 'Tap Start to unlock',
+        ),
+      WorkTimingStatus.inProgress => (
+          Icons.timer_outlined,
+          accentColor != null
+              ? AppTheme.serviceOrderInkOf(context)
+              : AppTheme.infoInkOf(context),
+          normalizedStart != null
+              ? 'Started ${formatTimingDateTime(normalizedStart)}$runningTotalSuffix$sessionsSuffix'
+              : 'In progress$runningTotalSuffix$sessionsSuffix',
+        ),
+      WorkTimingStatus.finished => (
+          Icons.check_circle_outline_rounded,
+          AppTheme.successInkOf(context),
+          () {
+            final base = (normalizedStart != null && normalizedEnd != null)
+                ? '${formatTimingRange(normalizedStart, normalizedEnd)}$finishedTotalSuffix$sessionsSuffix'
+                : 'Finished$finishedTotalSuffix$sessionsSuffix';
+            if (!hideStart) return base;
+            return '$base · ${lockedHint ?? 'Finish active order first'}';
+          }(),
+        ),
+    };
 
+    final canTapClockRecord =
+        onTapClockRecord != null && status != WorkTimingStatus.notStarted;
+    final summaryRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(statusIcon, size: 20, color: statusColor),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            summaryText,
+            style: context.text.labelMedium?.copyWith(
+              color: statusColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        if (canTapClockRecord) ...[
+          const SizedBox(width: 4),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: statusColor,
+          ),
+        ],
+      ],
+    );
+
+    final summaryWidget = canTapClockRecord
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: AppTheme.minTarget),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: clockRecordKey,
+                borderRadius: BorderRadius.circular(8),
+                onTap: onTapClockRecord,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: summaryRow,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : summaryRow;
+
+    /*
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Wrap(
@@ -373,6 +492,31 @@ class WorkTimingBar extends StatelessWidget {
           ),
           _buildActionButton(context, isDark),
           if (trailingAction != null) trailingAction!,
+          // Gene - Dec, 14, 2026: render extra started-state status buttons inside Wrap
+          ...trailingActions,
+        ],
+      ),
+    );
+    */
+    return Padding(
+      // Gene - Dec, 14, 2026: keep timing bar compact when 48dp clock record target is active
+      /*
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      */
+      padding: EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: canTapClockRecord ? 4 : 10,
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          summaryWidget,
+          _buildActionButton(context, isDark),
+          if (trailingAction != null) trailingAction!,
+          ...trailingActions,
         ],
       ),
     );
@@ -652,7 +796,12 @@ class ActiveWorkOrderBanner extends StatelessWidget {
   final bool isBusy;
   final bool isServiceOrder;
   final VoidCallback? onFinish;
+  // Gene - Dec, 14, 2026: total completed seconds, session count, and tap-to-history handler
+  final int? totalCompletedSeconds;
+  final int? sessionCount;
+  final VoidCallback? onTapClockRecord;
 
+  /*
   const ActiveWorkOrderBanner({
     super.key,
     required this.orderLabel,
@@ -660,6 +809,18 @@ class ActiveWorkOrderBanner extends StatelessWidget {
     this.isBusy = false,
     this.isServiceOrder = false,
     this.onFinish,
+  });
+  */
+  const ActiveWorkOrderBanner({
+    super.key,
+    required this.orderLabel,
+    this.startTime,
+    this.isBusy = false,
+    this.isServiceOrder = false,
+    this.onFinish,
+    this.totalCompletedSeconds,
+    this.sessionCount,
+    this.onTapClockRecord,
   });
 
   @override
@@ -686,7 +847,14 @@ class ActiveWorkOrderBanner extends StatelessWidget {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      // Gene - Dec, 14, 2026: keep active banner compact when 48dp clock record target is active
+      /*
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      */
+      padding: EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: onTapClockRecord != null ? 6 : 10,
+      ),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(12),
@@ -698,6 +866,92 @@ class ActiveWorkOrderBanner extends StatelessWidget {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          // Gene - Dec, 14, 2026: show prior total time and make active banner clock record tappable
+          () {
+            final priorSecs =
+                (totalCompletedSeconds != null && totalCompletedSeconds! > 0)
+                    ? totalCompletedSeconds!
+                    : 0;
+            final totalPart = priorSecs > 0
+                ? ' · Total ${formatClockReadable(priorSecs)}+'
+                : '';
+            final sessionPart = (sessionCount != null && sessionCount! > 1)
+                ? ' · ${sessionCount!}×'
+                : '';
+            final subtitle = normalizedStart != null
+                ? 'Started ${formatTimingDateTime(normalizedStart)}$totalPart$sessionPart'
+                : (priorSecs > 0
+                    ? 'Total ${formatClockReadable(priorSecs)}+$sessionPart'
+                    : (onTapClockRecord != null
+                        ? 'Tap for clock history'
+                        : null));
+
+            final infoRow = Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(Icons.timer_outlined, size: 20, color: accentInk),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Active: $orderLabel',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.labelLarge?.copyWith(
+                          color: accentInk,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.bodySmall?.copyWith(
+                            color: AppTheme.secondaryInkOf(context),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (onTapClockRecord != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: accentInk,
+                  ),
+                ],
+              ],
+            );
+
+            if (onTapClockRecord == null) return infoRow;
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppTheme.minTarget),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('active_order_banner_clock_record'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onTapClockRecord,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    child: infoRow,
+                  ),
+                ),
+              ),
+            );
+          }(),
+          /*
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -734,6 +988,7 @@ class ActiveWorkOrderBanner extends StatelessWidget {
               ),
             ],
           ),
+          */
           FilledButton.icon(
             key: const ValueKey('active_order_banner_finish_button'),
             onPressed: isBusy ? null : onFinish,
@@ -760,6 +1015,42 @@ class ActiveWorkOrderBanner extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// Gene - Dec, 14, 2026: shared 48dp quick-action button for Rescheduled and Failed after Start
+class WorkStatusQuickActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color inkColor;
+  final Color borderColor;
+  final VoidCallback? onPressed;
+
+  const WorkStatusQuickActionButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.inkColor,
+    required this.borderColor,
+    this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: inkColor,
+        side: BorderSide(color: borderColor),
+        minimumSize: const Size(0, AppTheme.minTarget),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+      icon: Icon(icon, size: 18),
+      label: Text(label),
     );
   }
 }

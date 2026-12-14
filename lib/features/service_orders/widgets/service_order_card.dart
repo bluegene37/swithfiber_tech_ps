@@ -9,9 +9,13 @@ import '../../../core/services/location_service.dart';
 import '../../../core/services/map_navigation_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+// Gene - Dec, 14, 2026: import confirm dialog for Failed confirmation on SO card
+import '../../../core/widgets/adaptive_dialogs.dart';
 import '../../../core/widgets/status_rail_row.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingBar for Service Order Start/Finish lifecycle buttons on list cards.
+import '../../../core/database/models/work_clock_session.dart';
 import '../../../core/widgets/work_timing_bar.dart';
+import '../../work_clocks/widgets/order_clock_history_sheet.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
 // Gene - Dec, 13, 2026: import team assignment badge and TeamsSignals for SO card header badges
@@ -21,6 +25,8 @@ import '../../teams/widgets/assignment_widgets.dart';
 import '../models/service_order_model.dart';
 import '../screens/service_order_detail_screen.dart';
 import '../signals/service_orders_signals.dart';
+// Gene - Dec, 14, 2026: import ServiceOrderStatusChangeSheet for started card buttons
+import 'service_order_status_change_sheet.dart';
 
 /// Inset Grouped iOS card displaying a Service Order (repair, pullout, trouble ticket).
 /*
@@ -656,6 +662,72 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
     );
   }
 
+  // Gene - Dec, 14, 2026: open Rescheduled or Failed picker directly from a started SO card
+  Future<void> _handleQuickStatusChange(
+    BuildContext context,
+    ServiceOrderDto order, {
+    required String initialVisitStatus,
+  }) async {
+    if (widget.readOnly || !order.isWorkUnlocked) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final signals = widget.signals;
+    final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+
+    final change = await ServiceOrderStatusChangeSheet.show(
+      context,
+      currentVisitStatus: order.visitStatus ?? order.supportStatus,
+      currentRemarks: order.visitRemarks,
+      initialVisitStatus: initialVisitStatus,
+    );
+    if (change == null || !context.mounted) return;
+
+    if (change.visitStatus == 'Failed') {
+      final reasonText = change.visitRemarks?.trim();
+      final reasonNote = (reasonText != null && reasonText.isNotEmpty)
+          ? ' ($reasonText)'
+          : '';
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Mark as Failed?',
+        message:
+            '$soCode for ${order.fullName} will be marked Failed$reasonNote and moved to your repair history. This cannot be undone from the app.',
+        confirmLabel: 'Mark Failed',
+        destructive: true,
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+
+    final ok = await signals.changeOrderStatus(
+      order,
+      visitStatus: change.visitStatus,
+      visitRemarks: change.visitRemarks,
+    );
+    if (!context.mounted) return;
+    if (!ok) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(signals.syncError.value ?? 'Failed to update status'),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final feedback = switch (change.visitStatus) {
+      'Rescheduled' => 'Marked Rescheduled · ${change.visitRemarks}',
+      'Failed' =>
+        '$soCode marked Failed · ${change.visitRemarks}. Moved to History.',
+      _ => 'Marked ${change.visitStatus}',
+    };
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(feedback),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   /*
   (String, Color, Color) _statusVisuals(
     BuildContext context,
@@ -1184,11 +1256,49 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                   : (activeOrder != null && activeOrder.id != order.id)
                       ? 'Finish $activeOrderCode first'
                       : 'Finish active order first';
+              // Gene - Dec, 14, 2026: include total clock time and tap-to-history sheet on SO card
+              final clockSummary = signals.workClocks.orderSummaryFor(
+                WorkClockEntityType.serviceOrder,
+                order.id,
+              );
+              final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+              final acct = order.accountNumber.trim();
+              final orderTitle = acct.isNotEmpty
+                  ? '$soCode ($acct) · ${order.fullName}'
+                  : '$soCode · ${order.fullName}';
+              /*
               return WorkTimingBar(
                 status: order.workTimingStatus,
                 startTime: order.effectiveTimingStart,
                 endTime: order.effectiveTimingEnd,
                 sessionCount: order.clockSessionCount,
+                isBusy: isBusy,
+                hideStart: hasOtherActiveOrder,
+                lockedHint: lockedHint,
+              */
+              return WorkTimingBar(
+                status: order.workTimingStatus,
+                startTime: order.effectiveTimingStart,
+                endTime: order.effectiveTimingEnd,
+                sessionCount: clockSummary.sessionCount > 0
+                    ? clockSummary.sessionCount
+                    : order.clockSessionCount,
+                totalCompletedSeconds: clockSummary.totalCompletedSeconds,
+                clockRecordKey:
+                    ValueKey('service_order_clock_record_${order.id}'),
+                onTapClockRecord: () {
+                  signals.markOrderAsRead(order.id);
+                  OrderClockHistorySheet.show(
+                    context: context,
+                    entityType: WorkClockEntityType.serviceOrder,
+                    entityId: order.id,
+                    orderTitle: orderTitle,
+                    workClockSignals: signals.workClocks,
+                    fallbackStartTime: order.effectiveTimingStart,
+                    fallbackEndTime: order.effectiveTimingEnd,
+                    fallbackTechnicianName: order.visitBy ?? order.assignedEmail,
+                  );
+                },
                 isBusy: isBusy,
                 hideStart: hasOtherActiveOrder,
                 lockedHint: lockedHint,
@@ -1230,6 +1340,51 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                     );
                   }
                 },
+                // Gene - Dec, 14, 2026: show Rescheduled and Failed buttons beside Finish after Start
+                trailingActions: (order.workTimingStatus ==
+                            WorkTimingStatus.inProgress &&
+                        order.isWorkUnlocked)
+                    ? [
+                        WorkStatusQuickActionButton(
+                          key: ValueKey(
+                              'service_order_reschedule_button_${order.id}'),
+                          label: 'Rescheduled',
+                          icon: Icons.event_repeat_rounded,
+                          inkColor: AppTheme.warningInkOf(context),
+                          borderColor:
+                              AppTheme.warning.withValues(alpha: 0.5),
+                          onPressed: isBusy
+                              ? null
+                              : () {
+                                  signals.markOrderAsRead(order.id);
+                                  _handleQuickStatusChange(
+                                    context,
+                                    order,
+                                    initialVisitStatus: 'Rescheduled',
+                                  );
+                                },
+                        ),
+                        WorkStatusQuickActionButton(
+                          key: ValueKey(
+                              'service_order_failed_button_${order.id}'),
+                          label: 'Failed',
+                          icon: Icons.cancel_outlined,
+                          inkColor: AppTheme.dangerInkOf(context),
+                          borderColor:
+                              AppTheme.danger.withValues(alpha: 0.5),
+                          onPressed: isBusy
+                              ? null
+                              : () {
+                                  signals.markOrderAsRead(order.id);
+                                  _handleQuickStatusChange(
+                                    context,
+                                    order,
+                                    initialVisitStatus: 'Failed',
+                                  );
+                                },
+                        ),
+                      ]
+                    : const [],
               );
             })
           : null,

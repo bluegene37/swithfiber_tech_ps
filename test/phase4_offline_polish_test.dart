@@ -270,8 +270,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       final importBtn = find.byKey(const ValueKey('import_toolkit_bom_button'));
+      /*
       await tester.scrollUntilVisible(importBtn, 300,
           scrollable: find.byType(Scrollable).first);
+      await tester.tap(importBtn);
+      await tester.pump();
+      */
+      // Gene - Dec, 14, 2026: center import button above sticky bottom bar before tapping
+      await tester.scrollUntilVisible(importBtn, 300,
+          scrollable: find.byType(Scrollable).first);
+      await Scrollable.ensureVisible(
+        tester.element(importBtn),
+        alignment: 0.5,
+        duration: Duration.zero,
+      );
+      await tester.pump();
       await tester.tap(importBtn);
       await tester.pump();
 

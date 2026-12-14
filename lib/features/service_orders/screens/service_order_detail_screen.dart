@@ -258,11 +258,21 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   String? _draftSignature;
   bool _signatureCleared = false;
 
+  /*
   static const List<String> _visitStatusOptions = [
     'In Progress',
     'Done',
     'Pending',
     'Reschedule',
+  ];
+  */
+  // Gene - Dec, 14, 2026: add Failed option to Service Order Visit Status chips
+  static const List<String> _visitStatusOptions = [
+    'In Progress',
+    'Done',
+    'Pending',
+    'Reschedule',
+    'Failed',
   ];
 
   static const List<String> _repairCategoryOptions = [
@@ -298,10 +308,24 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
   */
   // Gene - Nov, 29, 2026: Preserve Reschedule/Rescheduled when normalizing Service Order visitStatus.
+  /*
   static String _normalizeVisitStatus(String? raw) {
     final clean = raw?.trim() ?? '';
     if (clean.isEmpty) return 'Done';
     if (clean.toLowerCase().startsWith('reschedule')) return 'Reschedule';
+    for (final opt in _visitStatusOptions) {
+      if (opt.toLowerCase() == clean.toLowerCase()) return opt;
+    }
+    if (clean.toLowerCase() == 'inprogress') return 'In Progress';
+    return 'Done';
+  }
+  */
+  // Gene - Dec, 14, 2026: preserve Failed when normalizing SO visitStatus
+  static String _normalizeVisitStatus(String? raw) {
+    final clean = raw?.trim() ?? '';
+    if (clean.isEmpty) return 'Done';
+    if (clean.toLowerCase().startsWith('reschedule')) return 'Reschedule';
+    if (clean.toLowerCase() == 'failed') return 'Failed';
     for (final opt in _visitStatusOptions) {
       if (opt.toLowerCase() == clean.toLowerCase()) return opt;
     }
@@ -911,6 +935,21 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
+    // Gene - Dec, 14, 2026: confirm before closing SO as Failed from Repair Report
+    final isFailedSelected = _visitStatus.toLowerCase() == 'failed';
+    if (isFailedSelected) {
+      final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Mark as Failed?',
+        message:
+            '$soCode for ${order.fullName} will be marked Failed and moved to your repair history. This cannot be undone from the app.',
+        confirmLabel: 'Mark Failed',
+        destructive: true,
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
     setState(() => _isSubmitting = true);
 
     // Gene - Dec, 13, 2026: validate new relocation LCP-NAP-PORT only when the tech entered or changed it
@@ -1083,12 +1122,26 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
     */
     // Gene - Nov, 29, 2026: Ensure Done or Rescheduled submissions normalize visitStatus, close active timing with stopTimestamp > startTimestamp, and log WorkTimingHistoryDao.
+    /*
     final now = DateTime.now();
     final isDone = _visitStatus == 'Done';
     final isReschedule = _visitStatus.toLowerCase().startsWith('reschedule');
     final nextSupportStatus = isDone
         ? 'Resolved'
         : (_visitStatus == 'In Progress' ? 'In Progress' : order.supportStatus);
+    */
+    // Gene - Dec, 14, 2026: handle Failed submission alongside Done and Rescheduled
+    final now = DateTime.now();
+    final isDone = _visitStatus == 'Done';
+    final isReschedule = _visitStatus.toLowerCase().startsWith('reschedule');
+    final isFailed = _visitStatus.toLowerCase() == 'failed';
+    final nextSupportStatus = isDone
+        ? 'Resolved'
+        : (_visitStatus == 'In Progress'
+            ? 'In Progress'
+            : (isFailed && order.supportStatus.toLowerCase() == 'in progress'
+                ? 'Open'
+                : order.supportStatus));
     final parsedCharge =
         double.tryParse(_serviceChargeController.text.trim()) ??
             order.serviceCharge;
@@ -1113,10 +1166,26 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     }
     */
     // Gene - Dec, 13, 2026: close active v2 work clock session when completing/rescheduling without mutating service_orders timing columns
+    /*
     if (isDone || isReschedule) {
       await widget.signals.finishOrder(
         order,
         pauseReason: isReschedule ? 'Rescheduled' : 'Completed',
+      );
+    }
+    */
+    // Gene - Dec, 14, 2026: stop active work clock when closing SO as Failed too
+    if (isDone || isReschedule || isFailed) {
+      await widget.signals.finishOrder(
+        order,
+        pauseReason: isFailed
+            ? WorkClockPauseReasons.failed
+            : (isReschedule
+                ? WorkClockPauseReasons.rescheduled
+                : WorkClockPauseReasons.completed),
+        stopNotes: isFailed || isReschedule
+            ? _remarksController.text.trim()
+            : null,
       );
     }
 
@@ -1186,10 +1255,20 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       _draftRestored = false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          /*
           content: Text(
             isDone
                 ? 'Service Order marked as Completed!'
                 : 'Repair report saved and queued for sync.',
+          ),
+          */
+          // Gene - Dec, 14, 2026: show clear Failed snackbar copy
+          content: Text(
+            isDone
+                ? 'Service Order marked as Completed!'
+                : (isFailed
+                    ? 'Service Order marked as Failed. It now appears in History.'
+                    : 'Repair report saved and queued for sync.'),
           ),
           backgroundColor: AppTheme.success,
         ),
@@ -1674,6 +1753,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             ),
             bottomNavigationBar: !canEdit
                 ? null
+                /*
                 : StickyActionBar(
                     label: _isSubmitting
                         ? 'Saving…'
@@ -1681,6 +1761,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                             ? 'Complete service order'
                             : 'Save repair report'),
                     icon: Icons.check_circle_rounded,
+                    onPressed:
+                        _isSubmitting ? null : () => _handleSubmit(order),
+                  ),
+                */
+                // Gene - Dec, 14, 2026: label bottom bar clearly when Failed is selected
+                : StickyActionBar(
+                    label: _isSubmitting
+                        ? 'Saving…'
+                        : (_visitStatus == 'Done'
+                            ? 'Complete service order'
+                            : (_visitStatus == 'Failed'
+                                ? 'Mark service order Failed'
+                                : 'Save repair report')),
+                    icon: _visitStatus == 'Failed'
+                        ? Icons.cancel_outlined
+                        : Icons.check_circle_rounded,
                     onPressed:
                         _isSubmitting ? null : () => _handleSubmit(order),
                   ),
@@ -1766,6 +1862,44 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       ),
                     );
                   }),
+
+                  // Gene - Dec, 14, 2026: quick Rescheduled and Failed buttons visible after Start
+                  if (canEdit)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          WorkStatusQuickActionButton(
+                            key: ValueKey(
+                                'service_order_detail_reschedule_button_${order.id}'),
+                            label: 'Rescheduled',
+                            icon: Icons.event_repeat_rounded,
+                            inkColor: AppTheme.warningInkOf(context),
+                            borderColor:
+                                AppTheme.warning.withValues(alpha: 0.5),
+                            onPressed: () => _handleChangeStatus(
+                              order,
+                              initialVisitStatus: 'Rescheduled',
+                            ),
+                          ),
+                          WorkStatusQuickActionButton(
+                            key: ValueKey(
+                                'service_order_detail_failed_button_${order.id}'),
+                            label: 'Failed',
+                            icon: Icons.cancel_outlined,
+                            inkColor: AppTheme.dangerInkOf(context),
+                            borderColor:
+                                AppTheme.danger.withValues(alpha: 0.5),
+                            onPressed: () => _handleChangeStatus(
+                              order,
+                              initialVisitStatus: 'Failed',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
 
                   // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
                   SignalBuilder(
@@ -2827,10 +2961,21 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   style: context.text.titleSmall!.copyWith(color: ink),
                 ),
                 const SizedBox(height: 2),
+                /*
                 Text(
                   'View only. This service order is finished and kept here as your record.',
                   style: context.text.bodySmall!.copyWith(
                     color: AppTheme.secondaryInkOf(context),
+                  ),
+                ),
+                */
+                // Gene - Dec, 14, 2026: show failure reason in SO finished banner when present
+                Text(
+                  (isFailed && order.visitRemarks?.trim().isNotEmpty == true)
+                      ? '${order.visitRemarks!.trim()} · View only. Kept here in your repair history.'
+                      : 'View only. This service order is finished and kept here as your record.',
+                  style: context.text.bodySmall!.copyWith(
+                    color: isFailed ? ink : AppTheme.secondaryInkOf(context),
                   ),
                 ),
               ],
@@ -2852,7 +2997,13 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         : (order.visitStatus?.trim().isNotEmpty == true
             ? order.visitStatus!.trim()
             : order.supportStatus);
+    /*
     final reason = order.isRescheduled ? order.visitRemarks?.trim() : null;
+    */
+    // Gene - Dec, 14, 2026: display visitRemarks reason on Failed SOs in Workflow card
+    final reason = (order.isRescheduled || order.isFailedOrCancelled)
+        ? order.visitRemarks?.trim()
+        : null;
 
     return Card(
       key: const ValueKey('service_order_workflow_card'),
@@ -2962,6 +3113,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
   }
 
+  /*
   Future<void> _handleChangeStatus(ServiceOrderDto order) async {
     // Gene - Dec, 8, 2026: block changing status on view-only or locked service orders
     if (widget.readOnly || !order.isWorkUnlocked) return;
@@ -3013,6 +3165,92 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         ),
       ),
     );
+  }
+  */
+  // Gene - Dec, 14, 2026: support initialVisitStatus, confirm Failed, and pop back on Failed
+  Future<void> _handleChangeStatus(
+    ServiceOrderDto order, {
+    String? initialVisitStatus,
+  }) async {
+    if (widget.readOnly || !order.isWorkUnlocked) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final change = await ServiceOrderStatusChangeSheet.show(
+      context,
+      currentVisitStatus: order.visitStatus ?? order.supportStatus,
+      currentRemarks: order.visitRemarks,
+      initialVisitStatus: initialVisitStatus,
+    );
+    if (change == null || !mounted) return;
+
+    if (change.visitStatus == 'Failed') {
+      final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
+      final reasonText = change.visitRemarks?.trim();
+      final reasonNote = (reasonText != null && reasonText.isNotEmpty)
+          ? ' ($reasonText)'
+          : '';
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Mark as Failed?',
+        message:
+            '$soCode for ${order.fullName} will be marked Failed$reasonNote and moved to your repair history. This cannot be undone from the app.',
+        confirmLabel: 'Mark Failed',
+        destructive: true,
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    final ok = await widget.signals.changeOrderStatus(
+      order,
+      visitStatus: change.visitStatus,
+      visitRemarks: change.visitRemarks,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.signals.syncError.value ?? 'Failed to update status',
+          ),
+          backgroundColor: AppTheme.danger,
+        ),
+      );
+      return;
+    }
+
+    _isApplyingProgrammaticText = true;
+    try {
+      setState(() {
+        _visitStatus = _normalizeVisitStatus(change.visitStatus);
+        if (change.visitRemarks?.trim().isNotEmpty == true) {
+          _remarksController.text = change.visitRemarks!.trim();
+        }
+        _hasUnsavedChanges = false;
+      });
+    } finally {
+      _isApplyingProgrammaticText = false;
+    }
+
+    if (change.visitStatus == 'Failed') {
+      _draftDebounce?.cancel();
+      await DraftStorageService.instance.clearDraft(_draftKey);
+      if (!mounted) return;
+    }
+
+    final feedback = switch (change.visitStatus) {
+      'Rescheduled' => 'Marked Rescheduled · ${change.visitRemarks}',
+      'Failed' =>
+        'Marked Failed · ${change.visitRemarks}. Moved to History.',
+      _ => 'Marked ${change.visitStatus}',
+    };
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(feedback),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    if (change.visitStatus == 'Failed' && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   /// Pinned coordinates when the ticket has them, else the written address,

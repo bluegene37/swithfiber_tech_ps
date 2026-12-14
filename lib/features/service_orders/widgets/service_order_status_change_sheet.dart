@@ -21,7 +21,10 @@ class ServiceOrderStatusChange {
 class ServiceOrderStatusChangeSheet extends StatefulWidget {
   final String currentVisitStatus;
   final String? currentRemarks;
+  // Gene - Dec, 14, 2026: allow pre-selecting Rescheduled or Failed from quick buttons
+  final String? initialVisitStatus;
 
+  /*
   const ServiceOrderStatusChangeSheet({
     super.key,
     required this.currentVisitStatus,
@@ -43,6 +46,31 @@ class ServiceOrderStatusChangeSheet extends StatefulWidget {
       ),
     );
   }
+  */
+  const ServiceOrderStatusChangeSheet({
+    super.key,
+    required this.currentVisitStatus,
+    this.currentRemarks,
+    this.initialVisitStatus,
+  });
+
+  static Future<ServiceOrderStatusChange?> show(
+    BuildContext context, {
+    required String currentVisitStatus,
+    String? currentRemarks,
+    String? initialVisitStatus,
+  }) {
+    return showModalBottomSheet<ServiceOrderStatusChange>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ServiceOrderStatusChangeSheet(
+        currentVisitStatus: currentVisitStatus,
+        currentRemarks: currentRemarks,
+        initialVisitStatus: initialVisitStatus,
+      ),
+    );
+  }
 
   @override
   State<ServiceOrderStatusChangeSheet> createState() =>
@@ -51,6 +79,7 @@ class ServiceOrderStatusChangeSheet extends StatefulWidget {
 
 class _ServiceOrderStatusChangeSheetState
     extends State<ServiceOrderStatusChangeSheet> {
+  /*
   static String _normalizeInitial(String raw) {
     final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'[-_\s]+'), '');
     if (lower.startsWith('reschedule')) return 'Rescheduled';
@@ -73,6 +102,37 @@ class _ServiceOrderStatusChangeSheetState
       ServiceOrderStatusChange(
         visitStatus: _status,
         visitRemarks: _isRescheduled ? _reason : null,
+      ),
+    );
+  }
+  */
+  // Gene - Dec, 14, 2026: support Failed option with required reason list
+  static String _normalizeInitial(String raw) {
+    final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'[-_\s]+'), '');
+    if (lower.startsWith('reschedule')) return 'Rescheduled';
+    if (lower == 'failed') return 'Failed';
+    if (lower == 'inprogress') return 'In Progress';
+    return 'Scheduled';
+  }
+
+  late String _status =
+      _normalizeInitial(widget.initialVisitStatus ?? widget.currentVisitStatus);
+  late String? _reason =
+      RescheduleReasons.all.contains(widget.currentRemarks?.trim())
+          ? widget.currentRemarks!.trim()
+          : null;
+
+  bool get _isRescheduled => _status == 'Rescheduled';
+  bool get _isFailed => _status == 'Failed';
+  bool get _needsReason => _isRescheduled || _isFailed;
+
+  bool get _canSave => !_needsReason || _reason != null;
+
+  void _save() {
+    Navigator.of(context).pop(
+      ServiceOrderStatusChange(
+        visitStatus: _status,
+        visitRemarks: _needsReason ? _reason : null,
       ),
     );
   }
@@ -162,11 +222,24 @@ class _ServiceOrderStatusChangeSheetState
                     selected: _isRescheduled,
                     onTap: () => setState(() => _status = 'Rescheduled'),
                   ),
+                  // Gene - Dec, 14, 2026: add Failed option in SO status sheet
+                  _ServiceStatusOptionRow(
+                    key: const ValueKey('so_status_option_failed'),
+                    label: 'Failed',
+                    hint: 'Visit could not be completed and moves to history',
+                    icon: Icons.cancel_outlined,
+                    selected: _isFailed,
+                    onTap: () => setState(() => _status = 'Failed'),
+                  ),
                   AnimatedSize(
                     duration: const Duration(milliseconds: 180),
                     curve: Curves.easeOut,
                     alignment: Alignment.topCenter,
+                    /*
                     child: _isRescheduled
+                    */
+                    // Gene - Dec, 14, 2026: show Status Remarks picker for Failed as well as Rescheduled
+                    child: _needsReason
                         ? Column(
                             key: const ValueKey('so_status_remarks_field'),
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -209,8 +282,16 @@ class _ServiceOrderStatusChangeSheetState
                     foregroundColor: Colors.white,
                   ),
                   icon: const Icon(Icons.check_rounded, size: 20),
+                  /*
                   label: Text(
                     _isRescheduled && _reason == null
+                        ? 'Pick a reason to save'
+                        : 'Save status',
+                  ),
+                  */
+                  // Gene - Dec, 14, 2026: prompt for reason whenever Rescheduled or Failed is chosen
+                  label: Text(
+                    _needsReason && _reason == null
                         ? 'Pick a reason to save'
                         : 'Save status',
                   ),

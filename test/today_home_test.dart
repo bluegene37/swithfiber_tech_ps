@@ -333,6 +333,13 @@ void main() {
     expect(selectedJob, isNull);
 
     // Tap DETAILS action button to navigate
+    /*
+    await tester.tap(find.text('DETAILS'));
+    await tester.pump();
+    */
+    // Gene - Dec, 14, 2026: scroll expanded card DETAILS button into view before tapping
+    await tester.ensureVisible(find.text('DETAILS'));
+    await tester.pump();
     await tester.tap(find.text('DETAILS'));
     await tester.pump();
 

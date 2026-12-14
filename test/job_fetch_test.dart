@@ -167,19 +167,41 @@ void main() {
 
   test('pulls through the status endpoint, never the whole table', () async {
     await repository.fetchRemoteJobs(technicianEmail: 'me@switchfiber.ph');
+    /*
     expect(api.requestedStatuses,
         ['Scheduled', 'Inprogress', 'Activated', 'Completed', 'Rescheduled']);
+    */
+    // Gene - Dec, 14, 2026: expect Failed status fetch alongside existing 5 statuses
+    expect(api.requestedStatuses, [
+      'Scheduled',
+      'Inprogress',
+      'Activated',
+      'Completed',
+      'Rescheduled',
+      'Failed',
+    ]);
   });
 
   test('pulls through status-assigned passing assigned technician email',
       () async {
     await repository.fetchRemoteJobs(technicianEmail: 'me@switchfiber.ph');
+    /*
     expect(api.requestedAssigned, [
       ('Scheduled', 'me@switchfiber.ph'),
       ('Inprogress', 'me@switchfiber.ph'),
       ('Activated', 'me@switchfiber.ph'),
       ('Completed', 'me@switchfiber.ph'),
       ('Rescheduled', 'me@switchfiber.ph'),
+    ]);
+    */
+    // Gene - Dec, 14, 2026: expect Failed status fetch with assigned technician email
+    expect(api.requestedAssigned, [
+      ('Scheduled', 'me@switchfiber.ph'),
+      ('Inprogress', 'me@switchfiber.ph'),
+      ('Activated', 'me@switchfiber.ph'),
+      ('Completed', 'me@switchfiber.ph'),
+      ('Rescheduled', 'me@switchfiber.ph'),
+      ('Failed', 'me@switchfiber.ph'),
     ]);
   });
 

@@ -35,6 +35,7 @@ class JobHistoryView extends StatefulWidget {
 
   /// `8 done · 2 activated · 6 completed · 6 this week`, the plain-text form
   /// of the summary line (for tests and semantics).
+  /*
   static String summaryText({
     required int total,
     required int activated,
@@ -43,6 +44,20 @@ class JobHistoryView extends StatefulWidget {
   }) =>
       '$total done · $activated activated · $completed completed · '
       '$thisWeek this week';
+  */
+  // Gene - Dec, 14, 2026: include optional failed count in history summary label
+  static String summaryText({
+    required int total,
+    required int activated,
+    required int completed,
+    int failed = 0,
+    required int thisWeek,
+  }) =>
+      failed > 0
+          ? '$total done · $activated activated · $completed completed · '
+              '$failed failed · $thisWeek this week'
+          : '$total done · $activated activated · $completed completed · '
+              '$thisWeek this week';
 
   @override
   State<JobHistoryView> createState() => _JobHistoryViewState();
@@ -90,10 +105,19 @@ class _JobHistoryViewState extends State<JobHistoryView> {
     }
   }
 
+  /*
   String? _statusParam() => switch (widget.jobsSignals.historyStatus.value) {
         HistoryStatusFilter.all => null,
         HistoryStatusFilter.activated => 'Activated',
         HistoryStatusFilter.completed => 'Completed',
+      };
+  */
+  // Gene - Dec, 14, 2026: map Failed filter to SQL history query
+  String? _statusParam() => switch (widget.jobsSignals.historyStatus.value) {
+        HistoryStatusFilter.all => null,
+        HistoryStatusFilter.activated => 'Activated',
+        HistoryStatusFilter.completed => 'Completed',
+        HistoryStatusFilter.failed => 'Failed',
       };
 
   Future<void> _reloadFirstPage() async {
@@ -436,6 +460,8 @@ class _HistorySummaryLine extends StatelessWidget {
         final total = signals.historyTotalCount.value;
         final activated = signals.historyActivatedCount.value;
         final completed = signals.historyCompletedCount.value;
+        // Gene - Dec, 14, 2026: surface Failed count in history summary line when nonzero
+        final failed = signals.historyFailedCount.value;
         final week = signals.historyThisWeekCount.value;
 
         final mono =
@@ -453,6 +479,7 @@ class _HistorySummaryLine extends StatelessWidget {
             total: total,
             activated: activated,
             completed: completed,
+            failed: failed,
             thisWeek: week,
           ),
           excludeSemantics: true,
@@ -463,6 +490,10 @@ class _HistorySummaryLine extends StatelessWidget {
               pair(activated, 'activated'),
               dot,
               pair(completed, 'completed'),
+              if (failed > 0) ...[
+                dot,
+                pair(failed, 'failed'),
+              ],
               dot,
               pair(week, 'this week'),
             ]),

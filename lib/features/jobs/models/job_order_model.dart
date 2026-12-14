@@ -29,7 +29,12 @@ enum JobStatus {
 
   /// The technician could not do the visit; still open work. Carries a
   /// reason in `statusRemarks` (see [RescheduleReasons]).
+  /*
   rescheduled('Rescheduled', 'Rescheduled');
+  */
+  // Gene - Dec, 14, 2026: add Failed terminal status for jobs that cannot go ahead
+  rescheduled('Rescheduled', 'Rescheduled'),
+  failed('Failed', 'Failed');
 
   const JobStatus(this.wireValue, [String? label]) : _label = label;
 
@@ -40,7 +45,8 @@ enum JobStatus {
   /// Shown to the technician in the UI.
   String get label => _label ?? wireValue;
 
-  /// The next stage. [completed] and [activated] are terminal stages.
+  /// The next stage. [completed], [activated], and [failed] are terminal stages.
+  /*
   JobStatus? get next => switch (this) {
         JobStatus.scheduled => JobStatus.completed,
         JobStatus.inProgress => JobStatus.completed,
@@ -48,8 +54,19 @@ enum JobStatus {
         JobStatus.activated => null,
         JobStatus.completed => null,
       };
+  */
+  // Gene - Dec, 14, 2026: treat Failed as a terminal stage alongside Activated/Completed
+  JobStatus? get next => switch (this) {
+        JobStatus.scheduled => JobStatus.completed,
+        JobStatus.inProgress => JobStatus.completed,
+        JobStatus.rescheduled => JobStatus.completed,
+        JobStatus.activated => null,
+        JobStatus.completed => null,
+        JobStatus.failed => null,
+      };
 
   /// Match a raw `status` value to the workflow stages.
+  /*
   static JobStatus? parse(String? raw) {
     final v = raw?.trim().toLowerCase().replaceAll(RegExp(r'[-_\s]+'), '');
     return switch (v) {
@@ -62,6 +79,24 @@ enum JobStatus {
       'activated' => JobStatus.activated,
       'completed' => JobStatus.completed,
       'rescheduled' || 'reschedule' => JobStatus.rescheduled,
+      _ => null,
+    };
+  }
+  */
+  // Gene - Dec, 14, 2026: parse Failed status while keeping Cancelled unmapped
+  static JobStatus? parse(String? raw) {
+    final v = raw?.trim().toLowerCase().replaceAll(RegExp(r'[-_\s]+'), '');
+    return switch (v) {
+      'scheduled' ||
+      'confirmed' ||
+      'applied' ||
+      'pending' =>
+        JobStatus.scheduled,
+      'inprogress' => JobStatus.inProgress,
+      'activated' => JobStatus.activated,
+      'completed' => JobStatus.completed,
+      'rescheduled' || 'reschedule' => JobStatus.rescheduled,
+      'failed' => JobStatus.failed,
       _ => null,
     };
   }
@@ -522,7 +557,12 @@ class JobOrderDto {
   bool get isActivated => jobStatus == JobStatus.activated;
   bool get isCompleted => jobStatus == JobStatus.completed;
   bool get isRescheduled => jobStatus == JobStatus.rescheduled;
+  /*
   bool get isHistory => isActivated || isCompleted;
+  */
+  // Gene - Dec, 14, 2026: include Failed jobs in history
+  bool get isFailed => jobStatus == JobStatus.failed;
+  bool get isHistory => isActivated || isCompleted || isFailed;
 
   /// Open work on the technician's queue: scheduled, rescheduled and waiting
   /// for a new visit, or in progress.

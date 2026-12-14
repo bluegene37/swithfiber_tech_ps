@@ -14,6 +14,7 @@ import '../../../core/widgets/loading_states.dart';
 import '../../../core/widgets/status_rail_row.dart';
 // Gene - Nov, 25, 2026: Added WorkTimingBar for Start/Finish controls on Job Order list rows.
 import '../../../core/widgets/work_timing_bar.dart';
+import '../../work_clocks/widgets/order_clock_history_sheet.dart';
 /*
 // Gene - Nov, 26, 2026: Added WorkTimingEntry and WorkTimingHistoryScreen imports for Start/Finish history access.
 import '../../../core/database/models/work_timing_entry.dart';
@@ -36,6 +37,8 @@ import '../widgets/job_navigation.dart';
 import '../widgets/jobs_map_view.dart';
 import '../widgets/job_contact.dart';
 import '../widgets/today_glance_panel.dart';
+// Gene - Dec, 14, 2026: import StatusChangeSheet for Rescheduled and Failed actions after Start
+import '../widgets/status_change_sheet.dart';
 import 'job_order_detail_screen.dart';
 // Gene - Oct 13, 2026: Added imports for direct report creation shortcut from Job Orders list.
 import '../../reports/screens/create_report_screen.dart';
@@ -390,6 +393,68 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             : AppTheme.warning,
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: reachedServer ? 4 : 10),
+      ),
+    );
+  }
+
+  // Gene - Dec, 14, 2026: mark started job Rescheduled or Failed directly from the card
+  Future<void> _handleChangeJobStatusFromList(
+    BuildContext context,
+    JobOrderDto job, {
+    required JobStatus initialStatus,
+  }) async {
+    if (!job.isWorkUnlocked) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final change = await StatusChangeSheet.show(
+      context,
+      current: job.jobStatus ?? JobStatus.scheduled,
+      currentRemarks: job.statusRemarks,
+      initialStatus: initialStatus,
+      allowComplete: false,
+      allowOpenStatuses: true,
+    );
+    if (change == null || !context.mounted) return;
+    final unchanged = change.status == (job.jobStatus ?? JobStatus.scheduled) &&
+        (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '');
+    if (unchanged) return;
+
+    if (change.status == JobStatus.failed) {
+      final reasonText = change.statusRemarks?.trim();
+      final reasonNote = (reasonText != null && reasonText.isNotEmpty)
+          ? ' ($reasonText)'
+          : '';
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Mark as Failed?',
+        message:
+            '${job.ticketNumber} for ${job.customerName} will be marked Failed$reasonNote and moved to your job history. This cannot be undone from the app.',
+        confirmLabel: 'Mark Failed',
+        destructive: true,
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+
+    await widget.jobsSignals.changeJobStatus(
+      job,
+      status: change.status,
+      statusRemarks: change.statusRemarks,
+    );
+    if (!context.mounted) return;
+    if (change.status == JobStatus.failed && _selectedJobId == job.id) {
+      setState(() => _selectedJobId = null);
+    }
+
+    final feedback = switch (change.status) {
+      JobStatus.rescheduled => 'Marked Rescheduled · ${change.statusRemarks}',
+      JobStatus.failed =>
+        '${job.ticketNumber} marked Failed · ${change.statusRemarks}. Moved to History.',
+      JobStatus.inProgress => 'Marked In Progress',
+      _ => 'Back to Scheduled',
+    };
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(feedback),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
@@ -817,12 +882,51 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             if (activeJob != null) {
               final busy =
                   signals.busyTimingJobIds.value.contains(activeJob.id);
+              // Gene - Dec, 14, 2026: include total clock time and tap-to-history sheet on active JO banner
+              final clockSummary = signals.workClocks.orderSummaryFor(
+                WorkClockEntityType.jobOrder,
+                activeJob.id,
+              );
+              /*
               return ActiveWorkOrderBanner(
                 key: const ValueKey('active_work_order_banner'),
                 orderLabel: 'JO #${activeJob.id} · ${activeJob.customerName}',
                 startTime: activeJob.effectiveTimingStart,
                 isBusy: busy,
                 isServiceOrder: false,
+                onFinish: () async {
+                  final warning = await signals.finishJob(activeJob);
+                  if (warning != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(warning),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+              );
+              */
+              return ActiveWorkOrderBanner(
+                key: const ValueKey('active_work_order_banner'),
+                orderLabel: 'JO #${activeJob.id} · ${activeJob.customerName}',
+                startTime: activeJob.effectiveTimingStart,
+                totalCompletedSeconds: clockSummary.totalCompletedSeconds,
+                sessionCount: clockSummary.sessionCount > 0
+                    ? clockSummary.sessionCount
+                    : activeJob.clockSessionCount,
+                isBusy: busy,
+                isServiceOrder: false,
+                onTapClockRecord: () => OrderClockHistorySheet.show(
+                  context: context,
+                  entityType: WorkClockEntityType.jobOrder,
+                  entityId: activeJob.id,
+                  orderTitle: 'JO #${activeJob.id} · ${activeJob.customerName}',
+                  workClockSignals: signals.workClocks,
+                  fallbackStartTime: activeJob.effectiveTimingStart,
+                  fallbackEndTime: activeJob.effectiveTimingEnd,
+                  fallbackTechnicianName: activeJob.assignedEmail,
+                ),
                 onFinish: () async {
                   final warning = await signals.finishJob(activeJob);
                   if (warning != null && context.mounted) {
@@ -844,12 +948,51 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             final label = acct.isNotEmpty
                 ? '$soCode ($acct) · ${order.fullName}'
                 : '$soCode · ${order.fullName}';
+            // Gene - Dec, 14, 2026: include total clock time and tap-to-history sheet on active SO banner
+            final soClockSummary = soSignals.workClocks.orderSummaryFor(
+              WorkClockEntityType.serviceOrder,
+              order.id,
+            );
+            /*
             return ActiveWorkOrderBanner(
               key: const ValueKey('active_work_order_banner'),
               orderLabel: label,
               startTime: order.effectiveTimingStart,
               isBusy: busy,
               isServiceOrder: true,
+              onFinish: () async {
+                final warning = await soSignals.finishOrder(order);
+                if (warning != null && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(warning),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+            );
+            */
+            return ActiveWorkOrderBanner(
+              key: const ValueKey('active_work_order_banner'),
+              orderLabel: label,
+              startTime: order.effectiveTimingStart,
+              totalCompletedSeconds: soClockSummary.totalCompletedSeconds,
+              sessionCount: soClockSummary.sessionCount > 0
+                  ? soClockSummary.sessionCount
+                  : order.clockSessionCount,
+              isBusy: busy,
+              isServiceOrder: true,
+              onTapClockRecord: () => OrderClockHistorySheet.show(
+                context: context,
+                entityType: WorkClockEntityType.serviceOrder,
+                entityId: order.id,
+                orderTitle: label,
+                workClockSignals: soSignals.workClocks,
+                fallbackStartTime: order.effectiveTimingStart,
+                fallbackEndTime: order.effectiveTimingEnd,
+                fallbackTechnicianName: order.visitBy ?? order.assignedEmail,
+              ),
               onFinish: () async {
                 final warning = await soSignals.finishOrder(order);
                 if (warning != null && context.mounted) {
@@ -1231,6 +1374,21 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             onOpenReport: () => _openReport(job),
             onComplete: job.isReadyToComplete
                 ? () => _handleCompleteJobFromList(context, job)
+                : null,
+            // Gene - Dec, 14, 2026: wire started-state Rescheduled and Failed callbacks on list cards
+            onReschedule: job.isWorkUnlocked
+                ? () => _handleChangeJobStatusFromList(
+                      context,
+                      job,
+                      initialStatus: JobStatus.rescheduled,
+                    )
+                : null,
+            onFail: job.isWorkUnlocked
+                ? () => _handleChangeJobStatusFromList(
+                      context,
+                      job,
+                      initialStatus: JobStatus.failed,
+                    )
                 : null,
           );
         }
@@ -1818,11 +1976,15 @@ class _JobRow extends StatefulWidget {
   final VoidCallback? onOpenReport;
   // Gene - Dec, 13, 2026: callback for completing a finished+reported JO directly from the list card
   final VoidCallback? onComplete;
+  // Gene - Dec, 14, 2026: callbacks for Rescheduled and Failed buttons shown after Start
+  final VoidCallback? onReschedule;
+  final VoidCallback? onFail;
 
   // Gene - Nov, 28, 2026: Accept super.key so keyed test and list ordering assertions work across groupings.
   // Gene - Dec, 13, 2026: optional v14 assignmentSummary shown via StatusRailRow.headerBadge
   final OrderAssignmentSummary? assignmentSummary;
 
+  /*
   const _JobRow({
     super.key,
     required this.job,
@@ -1834,6 +1996,21 @@ class _JobRow extends StatefulWidget {
     required this.onTap,
     this.onOpenReport,
     this.onComplete,
+  });
+  */
+  const _JobRow({
+    super.key,
+    required this.job,
+    this.jobsSignals,
+    this.serviceOrdersSignals,
+    this.assignmentSummary,
+    this.isNew = false,
+    this.onMarkRead,
+    required this.onTap,
+    this.onOpenReport,
+    this.onComplete,
+    this.onReschedule,
+    this.onFail,
   });
 
   /// A plant value the server left blank or wrote as "0" is unassigned.
@@ -2276,11 +2453,47 @@ class _JobRowState extends State<_JobRow> {
                   : activeServiceOrder != null
                       ? 'Finish ${activeServiceOrder.accountNumber} first'
                       : 'Finish active order first';
+              // Gene - Dec, 14, 2026: wire cumulative time and tap-to-history on JO timing bar
+              final clockSummary =
+                  widget.jobsSignals!.workClocks.orderSummaryFor(
+                WorkClockEntityType.jobOrder,
+                job.id,
+              );
+              /*
               return WorkTimingBar(
                 status: job.workTimingStatus,
                 startTime: job.effectiveTimingStart,
                 endTime: job.effectiveTimingEnd,
                 sessionCount: job.clockSessionCount,
+                isBusy: busy,
+                hideStart: hasOtherActiveOrder,
+                lockedHint: lockedHint,
+                startButtonKey: ValueKey('job_start_button_${job.id}'),
+                finishButtonKey: ValueKey('job_finish_button_${job.id}'),
+                finishedButtonKey: ValueKey('job_finished_button_${job.id}'),
+              */
+              return WorkTimingBar(
+                status: job.workTimingStatus,
+                startTime: job.effectiveTimingStart,
+                endTime: job.effectiveTimingEnd,
+                sessionCount: clockSummary.sessionCount > 0
+                    ? clockSummary.sessionCount
+                    : job.clockSessionCount,
+                totalCompletedSeconds: clockSummary.totalCompletedSeconds,
+                clockRecordKey: ValueKey('job_clock_record_${job.id}'),
+                onTapClockRecord: () {
+                  widget.onMarkRead?.call();
+                  OrderClockHistorySheet.show(
+                    context: context,
+                    entityType: WorkClockEntityType.jobOrder,
+                    entityId: job.id,
+                    orderTitle: 'JO #${job.id} · ${job.customerName}',
+                    workClockSignals: widget.jobsSignals!.workClocks,
+                    fallbackStartTime: job.effectiveTimingStart,
+                    fallbackEndTime: job.effectiveTimingEnd,
+                    fallbackTechnicianName: job.assignedEmail,
+                  );
+                },
                 isBusy: busy,
                 hideStart: hasOtherActiveOrder,
                 lockedHint: lockedHint,
@@ -2343,6 +2556,42 @@ class _JobRowState extends State<_JobRow> {
                             label: const Text('Complete'),
                           )
                         : null,
+                // Gene - Dec, 14, 2026: show Rescheduled and Failed buttons beside Finish after Start
+                trailingActions: (job.workTimingStatus ==
+                            WorkTimingStatus.inProgress &&
+                        job.isWorkUnlocked)
+                    ? [
+                        if (widget.onReschedule != null)
+                          WorkStatusQuickActionButton(
+                            key: ValueKey('job_reschedule_button_${job.id}'),
+                            label: 'Rescheduled',
+                            icon: Icons.event_repeat_rounded,
+                            inkColor: AppTheme.warningInkOf(context),
+                            borderColor:
+                                AppTheme.warning.withValues(alpha: 0.5),
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    widget.onMarkRead?.call();
+                                    widget.onReschedule?.call();
+                                  },
+                          ),
+                        if (widget.onFail != null)
+                          WorkStatusQuickActionButton(
+                            key: ValueKey('job_failed_button_${job.id}'),
+                            label: 'Failed',
+                            icon: Icons.cancel_outlined,
+                            inkColor: AppTheme.dangerInkOf(context),
+                            borderColor: AppTheme.danger.withValues(alpha: 0.5),
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    widget.onMarkRead?.call();
+                                    widget.onFail?.call();
+                                  },
+                          ),
+                      ]
+                    : const [],
               );
             })
           : null,
@@ -2630,6 +2879,10 @@ class _ContactLines extends StatelessWidget {
   }
   if (j.isRescheduled) {
     return ('Rescheduled', AppTheme.warning, AppTheme.warningInkOf(context));
+  }
+  // Gene - Dec, 14, 2026: style Failed status before checking onsite fallbacks
+  if (j.isFailed) {
+    return ('Failed', AppTheme.danger, AppTheme.dangerInkOf(context));
   }
   // Gene - Dec, 13, 2026: surface Ready to complete badge after Finish when report is filed
   if (j.isReadyToComplete) {

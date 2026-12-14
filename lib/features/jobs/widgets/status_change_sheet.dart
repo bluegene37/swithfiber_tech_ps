@@ -24,7 +24,10 @@ class StatusChangeSheet extends StatefulWidget {
   // Gene - Dec, 13, 2026: allow choosing Completed once report is saved and timing is finished
   final bool allowComplete;
   final bool allowOpenStatuses;
+  // Gene - Dec, 14, 2026: optional status to highlight when opening from a card button
+  final JobStatus? initialStatus;
 
+  /*
   const StatusChangeSheet({
     super.key,
     required this.current,
@@ -54,6 +57,39 @@ class StatusChangeSheet extends StatefulWidget {
       ),
     );
   }
+  */
+  const StatusChangeSheet({
+    super.key,
+    required this.current,
+    this.currentRemarks,
+    this.allowComplete = false,
+    this.allowOpenStatuses = true,
+    this.initialStatus,
+  });
+
+  /// Presents the sheet; resolves to the chosen change, or null when closed
+  /// without saving.
+  static Future<StatusChange?> show(
+    BuildContext context, {
+    required JobStatus current,
+    String? currentRemarks,
+    bool allowComplete = false,
+    bool allowOpenStatuses = true,
+    JobStatus? initialStatus,
+  }) {
+    return showModalBottomSheet<StatusChange>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatusChangeSheet(
+        current: current,
+        currentRemarks: currentRemarks,
+        allowComplete: allowComplete,
+        allowOpenStatuses: allowOpenStatuses,
+        initialStatus: initialStatus,
+      ),
+    );
+  }
 
   @override
   State<StatusChangeSheet> createState() => _StatusChangeSheetState();
@@ -73,6 +109,7 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
           ? JobStatus.inProgress
           : JobStatus.scheduled);
   */
+  /*
   // Gene - Dec, 13, 2026: pre-select Completed when open status changes are locked after Finish
   late JobStatus _status = !widget.allowOpenStatuses && widget.allowComplete
       ? JobStatus.completed
@@ -94,6 +131,45 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
     Navigator.of(context).pop(StatusChange(
       status: _status,
       statusRemarks: _isRescheduled ? _reason : null,
+    ));
+  }
+  */
+  // Gene - Dec, 14, 2026: support initialStatus override and Failed option with required reason
+  late JobStatus _status = _resolveInitialStatus();
+  late String? _reason = RescheduleReasons.all.contains(widget.currentRemarks)
+      ? widget.currentRemarks
+      : null;
+
+  JobStatus _resolveInitialStatus() {
+    if (!widget.allowOpenStatuses && widget.allowComplete) {
+      return JobStatus.completed;
+    }
+    final requested = widget.initialStatus;
+    if (requested != null) {
+      if (requested == JobStatus.completed && widget.allowComplete) {
+        return JobStatus.completed;
+      }
+      if (widget.allowOpenStatuses && requested != JobStatus.completed) {
+        return requested;
+      }
+    }
+    if (widget.current == JobStatus.rescheduled) return JobStatus.rescheduled;
+    if (widget.current == JobStatus.failed) return JobStatus.failed;
+    if (widget.current == JobStatus.inProgress) return JobStatus.inProgress;
+    return JobStatus.scheduled;
+  }
+
+  bool get _isRescheduled => _status == JobStatus.rescheduled;
+  bool get _isFailed => _status == JobStatus.failed;
+  bool get _needsReason => _isRescheduled || _isFailed;
+
+  /// Scheduled and In Progress save as-is; Rescheduled and Failed need a reason.
+  bool get _canSave => !_needsReason || _reason != null;
+
+  void _save() {
+    Navigator.of(context).pop(StatusChange(
+      status: _status,
+      statusRemarks: _needsReason ? _reason : null,
     ));
   }
 
@@ -203,6 +279,15 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
                       onTap: () =>
                           setState(() => _status = JobStatus.rescheduled),
                     ),
+                    // Gene - Dec, 14, 2026: allow marking a started job as Failed from status sheet
+                    _OptionRow(
+                      key: const ValueKey('status_option_failed'),
+                      label: JobStatus.failed.label,
+                      hint: 'Installation could not proceed and moves to history',
+                      icon: Icons.cancel_outlined,
+                      selected: _isFailed,
+                      onTap: () => setState(() => _status = JobStatus.failed),
+                    ),
                   ],
                   if (widget.allowComplete)
                     _OptionRow(
@@ -214,13 +299,17 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
                       onTap: () =>
                           setState(() => _status = JobStatus.completed),
                     ),
-                  // Status remarks: only once Rescheduled is chosen, and only
-                  // from the list. No free text.
+                  // Status remarks: shown when Rescheduled or Failed is chosen,
+                  // picked from the list with no free text.
                   AnimatedSize(
                     duration: const Duration(milliseconds: 180),
                     curve: Curves.easeOut,
                     alignment: Alignment.topCenter,
+                    /*
                     child: _isRescheduled
+                    */
+                    // Gene - Dec, 14, 2026: require Status Remarks list for Failed as well as Rescheduled
+                    child: _needsReason
                         ? Column(
                             key: const ValueKey('status_remarks_field'),
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,7 +348,13 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
                   key: const ValueKey('status_change_save'),
                   onPressed: _canSave ? _save : null,
                   icon: const Icon(Icons.check_rounded, size: 20),
+                  /*
                   label: Text(_isRescheduled && _reason == null
+                      ? 'Pick a reason to save'
+                      : 'Save status'),
+                  */
+                  // Gene - Dec, 14, 2026: prompt for reason whenever Rescheduled or Failed is selected
+                  label: Text(_needsReason && _reason == null
                       ? 'Pick a reason to save'
                       : 'Save status'),
                 ),

@@ -9,6 +9,7 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/work_timing_bar.dart';
 import '../signals/work_clock_signals.dart';
+import 'order_clock_history_sheet.dart';
 import 'work_clock_stop_sheet.dart';
 
 class WorkClockCard extends StatefulWidget {
@@ -287,6 +288,102 @@ class _WorkClockCardState extends State<WorkClockCard> {
                       ),
                     ],
                   ),
+                  // Gene - Dec, 14, 2026: make summary pills tappable to view this order's clock history
+                  () {
+                    final pills = Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.fillOf(context),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: summary.hasActiveClock
+                              ? _LiveTotalElapsedBadge(summary: summary)
+                              : Text(
+                                  'Total ${formatClockHms(summary.totalCompletedSeconds)}',
+                                  key: ValueKey(
+                                    'work_clock_total_${widget.entityType}_${widget.entityId}',
+                                  ),
+                                  style: context.text.labelMedium!.copyWith(
+                                    fontFamily: AppTheme.fontMono,
+                                    color: AppTheme.inkOf(context),
+                                  ),
+                                ),
+                        ),
+                        if (summary.sessionCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.fillOf(context),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${summary.sessionCount} ${summary.sessionCount == 1 ? 'session' : 'sessions'}',
+                              style: context.text.labelSmall!.copyWith(
+                                color: AppTheme.secondaryInkOf(context),
+                              ),
+                            ),
+                          ),
+                        if (summary.sessions.isNotEmpty ||
+                            widget.fallbackStartTime != null)
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: AppTheme.secondaryInkOf(context),
+                          ),
+                      ],
+                    );
+
+                    final canOpenHistory = summary.sessions.isNotEmpty ||
+                        widget.fallbackStartTime != null;
+                    if (!canOpenHistory) return pills;
+
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: AppTheme.minTarget,
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          key: ValueKey(
+                            'work_clock_summary_tap_${widget.entityType}_${widget.entityId}',
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => OrderClockHistorySheet.show(
+                            context: context,
+                            entityType: widget.entityType,
+                            entityId: widget.entityId,
+                            orderTitle: widget.orderLabel,
+                            workClockSignals: widget.workClockSignals,
+                            fallbackStartTime: widget.fallbackStartTime,
+                            fallbackEndTime: widget.fallbackEndTime,
+                            fallbackTechnicianName: widget.fallbackUserLabel,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
+                            ),
+                            child: Center(
+                              widthFactor: 1,
+                              child: pills,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
+                  /*
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
@@ -332,6 +429,7 @@ class _WorkClockCardState extends State<WorkClockCard> {
                         ),
                     ],
                   ),
+                  */
                 ],
               ),
               if (otherActive.isNotEmpty) ...[
@@ -395,6 +493,8 @@ class _WorkClockCardState extends State<WorkClockCard> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: accent.withValues(alpha: 0.45)),
                   ),
+                  // Gene - Dec, 14, 2026: accumulate prior completed time in main live counter
+                  /*
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -429,6 +529,69 @@ class _WorkClockCardState extends State<WorkClockCard> {
                         'Started ${formatTimingDateTime(myActive.startedAtUtc, includeYear: true)}',
                         style: context.text.bodySmall,
                       ),
+                  */
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            summary.totalCompletedSeconds > 0
+                                ? 'TOTAL TIME CONSUMED · SESSION #${summary.sessionCount}'
+                                : 'ACTIVE SESSION',
+                            style: context.text.labelSmall!.copyWith(
+                              color: accentInk,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          _LiveElapsedText(
+                            key: ValueKey(
+                              'work_clock_live_${widget.entityType}_${widget.entityId}',
+                            ),
+                            startedAtUtc: myActive.startedAtUtc,
+                            priorCompletedSeconds:
+                                summary.totalCompletedSeconds,
+                            style: context.text.headlineMedium!.copyWith(
+                              fontFamily: AppTheme.fontMono,
+                              color: accentInk,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Started ${formatTimingDateTime(myActive.startedAtUtc, includeYear: true)}',
+                        style: context.text.bodySmall,
+                      ),
+                      if (summary.totalCompletedSeconds > 0) ...[
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Previous: ${formatClockHms(summary.totalCompletedSeconds)} · This session:',
+                              style: context.text.bodySmall!.copyWith(
+                                color: AppTheme.secondaryInkOf(context),
+                              ),
+                            ),
+                            _LiveElapsedText(
+                              startedAtUtc: myActive.startedAtUtc,
+                              style: context.text.bodySmall!.copyWith(
+                                fontFamily: AppTheme.fontMono,
+                                color: AppTheme.inkOf(context),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       if (myActive.startNotes != null &&
                           myActive.startNotes!.trim().isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -625,11 +788,21 @@ class _WorkClockCardState extends State<WorkClockCard> {
 
 class _LiveElapsedText extends StatefulWidget {
   final DateTime startedAtUtc;
+  // Gene - Dec, 14, 2026: allow adding prior completed seconds for cumulative counter
+  final int priorCompletedSeconds;
   final TextStyle? style;
 
+  /*
   const _LiveElapsedText({
     super.key,
     required this.startedAtUtc,
+    this.style,
+  });
+  */
+  const _LiveElapsedText({
+    super.key,
+    required this.startedAtUtc,
+    this.priorCompletedSeconds = 0,
     this.style,
   });
 
@@ -657,9 +830,20 @@ class _LiveElapsedTextState extends State<_LiveElapsedText> {
 
   @override
   Widget build(BuildContext context) {
+    /*
     final secs = DateTime.now().toUtc().difference(widget.startedAtUtc).inSeconds;
     return Text(
       formatClockHms(secs < 0 ? 0 : secs),
+      style: widget.style,
+    );
+    */
+    final secs =
+        DateTime.now().toUtc().difference(widget.startedAtUtc).inSeconds;
+    final currentSecs = secs < 0 ? 0 : secs;
+    final priorSecs =
+        widget.priorCompletedSeconds < 0 ? 0 : widget.priorCompletedSeconds;
+    return Text(
+      formatClockHms(priorSecs + currentSecs),
       style: widget.style,
     );
   }
