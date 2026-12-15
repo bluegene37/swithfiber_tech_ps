@@ -1,4 +1,4 @@
-Closed testing update (v1.0.4+91):
-- Added Rescheduled/Failed actions after Start, per-order clock history with total time, and required-field checks before JO/SO completion.
-- Updated JO/SO dropdowns with Land Mark & Front of House photos, SO RADIUS username copy, Before/After Repair + Modem Setup + Speed Test photos, and category-specific SO sections.
-- Removed JO Signed Contract upload; made LCP/NAP create photo-optional and required all 3 photos on update.
+Closed testing update (v1.0.4+92):
+- Added Port Label (required) and Speed Test (optional) photos to JO completion reports.
+- Updated SO Rescheduled/Failed popup to capture Who Visited and Onsite Remarks only.
+- Separated SO Concern from Repair Category, removed redundant Visit Status chips, and added New LCP/NAP/Port + New Modem Serial fields for Retain.
