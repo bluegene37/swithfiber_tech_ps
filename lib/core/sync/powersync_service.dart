@@ -52,11 +52,20 @@ class PowerSyncService {
   final Map<String, SyncStreamSubscription> _sessionStreamSubscriptions =
       <String, SyncStreamSubscription>{};
   */
+  /*
   // Gene - Dec, 13, 2026: restore on-demand history streams (15m TTL) instead of always-on session subscriptions
   static const List<String> historyStreamNames = <String>[
     'assigned_job_orders_history',
     'assigned_service_orders_history',
   ];
+  */
+  // Gene - Dec, 15, 2026: keep assigned JO/SO streams subscribed for the session so older Scheduled and Rescheduled orders load right after login
+  static const List<String> assignedOrderStreams = <String>[
+    'assigned_job_orders_history',
+    'assigned_service_orders_history',
+  ];
+  final Map<String, SyncStreamSubscription> _sessionStreamSubscriptions =
+      <String, SyncStreamSubscription>{};
   static const String installMarkerFilename = '.switchfiber_install_marker';
 
   /// Clears orphaned iOS Keychain / Android backup credentials on a genuinely fresh install,
@@ -208,6 +217,7 @@ class PowerSyncService {
     }
   }
   */
+  /*
   // Gene - Dec, 13, 2026: check core default stream sync without waiting on on-demand history streams
   bool isStatusSynced(SyncStatus? status) => status?.hasSynced == true;
 
@@ -234,6 +244,57 @@ class PowerSyncService {
     }
 
     await database.waitForFirstSync(priority: priority);
+  }
+  */
+  // Gene - Dec, 15, 2026: wait for subscribed assigned JO/SO streams before marking initial sync done
+  bool isStatusSynced(SyncStatus? status) {
+    if (status == null || status.hasSynced != true) return false;
+    if (statusOverrideForTesting != null ||
+        statusStreamOverrideForTesting != null) {
+      return true;
+    }
+    if (_replicatedMode && (_connector?.canConnect ?? false)) {
+      if (_sessionStreamSubscriptions.length < assignedOrderStreams.length) {
+        return false;
+      }
+      for (final sub in _sessionStreamSubscriptions.values) {
+        final streamStatus = status.forStream(sub);
+        if (streamStatus != null && !streamStatus.subscription.hasSynced) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  bool get hasSynced => isStatusSynced(currentStatus);
+
+  Future<void> waitForFirstSync({StreamPriority? priority}) async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return;
+
+    bool matches(SyncStatus status) {
+      if (priority == null) {
+        return isStatusSynced(status);
+      }
+      return status.statusForPriority(priority).hasSynced == true;
+    }
+
+    final current = currentStatus;
+    if (current != null && matches(current)) return;
+
+    final overrideStream = statusStreamOverrideForTesting;
+    if (overrideStream != null) {
+      await overrideStream.firstWhere(matches);
+      return;
+    }
+
+    await database.waitForFirstSync(priority: priority);
+    if (priority == null) {
+      for (final sub in _sessionStreamSubscriptions.values.toList()) {
+        await sub.waitForFirstSync();
+      }
+    }
   }
 
   /// Opens the local database. Idempotent.
@@ -348,6 +409,10 @@ class PowerSyncService {
       await _ensureAssignedStreamsSubscribed(database);
     }
     */
+    // Gene - Dec, 15, 2026: subscribe assigned JO/SO streams on startup so older open orders load right away
+    if (useReplicated && (_connector?.canConnect ?? false)) {
+      await _ensureAssignedStreamsSubscribed(database);
+    }
   }
 
   /// Registers error logging, v12 DAOs, cache-invalidation, and unauthorized callbacks on the active connector.
@@ -523,6 +588,7 @@ class PowerSyncService {
     }
   }
   */
+  /*
   // Gene - Dec, 13, 2026: subscribe history streams on demand with TTL and unsubscribe when leaving history views
   Future<SyncStreamSubscription?> subscribeHistoryStream(
     String streamName, {
@@ -533,6 +599,55 @@ class PowerSyncService {
     try {
       return await Zone.root.run(
         () => database.syncStream(streamName).subscribe(ttl: ttl),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+  */
+  // Gene - Dec, 15, 2026: keep session handles for assigned JO/SO streams so toggling Show done jobs does not shorten their TTL
+  Future<void> _ensureAssignedStreamsSubscribed(
+    PowerSyncDatabase database,
+  ) async {
+    if (!_replicatedMode || database.closed) return;
+    for (final streamName in assignedOrderStreams) {
+      if (_sessionStreamSubscriptions.containsKey(streamName)) continue;
+      try {
+        final sub = await Zone.root.run(
+          () => database.syncStream(streamName).subscribe(),
+        );
+        _sessionStreamSubscriptions[streamName] = sub;
+      } catch (_) {}
+    }
+  }
+
+  void _unsubscribeSessionStreams() {
+    if (_sessionStreamSubscriptions.isEmpty) return;
+    final active = _sessionStreamSubscriptions.values.toList(growable: false);
+    _sessionStreamSubscriptions.clear();
+    for (final sub in active) {
+      try {
+        sub.unsubscribe();
+      } catch (_) {}
+    }
+  }
+
+  Future<SyncStreamSubscription?> subscribeHistoryStream(
+    String streamName, {
+    Duration ttl = const Duration(minutes: 15),
+  }) async {
+    final database = _db;
+    if (database == null || !_replicatedMode || database.closed) return null;
+    try {
+      final keepForSession = assignedOrderStreams.contains(streamName);
+      if (keepForSession &&
+          !_sessionStreamSubscriptions.containsKey(streamName)) {
+        await _ensureAssignedStreamsSubscribed(database);
+      }
+      return await Zone.root.run(
+        () => database
+            .syncStream(streamName)
+            .subscribe(ttl: keepForSession ? null : ttl),
       );
     } catch (_) {
       return null;
@@ -702,6 +817,8 @@ class PowerSyncService {
       /*
       await _ensureAssignedStreamsSubscribed(database);
       */
+      // Gene - Dec, 15, 2026: subscribe assigned JO/SO streams before connecting
+      await _ensureAssignedStreamsSubscribed(database);
       if (database.connected ||
           database.currentStatus.connecting ||
           (_connectionRequested &&
@@ -825,6 +942,8 @@ class PowerSyncService {
         /*
         await _ensureAssignedStreamsSubscribed(database);
         */
+        // Gene - Dec, 15, 2026: re-subscribe assigned JO/SO streams on reconnect after login or switch
+        await _ensureAssignedStreamsSubscribed(database);
         await Zone.root.run(() => database.connect(connector: connector));
         _connectionRequested = true;
       } catch (_) {
@@ -1039,6 +1158,8 @@ class PowerSyncService {
     if (wipeDbInZone && database != null && !database.closed) {
       await Zone.root.run(() => _wipeDatabaseLocked(database));
     }
+    // Gene - Dec, 15, 2026: drop session stream handles after wiping local sync state
+    _unsubscribeSessionStreams();
     if (database != null && !database.closed && !_replicatedMode) {
       await AppEnvironment.instance.persistModeToLocalDb();
     }
@@ -1062,6 +1183,8 @@ class PowerSyncService {
     // Gene - Dec, 6, 2026: clear leftover stream handles when reattaching a test DB
     _unsubscribeSessionStreams();
     */
+    // Gene - Dec, 15, 2026: drop stale session stream handles before attaching a test database
+    _unsubscribeSessionStreams();
     _db = database;
     _connector = connector;
     _replicatedMode = replicatedMode;
@@ -1095,6 +1218,8 @@ class PowerSyncService {
     // Gene - Dec, 6, 2026: release session stream handles after disconnect so closing sync isolates receive no trailing events
     _unsubscribeSessionStreams();
     */
+    // Gene - Dec, 15, 2026: clear session stream handles after disconnect so closing sync isolates get no trailing events
+    _unsubscribeSessionStreams();
     if (closeDb && database != null && !database.closed) {
       await database.close();
     }

@@ -806,6 +806,7 @@ void main() {
       });
     });
     */
+    /*
     // Gene - Dec, 13, 2026: verify history streams are subscribed on demand with TTL only when viewing history and unsubscribed on exit
     testWidgets(
         'keeps history streams unsubscribed on connect/reconnect and subscribes on demand with TTL only while viewing history',
@@ -942,6 +943,167 @@ void main() {
             reconnectedNames, isNot(contains('assigned_job_orders_history')));
         expect(reconnectedNames,
             isNot(contains('assigned_service_orders_history')));
+
+        await jobsSignals.dispose();
+        await PowerSyncService.instance.resetForTesting();
+      });
+    });
+    */
+    // Gene - Dec, 15, 2026: verify session stream subscriptions load older Scheduled and Rescheduled JOs right away and survive toggling Show done jobs
+    testWidgets(
+        'subscribes assigned JO and SO streams on connect/reconnect so older Scheduled and Rescheduled items load without Show done jobs',
+        (tester) async {
+      late PowerSyncDatabase repDb;
+      late AppDatabase appDb;
+      late JobsSignals jobsSignals;
+      final alertedJobs = <JobOrderDto>[];
+
+      await tester.runAsync(() async {
+        repDb = await openReplicatedDb();
+        appDb = AppDatabase(repDb);
+
+        final connector = _NullCredentialsConnector();
+        PowerSyncService.instance.attachForTesting(
+          repDb,
+          connector: connector,
+          replicatedMode: true,
+        );
+
+        await PowerSyncService.instance.connectIfConfigured();
+
+        final streamNames = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(
+          streamNames,
+          containsAll(<String>[
+            'assigned_job_orders_history',
+            'assigned_service_orders_history',
+          ]),
+        );
+
+        // First sync stays incomplete until both session streams finish.
+        final partialStatus = repDb.currentStatus.copyWith(
+          connected: true,
+          downloading: false,
+          lastSyncedAt: DateTime.now().toUtc(),
+        );
+        expect(PowerSyncService.instance.isStatusSynced(partialStatus), isFalse);
+
+        jobsSignals = JobsSignals(
+          JobRepository(
+            appDb.jobOrdersDao,
+            api: _ThrowingJobsApi(),
+            isReplicatedMode: () => true,
+          ),
+          onNewJobAlert: alertedJobs.add,
+        );
+        jobsSignals.setTechnicianEmail(techAEmail);
+
+        final sixtyDaysAgo = DateTime.now()
+            .toUtc()
+            .subtract(const Duration(days: 60))
+            .toIso8601String();
+        await repDb.execute(
+          'INSERT INTO job_orders (id, ticket_number, customer_name, address, status, status_remarks, assigned_email, modified_date) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            '9101',
+            'JO-9101',
+            'Old Scheduled Sub',
+            '10 Rizal St',
+            'Scheduled',
+            null,
+            techAEmail,
+            sixtyDaysAgo,
+            '9102',
+            'JO-9102',
+            'Rescheduled Sub',
+            '20 Mabini St',
+            'Rescheduled',
+            'House closed',
+            techAEmail,
+            sixtyDaysAgo,
+          ],
+        );
+
+        final waitDeadline = DateTime.now().add(const Duration(seconds: 2));
+        while (jobsSignals.filteredJobs.value.length < 2 &&
+            DateTime.now().isBefore(waitDeadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(
+          jobsSignals.filteredJobs.value.map((j) => j.id).toSet(),
+          equals(<int>{9101, 9102}),
+        );
+        expect(jobsSignals.scheduledCount.value, 1);
+        expect(jobsSignals.rescheduledCount.value, 1);
+        expect(alertedJobs, isEmpty);
+
+        // Stop the offline retry loop so JobHistoryView updates syncStreams right away.
+        await PowerSyncService.instance.disconnect();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: JobHistoryView(jobsSignals: jobsSignals),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        final jobHistoryStream = repDb.currentStatus.syncStreams?.firstWhere(
+          (s) => s.subscription.name == 'assigned_job_orders_history',
+        );
+        expect(jobHistoryStream, isNotNull);
+        expect(jobHistoryStream!.subscription.hasExplicitSubscription, isTrue);
+        final expiresAt = jobHistoryStream.subscription.expiresAt;
+        expect(
+          expiresAt == null || expiresAt.difference(DateTime.now()).inMinutes > 30,
+          isTrue,
+        );
+
+        await PowerSyncService.instance.disconnectAndClear();
+        await PowerSyncService.instance.reconnect();
+
+        final reconnectedNames = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(
+          reconnectedNames,
+          containsAll(<String>[
+            'assigned_job_orders_history',
+            'assigned_service_orders_history',
+          ]),
+        );
+
+        await PowerSyncService.instance.disconnect();
+        final pending =
+            await PowerSyncService.instance.disconnectAndClearIfClean();
+        expect(pending, 0);
+        await PowerSyncService.instance.reconnect();
+
+        final cleanNames = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(
+          cleanNames,
+          containsAll(<String>[
+            'assigned_job_orders_history',
+            'assigned_service_orders_history',
+          ]),
+        );
 
         await jobsSignals.dispose();
         await PowerSyncService.instance.resetForTesting();

@@ -1840,6 +1840,7 @@ void main() {
       }
     });
 
+    /*
     // Gene - Dec, 13, 2026: verify assigned_service_orders_history subscribes on demand with TTL and unsubscribes on exit
     testWidgets(
         '12. ServiceOrderHistoryView subscribes assigned_service_orders_history on demand with 15m TTL only while open',
@@ -1918,5 +1919,90 @@ void main() {
         await PowerSyncService.instance.resetForTesting();
       });
     });
+    */
+    // Gene - Dec, 15, 2026: verify assigned_service_orders_history subscribes on connect and keeps full TTL across history view open/close
+    testWidgets(
+        '12. ServiceOrderHistoryView keeps assigned_service_orders_history subscribed for session across open/close and reconnect',
+        (tester) async {
+      late PowerSyncDatabase repDb;
+      late AppDatabase appDb;
+      late ServiceOrdersSignals soSignals;
+
+      await tester.runAsync(() async {
+        repDb = await openReplicatedDb();
+        appDb = AppDatabase(repDb);
+        PowerSyncService.instance.attachForTesting(
+          repDb,
+          connector: _NullCredentialsV13Connector(),
+          replicatedMode: true,
+        );
+        await PowerSyncService.instance.connectIfConfigured();
+
+        soSignals = ServiceOrdersSignals(
+          dao: appDb.serviceOrdersDao,
+          isReplicatedMode: () => true,
+        );
+        soSignals.setTechnicianEmail('tech@example.com');
+
+        final initialStreams = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(initialStreams, contains('assigned_service_orders_history'));
+
+        await PowerSyncService.instance.disconnect();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: ServiceOrderHistoryView(signals: soSignals),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        final soHistory = repDb.currentStatus.syncStreams!.firstWhere(
+          (s) => s.subscription.name == 'assigned_service_orders_history',
+        );
+        expect(soHistory.subscription.hasExplicitSubscription, isTrue);
+        final expiresAt = soHistory.subscription.expiresAt;
+        expect(
+          expiresAt == null || expiresAt.difference(DateTime.now()).inMinutes > 30,
+          isTrue,
+        );
+
+        await PowerSyncService.instance.disconnectAndClear();
+        await PowerSyncService.instance.reconnect();
+
+        final reconnectedStreams = repDb.currentStatus.syncStreams
+                ?.where((s) => s.subscription.hasExplicitSubscription)
+                .map((s) => s.subscription.name)
+                .toSet() ??
+            const <String>{};
+        expect(
+            reconnectedStreams, contains('assigned_service_orders_history'));
+
+        soSignals.dispose();
+        await PowerSyncService.instance.resetForTesting();
+      });
+    });
   });
+}
+
+// Gene - Dec, 15, 2026: offline connector stub for session stream subscription tests
+class _NullCredentialsV13Connector extends SwitchFiberBackendConnector {
+  _NullCredentialsV13Connector()
+      : super(
+          endpoint: 'https://sync.example.com',
+          gatewayUrl: 'https://gateway.example.com',
+        );
+
+  @override
+  Future<PowerSyncCredentials?> fetchCredentials() async => null;
 }
