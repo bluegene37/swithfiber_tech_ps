@@ -219,7 +219,11 @@ enum JobPhoto {
   routerReading('routerReadingImage', 'Router Reading',
       'Optical reading at the subscriber ONT'),
   // Legacy / historical photo definitions retained for database & DTO compatibility:
+  /*
   speedtest('speedtestImage', 'Speed Test', 'Speed test result screenshot'),
+  */
+  // Gene - Dec, 15, 2026: keep Speed Test hint short for 200% text scale
+  speedtest('speedtestImage', 'Speed Test', 'Speed test (opt)'),
   portLabel('portLabelImage', 'Port Label', 'Labelled NAP port'),
   houseFront(
       'houseFront', 'House Front', 'Subscriber premises from the street');
@@ -240,11 +244,29 @@ enum JobPhoto {
     JobPhoto.routerReading,
   ];
   */
+  /*
   // Gene - Dec, 14, 2026: drop Signed Contract from JO report photo uploads
   static const List<JobPhoto> reportPhotos = [
     JobPhoto.setup,
     JobPhoto.boxReading,
     JobPhoto.routerReading,
+  ];
+  */
+  // Gene - Dec, 15, 2026: show Port Label (required) and Speed Test (optional) on JO reports
+  static const List<JobPhoto> reportPhotos = [
+    JobPhoto.setup,
+    JobPhoto.boxReading,
+    JobPhoto.routerReading,
+    JobPhoto.portLabel,
+    JobPhoto.speedtest,
+  ];
+
+  // Gene - Dec, 15, 2026: Speed Test is optional on JO completion while the other 4 photos are required
+  static const List<JobPhoto> requiredReportPhotos = [
+    JobPhoto.setup,
+    JobPhoto.boxReading,
+    JobPhoto.routerReading,
+    JobPhoto.portLabel,
   ];
 }
 
@@ -775,7 +797,15 @@ class JobOrderDto {
     final skipMediaForReplicated = allowReplicatedMediaWhenDone &&
         onsiteStatus?.trim().toLowerCase() == 'done';
     if (!skipMediaForReplicated) {
+      /*
       for (final photo in JobPhoto.reportPhotos) {
+        if (!hasImage(photo)) {
+          missing.add('${photo.label} photo');
+        }
+      }
+      */
+      // Gene - Dec, 15, 2026: check only requiredReportPhotos so Speed Test stays optional
+      for (final photo in JobPhoto.requiredReportPhotos) {
         if (!hasImage(photo)) {
           missing.add('${photo.label} photo');
         }
@@ -2727,6 +2757,7 @@ class JobOrderDto {
   }
 
   // Gene - Nov, 30, 2026: True when any JobOrder photo slot holds a remote server reference requiring re-attachment before PUT /api/JobOrders/{id}.
+  /*
   bool get hasServerImageRefs =>
       isRemoteServerImageRef(setupImage) ||
       isRemoteServerImageRef(routerReadingImage) ||
@@ -2735,6 +2766,17 @@ class JobOrderDto {
       isRemoteServerImageRef(clientSignature) ||
       isRemoteServerImageRef(houseFront) ||
       isRemoteServerImageRef(portLabelImage);
+  */
+  // Gene - Dec, 15, 2026: include speedtestImage when checking for remote JO server photos
+  bool get hasServerImageRefs =>
+      isRemoteServerImageRef(setupImage) ||
+      isRemoteServerImageRef(routerReadingImage) ||
+      isRemoteServerImageRef(signedContractImage) ||
+      isRemoteServerImageRef(boxReadingImage) ||
+      isRemoteServerImageRef(clientSignature) ||
+      isRemoteServerImageRef(houseFront) ||
+      isRemoteServerImageRef(portLabelImage) ||
+      isRemoteServerImageRef(speedtestImage);
 
   // Gene - Nov, 30, 2026: Offload any inline data URL photo/signature slots to disk files so SQLite never stores raw base64 payloads after mergeWithServer.
   Future<JobOrderDto> withOffloadedPhotos() async {
@@ -2827,6 +2869,7 @@ class JobOrderDto {
   }
 
   // Gene - Nov 5, 2026: Helper to detect if this job carries any locally captured photos or signatures that should be uploaded via multipart/form-data.
+  /*
   bool get hasCapturedPhotos {
     final storage = PhotoStorageService.instance;
     return (setupImage != null && storage.isCapturedImage(setupImage!)) ||
@@ -2840,6 +2883,23 @@ class JobOrderDto {
             storage.isCapturedImage(clientSignature!)) ||
         (houseFront != null && storage.isCapturedImage(houseFront!)) ||
         (portLabelImage != null && storage.isCapturedImage(portLabelImage!));
+  }
+  */
+  // Gene - Dec, 15, 2026: detect captured speedtestImage for multipart upload
+  bool get hasCapturedPhotos {
+    final storage = PhotoStorageService.instance;
+    return (setupImage != null && storage.isCapturedImage(setupImage!)) ||
+        (routerReadingImage != null &&
+            storage.isCapturedImage(routerReadingImage!)) ||
+        (signedContractImage != null &&
+            storage.isCapturedImage(signedContractImage!)) ||
+        (boxReadingImage != null &&
+            storage.isCapturedImage(boxReadingImage!)) ||
+        (clientSignature != null &&
+            storage.isCapturedImage(clientSignature!)) ||
+        (houseFront != null && storage.isCapturedImage(houseFront!)) ||
+        (portLabelImage != null && storage.isCapturedImage(portLabelImage!)) ||
+        (speedtestImage != null && storage.isCapturedImage(speedtestImage!));
   }
 
   // Gene - Nov 5, 2026: Builds multipart FormData payload uploading real photo files and signature to PUT /api/JobOrders/{id}.
@@ -2855,6 +2915,7 @@ class JobOrderDto {
     final formDataMap = <String, dynamic>{};
 
     // Mapping from DTO/API field keys to ASP.NET Core multipart parameter names
+    /*
     const fileParamMap = {
       'setupImage': 'SetupImage',
       'routerReadingImage': 'RouterReadingImage',
@@ -2863,6 +2924,18 @@ class JobOrderDto {
       'houseFront': 'HouseFront',
       'boxReadingImage': 'BoxReadingImage',
       'portLabelImage': 'PortLabelImage',
+    };
+    */
+    // Gene - Dec, 15, 2026: upload speedtestImage as multipart SpeedtestImage part
+    const fileParamMap = {
+      'setupImage': 'SetupImage',
+      'routerReadingImage': 'RouterReadingImage',
+      'signedContractImage': 'SignedContractImage',
+      'clientSignature': 'ClientSignature',
+      'houseFront': 'HouseFront',
+      'boxReadingImage': 'BoxReadingImage',
+      'portLabelImage': 'PortLabelImage',
+      'speedtestImage': 'SpeedtestImage',
     };
 
     for (final entry in jsonMap.entries) {

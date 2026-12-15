@@ -120,8 +120,12 @@ class JobPhotoGallery extends StatelessWidget {
       JobPhoto.boxReading => serverImages!.boxReadingImage?.bytes,
       JobPhoto.signedContract => serverImages!.signedContractImage?.bytes,
       JobPhoto.portLabel => serverImages!.portLabelImage?.bytes,
+      // Gene - Dec, 15, 2026: show Speed Test server bytes in JO photo gallery
+      JobPhoto.speedtest => serverImages!.speedtestImage?.bytes,
       JobPhoto.houseFront => serverImages!.houseFront?.bytes,
+      /*
       _ => null,
+      */
     };
   }
 }

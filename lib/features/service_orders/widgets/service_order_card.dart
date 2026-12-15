@@ -19,6 +19,8 @@ import '../../../core/widgets/status_rail_row.dart';
 import '../../../core/database/models/work_clock_session.dart';
 import '../../../core/widgets/work_timing_bar.dart';
 import '../../work_clocks/widgets/order_clock_history_sheet.dart';
+// Gene - Dec, 15, 2026: import AuthSignals to prefill Who Visited on status sheet
+import '../../auth/signals/auth_signals.dart';
 import '../../jobs/models/job_order_images_model.dart';
 import '../../jobs/models/job_order_model.dart';
 import '../../jobs/signals/jobs_signals.dart';
@@ -819,11 +821,24 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
     final signals = widget.signals;
     final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
 
+    /*
     final change = await ServiceOrderStatusChangeSheet.show(
       context,
       currentVisitStatus: order.visitStatus ?? order.supportStatus,
       currentRemarks: order.visitRemarks,
       initialVisitStatus: initialVisitStatus,
+    );
+    if (change == null || !context.mounted) return;
+    */
+    // Gene - Dec, 15, 2026: pass default technician for Who Visited on SO card status sheet
+    final change = await ServiceOrderStatusChangeSheet.show(
+      context,
+      currentVisitStatus: order.visitStatus ?? order.supportStatus,
+      currentRemarks: order.visitRemarks,
+      initialVisitStatus: initialVisitStatus,
+      currentVisitBy: order.visitBy,
+      defaultVisitBy: AuthSignals.instance.currentUser.value?.fullName ??
+          signals.technicianEmail.value,
     );
     if (change == null || !context.mounted) return;
 
@@ -843,9 +858,17 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       if (confirmed != true || !context.mounted) return;
     }
 
+    /*
     final ok = await signals.changeOrderStatus(
       order,
       visitStatus: change.visitStatus,
+      visitRemarks: change.visitRemarks,
+    );
+    */
+    final ok = await signals.changeOrderStatus(
+      order,
+      visitStatus: change.visitStatus,
+      visitBy: change.visitBy,
       visitRemarks: change.visitRemarks,
     );
     if (!context.mounted) return;

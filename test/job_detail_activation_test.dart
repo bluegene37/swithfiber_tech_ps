@@ -97,6 +97,8 @@ void main() {
         setupImage: _signature,
         boxReadingImage: _signature,
         routerReadingImage: _signature,
+        // Gene - Dec, 15, 2026: include required Port Label photo in base JO fixture
+        portLabelImage: _signature,
         clientSignature: signature,
         modemRouterSN: serial,
       );

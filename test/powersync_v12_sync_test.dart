@@ -144,8 +144,14 @@ void main() {
   }
 
   group('PowerSync v12 Sync Layer Verification', () {
+    /*
     test(
         '1. Coalesces multiple ps_crud writes + pending_attachments into 1 multipart PATCH with cleanup and scalar speedtest_image',
+        () async {
+    */
+    // Gene - Dec, 15, 2026: verify speedtest_image uploads as multipart attachment alongside setup_image
+    test(
+        '1. Coalesces multiple ps_crud writes + pending_attachments into 1 multipart PATCH with cleanup and multipart speedtest_image',
         () async {
       final db = await openReplicatedDb();
       final appDb = AppDatabase(db);
@@ -184,16 +190,19 @@ void main() {
             Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
         final pendingJpgPath = await PhotoStorageService.instance
             .savePendingMediaBytes(tinyJpgBytes, extension: 'jpg');
+        final pendingSpeedPath = await PhotoStorageService.instance
+            .savePendingMediaBytes(tinyJpgBytes, extension: 'jpg');
         expect(File(pendingJpgPath).existsSync(), isTrue);
+        expect(File(pendingSpeedPath).existsSync(), isTrue);
 
-        // Mutation 1: saveCompletionReport with a captured file path, explicit delete, and scalar speedtest_image.
+        // Mutation 1: saveCompletionReport with captured setup + speedtest photos and explicit delete.
         await repo.saveCompletionReport(
           id: 4328,
           onsiteStatus: 'Done',
           onsiteRemarks: 'Initial remark',
           setupImage: pendingJpgPath,
           boxReadingImage: '',
-          speedtestImage: 'https://cdn.example.com/speed_4328.png',
+          speedtestImage: pendingSpeedPath,
           materialsUsed: const {'Drop Cable (m)': 50},
         );
 
@@ -205,7 +214,7 @@ void main() {
 
         final queuedRows = await appDb.pendingAttachmentsDao
             .getPendingForEntity('job_orders', '4328');
-        expect(queuedRows.length, 2);
+        expect(queuedRows.length, 3);
 
         final connector = SwitchFiberBackendConnector(
           endpoint: 'https://sync.example.com',
@@ -228,10 +237,10 @@ void main() {
         expect(req.headers['Authorization'], 'Bearer gw-rs256-session');
         expect((req.headers['Idempotency-Key'] ?? '').toString(), isNotEmpty);
 
-        // Scalar latest remarks, canonical item_name_1, and scalar speedtest_image included.
+        // Scalar latest remarks and canonical item_name_1 included.
         expect(req.rawText, contains('Updated remark after walktest'));
         expect(req.rawText, contains('name="speedtest_image"'));
-        expect(req.rawText, contains('https://cdn.example.com/speed_4328.png'));
+        expect(req.rawText, contains(p.basename(pendingSpeedPath)));
         expect(req.rawText, contains('name="item_name_1"'));
         expect(req.rawText, contains('Drop Cable (m)'));
 

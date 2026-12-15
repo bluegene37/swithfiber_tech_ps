@@ -214,6 +214,8 @@ ServiceOrderDto _soDto(
   DateTime? stopTimestamp,
   String? priorityLevel = 'High',
   String concern = 'No Connection',
+  // Gene - Dec, 15, 2026: allow seeding repairCategory in _soDto E2E helper
+  String? repairCategory,
   String? visitRemarks,
   String? connectionRemarks,
   String? clientSignature,
@@ -235,6 +237,7 @@ ServiceOrderDto _soDto(
       city: 'Binangonan',
       supportStatus: supportStatus,
       concern: concern,
+      repairCategory: repairCategory,
       priorityLevel: priorityLevel,
       visitStatus: visitStatus,
       visitRemarks: visitRemarks,
@@ -361,6 +364,8 @@ class _QaJobOrdersApi extends JobOrdersApi {
       'ClientSignature': 'clientSignatureFile',
       'BoxReadingImage': 'boxReadingImageFile',
       'PortLabelImage': 'portLabelImageFile',
+      // Gene - Dec, 15, 2026: support SpeedtestImage in mock JO GetJobOrderImage handler
+      'SpeedtestImage': 'speedtestImageFile',
       'HouseFront': 'houseFrontFile',
     };
 
@@ -1076,8 +1081,12 @@ void main() {
       /*
       expect(rep.attachedPhotoCount.value, 4);
       */
+      /*
       // Gene - Dec, 14, 2026: reportPhotos has 3 slots after dropping Signed Contract
       expect(rep.attachedPhotoCount.value, 3);
+      */
+      // Gene - Dec, 15, 2026: reportPhotos has 5 slots (4 required + optional Speed Test)
+      expect(rep.attachedPhotoCount.value, 5);
       expect(rep.hasSignature.value, isTrue);
 
       // Save report -> triggers first in-flight multipart upload held by holdUpload.
@@ -1158,11 +1167,22 @@ void main() {
                 '$wireKey must be present in final coalesced multipart upload');
       }
       */
+      /*
       // Gene - Dec, 14, 2026: verify SignedContractImage is omitted while the 3 report photos and signature upload
       for (final wireKey in const [
         'SetupImage',
         'BoxReadingImage',
         'RouterReadingImage',
+        'ClientSignature',
+      ]) {
+      */
+      // Gene - Dec, 15, 2026: verify PortLabelImage and SpeedtestImage upload alongside the 3 report photos
+      for (final wireKey in const [
+        'SetupImage',
+        'BoxReadingImage',
+        'RouterReadingImage',
+        'PortLabelImage',
+        'SpeedtestImage',
         'ClientSignature',
       ]) {
         expect(finalUpload.bytesLenByField[wireKey], greaterThan(0),
@@ -1226,6 +1246,7 @@ void main() {
       );
       expect(find.text('5 / 6'), findsOneWidget);
       */
+      /*
       // Gene - Dec, 14, 2026: expect 4 of 6 gallery slots (3 report photos + signature)
       await _pumpUntil(
         tester,
@@ -1233,6 +1254,14 @@ void main() {
         reason: 'Expected JobSitePhotosCard to render 4 / 6 photos',
       );
       expect(find.text('4 / 6'), findsOneWidget);
+      */
+      // Gene - Dec, 15, 2026: expect 6 of 8 gallery slots (Setup, Box, Router, Port Label, Speed Test, Signature)
+      await _pumpUntil(
+        tester,
+        () => find.text('6 / 8').evaluate().isNotEmpty,
+        reason: 'Expected JobSitePhotosCard to render 6 / 8 photos',
+      );
+      expect(find.text('6 / 8'), findsOneWidget);
 
       // Also verify HouseFront and PortLabelImage multipart serialization on DTO.
       final fullMediaDto = JobOrderDto(
@@ -1353,6 +1382,9 @@ void main() {
           setupImage: _validJpegDataUrl,
           boxReadingImage: _validJpegDataUrl,
           routerReadingImage: _validJpegDataUrl,
+          // Gene - Dec, 15, 2026: include Port Label and Speed Test in offline->online E2E sync
+          portLabelImage: _validJpegDataUrl,
+          speedtestImage: _validJpegDataUrl,
           clientSignature: _validPngDataUrl,
         );
 
@@ -1392,6 +1424,8 @@ void main() {
             'SetupImage',
             'BoxReadingImage',
             'RouterReadingImage',
+            'PortLabelImage',
+            'SpeedtestImage',
             'ClientSignature',
           ]));
 
@@ -1409,12 +1443,20 @@ void main() {
           ),
         ),
       );
+      /*
       await _pumpUntil(
         tester,
         () => find.text('5 / 6').evaluate().isNotEmpty,
         reason: 'Expected JobSitePhotosCard to render 5 / 6 photos',
       );
       expect(find.text('5 / 6'), findsOneWidget);
+      */
+      await _pumpUntil(
+        tester,
+        () => find.text('7 / 8').evaluate().isNotEmpty,
+        reason: 'Expected JobSitePhotosCard to render 7 / 8 photos',
+      );
+      expect(find.text('7 / 8'), findsOneWidget);
     } finally {
       await tester.runAsync(() async {
         connSub?.call();
@@ -1443,12 +1485,25 @@ void main() {
         startTimestamp: start,
       ),
       */
+      /*
       // Gene - Dec, 14, 2026: fill required remarks fields for Done SO online E2E test
       _soDto(
         2001,
         supportStatus: 'Open',
         visitStatus: 'Scheduled',
         assignedEmail: _techEmail,
+        visitRemarks: 'Restored fiber connection',
+        connectionRemarks: 'Rx -18.5 dBm',
+        startTimestamp: start,
+      ),
+      */
+      // Gene - Dec, 15, 2026: provide repairCategory explicitly since Repair Category starts blank when unset
+      _soDto(
+        2001,
+        supportStatus: 'Open',
+        visitStatus: 'Scheduled',
+        assignedEmail: _techEmail,
+        repairCategory: 'Resplice',
         visitRemarks: 'Restored fiber connection',
         connectionRemarks: 'Rx -18.5 dBm',
         startTimestamp: start,
@@ -1557,11 +1612,18 @@ void main() {
         lockKey: const ValueKey('service_order_lock_signature_button'),
       );
 
+      /*
       final doneChip =
           find.byKey(const ValueKey('service_order_visit_status_done'));
       await _ensureFinderVisible(tester, doneChip, alignment: 0.4);
       await tester.tap(doneChip);
       await _pumpFrames(tester, count: 4);
+      */
+      // Gene - Dec, 15, 2026: Visit Status chips are removed and Complete service order submits Done directly
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_done')),
+        findsNothing,
+      );
 
       final completeBtn = find.text('Complete service order');
       await tester.tap(completeBtn);

@@ -111,7 +111,12 @@ class ReportSignals {
       if (connectionType.value.trim().isEmpty) 'Connection Type',
       if (serial.isEmpty) 'Modem / ONT Serial Number',
       if (routerModel.value.trim().isEmpty) 'Approved ONT Model',
+      /*
       for (final photo in JobPhoto.reportPhotos)
+        if (photoFor(photo)?.trim().isNotEmpty != true) '${photo.label} photo',
+      */
+      // Gene - Dec, 15, 2026: validate requiredReportPhotos so Speed Test stays optional
+      for (final photo in JobPhoto.requiredReportPhotos)
         if (photoFor(photo)?.trim().isNotEmpty != true) '${photo.label} photo',
       if (!hasSig) 'Customer Signature',
     ];

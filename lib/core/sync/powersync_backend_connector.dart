@@ -909,6 +909,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
   static final RegExp _legacyMaterialColumnRegex =
       RegExp(r'^item_(name|quantity)([1-9]|10)$');
 
+  /*
   // Gene - Nov, 28, 2026: Canonical v12 multipart photo slot field names (speedtest_image excluded: remains scalar text on job_orders).
   static const Map<String, Set<String>> _photoSlotNames = {
     'job_orders': {
@@ -918,6 +919,19 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       'box_reading_image',
       'router_reading_image',
       'port_label_image',
+      'house_front',
+    },
+  */
+  // Gene - Dec, 15, 2026: add speedtest_image to job_orders multipart photo slots
+  static const Map<String, Set<String>> _photoSlotNames = {
+    'job_orders': {
+      'setup_image',
+      'client_signature',
+      'signed_contract_image',
+      'box_reading_image',
+      'router_reading_image',
+      'port_label_image',
+      'speedtest_image',
       'house_front',
     },
     /*

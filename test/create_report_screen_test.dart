@@ -237,6 +237,8 @@ void main() {
           setupImage: _signature,
           boxReadingImage: _signature,
           routerReadingImage: _signature,
+          // Gene - Dec, 15, 2026: include required Port Label photo so test reaches serial and signature validation
+          portLabelImage: _signature,
           modemRouterSN: '', // blank serial
           // Gene - Nov, 26, 2026: Seed active Start timestamp so Save report button validation runs.
           startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),

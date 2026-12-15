@@ -990,8 +990,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     }
 
     // Check 3: Required photo proofs
+    /*
     final missingPhotos = [
       for (final photo in JobPhoto.reportPhotos)
+        if (rep.photoFor(photo)?.trim().isNotEmpty != true) photo.label,
+    ];
+    */
+    // Gene - Dec, 15, 2026: check only requiredReportPhotos so Speed Test stays optional
+    final missingPhotos = [
+      for (final photo in JobPhoto.requiredReportPhotos)
         if (rep.photoFor(photo)?.trim().isNotEmpty != true) photo.label,
     ];
     if (missingPhotos.isNotEmpty) {
@@ -1369,9 +1376,17 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
             ];
             */
             // Gene - Dec, 14, 2026: show all missing required JO fields in bottom save bar
+            /*
             final submitting = rep.isSubmitting.value;
             final total = JobPhoto.reportPhotos.length;
             final attached = JobPhoto.reportPhotos
+                .where((p) => rep.photoFor(p)?.trim().isNotEmpty == true)
+                .length;
+            */
+            // Gene - Dec, 15, 2026: count requiredReportPhotos in bottom save bar so optional Speed Test is not flagged missing
+            final submitting = rep.isSubmitting.value;
+            final total = JobPhoto.requiredReportPhotos.length;
+            final attached = JobPhoto.requiredReportPhotos
                 .where((p) => rep.photoFor(p)?.trim().isNotEmpty == true)
                 .length;
             final hasSig =
@@ -3974,9 +3989,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                       done: rep.attachedPhotoCount.value ==
                           JobPhoto.values.length,
                       */
+                      /*
                       // Gene - Oct 13, 2026: Done when all 4 report photos are attached.
                       done: rep.attachedPhotoCount.value ==
                           JobPhoto.reportPhotos.length,
+                      */
+                      // Gene - Dec, 15, 2026: mark step done when all required JO photos are attached
+                      done: JobPhoto.requiredReportPhotos.every(
+                        (p) => rep.photoFor(p)?.trim().isNotEmpty == true,
+                      ),
                     ),
                   ),
                 ),

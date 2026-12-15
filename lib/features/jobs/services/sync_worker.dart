@@ -256,6 +256,8 @@ class SyncWorker {
       'clientSignature': dto.clientSignature,
       'houseFront': dto.houseFront,
       'portLabelImage': dto.portLabelImage,
+      // Gene - Dec, 15, 2026: re-hydrate speedtestImage before follow-up JO multipart PUTs
+      'speedtestImage': dto.speedtestImage,
     };
     candidates.forEach((slot, value) {
       if (JobOrderDto.isRemoteServerImageRef(value)) {
@@ -281,6 +283,7 @@ class SyncWorker {
       'clientSignature': images.clientSignature,
       'houseFront': images.houseFront,
       'portLabelImage': images.portLabelImage,
+      'speedtestImage': images.speedtestImage,
     };
 
     final hydrated = <String, ({Uint8List bytes, String filename})>{};
@@ -427,6 +430,7 @@ class SyncWorker {
             latest.signedContractImage != pushedDto.signedContractImage ||
             latest.houseFront != pushedDto.houseFront ||
             latest.portLabelImage != pushedDto.portLabelImage ||
+            latest.speedtestImage != pushedDto.speedtestImage ||
             latest.startTimeStamp != pushedDto.startTimeStamp ||
             latest.endTimeStamp != pushedDto.endTimeStamp ||
             (latest.updatedAt != null &&
@@ -451,6 +455,7 @@ class SyncWorker {
             latest.signedContractImage != pushedDto.signedContractImage ||
             latest.houseFront != pushedDto.houseFront ||
             latest.portLabelImage != pushedDto.portLabelImage ||
+            latest.speedtestImage != pushedDto.speedtestImage ||
             latest.startTimeStamp != pushedDto.startTimeStamp ||
             latest.endTimeStamp != pushedDto.endTimeStamp ||
             (latest.updatedAt != null &&

@@ -763,10 +763,11 @@ void main() {
 
       expect(find.byType(ServiceOrderStatusChangeSheet), findsOneWidget);
 
-      // Select Rescheduled -> pick reason -> Save.
+      // Select Rescheduled -> check Who Visited + Onsite Remarks -> Save.
       await tester
           .tap(find.byKey(const ValueKey('so_status_option_rescheduled')));
       await tester.pumpAndSettle();
+      /*
       expect(find.byKey(const ValueKey('so_status_remarks_field')),
           findsOneWidget);
 
@@ -775,6 +776,23 @@ void main() {
 
       await tester
           .tap(find.byKey(const ValueKey('so_status_reason_Not Available')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ElevatedButton>(saveBtn).onPressed, isNotNull);
+      */
+      // Gene - Dec, 15, 2026: verify Status Remarks list is replaced by Who Visited and Onsite Remarks
+      expect(find.byKey(const ValueKey('so_status_remarks_field')),
+          findsNothing);
+      final visitByField =
+          find.byKey(const ValueKey('so_status_visit_by_field'));
+      final onsiteRemarksField =
+          find.byKey(const ValueKey('so_status_onsite_remarks_field'));
+      expect(visitByField, findsOneWidget);
+      expect(onsiteRemarksField, findsOneWidget);
+
+      final saveBtn = find.byKey(const ValueKey('so_status_change_save'));
+      expect(tester.widget<ElevatedButton>(saveBtn).onPressed, isNull);
+
+      await tester.enterText(onsiteRemarksField, 'Customer not home');
       await tester.pumpAndSettle();
       expect(tester.widget<ElevatedButton>(saveBtn).onPressed, isNotNull);
 
@@ -790,6 +808,10 @@ void main() {
         if (api.updatedOrders.isNotEmpty && !busy) break;
       }
       await tester.pumpAndSettle();
+      final reschedRow =
+          await tester.runAsync(() => db.serviceOrdersDao.getOrderById(501));
+      expect(reschedRow?.visitBy, 'tech@example.com');
+      expect(reschedRow?.visitRemarks, 'Customer not home');
 
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('service_order_rescheduled_banner')),

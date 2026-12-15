@@ -451,10 +451,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Site Photo Proofs'), findsOneWidget);
+      /*
       expect(find.text('2 / 6'), findsOneWidget);
+      */
+      // Gene - Dec, 15, 2026: JobSitePhotosCard now has 8 slots including Port Label and Speed Test
+      expect(find.text('2 / 8'), findsOneWidget);
       expect(find.text('Set Up'), findsOneWidget);
       expect(find.text('Router Rx'), findsOneWidget);
       expect(find.text('Box Reading'), findsOneWidget);
+      expect(find.text('Port Label'), findsOneWidget);
+      expect(find.text('Speed Test'), findsOneWidget);
       expect(find.text('Signature'), findsOneWidget);
     });
 
@@ -523,7 +529,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      /*
       expect(find.text('0 / 6'), findsOneWidget);
+      */
+      expect(find.text('0 / 8'), findsOneWidget);
     });
   });
 }

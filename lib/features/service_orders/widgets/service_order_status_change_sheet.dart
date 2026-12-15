@@ -2,9 +2,16 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+// Gene - Dec, 15, 2026: import picker and technician catalogs for SO Who Visited and Onsite Remarks
+import '../../../core/widgets/searchable_picker_sheet.dart';
+import '../../auth/signals/auth_signals.dart';
+import '../../catalogs/services/catalog_service.dart';
+/*
 import '../../jobs/models/job_order_model.dart' show RescheduleReasons;
+*/
 
 /// What the technician chose on [ServiceOrderStatusChangeSheet].
+/*
 class ServiceOrderStatusChange {
   final String visitStatus;
   final String? visitRemarks;
@@ -14,39 +21,34 @@ class ServiceOrderStatusChange {
     this.visitRemarks,
   });
 }
+*/
+// Gene - Dec, 15, 2026: carry visitBy alongside visitRemarks for Rescheduled and Failed SO updates
+class ServiceOrderStatusChange {
+  final String visitStatus;
+  final String? visitBy;
+  final String? visitRemarks;
+
+  const ServiceOrderStatusChange({
+    required this.visitStatus,
+    this.visitBy,
+    this.visitRemarks,
+  });
+}
 
 /// Bottom sheet where the technician moves an open Service Order between
-/// Scheduled, In Progress, and Rescheduled. Choosing Rescheduled requires
-/// picking one reason from [RescheduleReasons.all].
+/// Scheduled, In Progress, Rescheduled, and Failed. Choosing Rescheduled or
+/// Failed requires picking Who Visited and entering Onsite Remarks.
 class ServiceOrderStatusChangeSheet extends StatefulWidget {
   final String currentVisitStatus;
   final String? currentRemarks;
   // Gene - Dec, 14, 2026: allow pre-selecting Rescheduled or Failed from quick buttons
   final String? initialVisitStatus;
+  // Gene - Dec, 15, 2026: accept current/default Who Visited and technician choices
+  final String? currentVisitBy;
+  final String? defaultVisitBy;
+  final List<String>? technicians;
 
   /*
-  const ServiceOrderStatusChangeSheet({
-    super.key,
-    required this.currentVisitStatus,
-    this.currentRemarks,
-  });
-
-  static Future<ServiceOrderStatusChange?> show(
-    BuildContext context, {
-    required String currentVisitStatus,
-    String? currentRemarks,
-  }) {
-    return showModalBottomSheet<ServiceOrderStatusChange>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => ServiceOrderStatusChangeSheet(
-        currentVisitStatus: currentVisitStatus,
-        currentRemarks: currentRemarks,
-      ),
-    );
-  }
-  */
   const ServiceOrderStatusChangeSheet({
     super.key,
     required this.currentVisitStatus,
@@ -71,6 +73,40 @@ class ServiceOrderStatusChangeSheet extends StatefulWidget {
       ),
     );
   }
+  */
+  const ServiceOrderStatusChangeSheet({
+    super.key,
+    required this.currentVisitStatus,
+    this.currentRemarks,
+    this.initialVisitStatus,
+    this.currentVisitBy,
+    this.defaultVisitBy,
+    this.technicians,
+  });
+
+  static Future<ServiceOrderStatusChange?> show(
+    BuildContext context, {
+    required String currentVisitStatus,
+    String? currentRemarks,
+    String? initialVisitStatus,
+    String? currentVisitBy,
+    String? defaultVisitBy,
+    List<String>? technicians,
+  }) {
+    return showModalBottomSheet<ServiceOrderStatusChange>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ServiceOrderStatusChangeSheet(
+        currentVisitStatus: currentVisitStatus,
+        currentRemarks: currentRemarks,
+        initialVisitStatus: initialVisitStatus,
+        currentVisitBy: currentVisitBy,
+        defaultVisitBy: defaultVisitBy,
+        technicians: technicians,
+      ),
+    );
+  }
 
   @override
   State<ServiceOrderStatusChangeSheet> createState() =>
@@ -79,33 +115,6 @@ class ServiceOrderStatusChangeSheet extends StatefulWidget {
 
 class _ServiceOrderStatusChangeSheetState
     extends State<ServiceOrderStatusChangeSheet> {
-  /*
-  static String _normalizeInitial(String raw) {
-    final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'[-_\s]+'), '');
-    if (lower.startsWith('reschedule')) return 'Rescheduled';
-    if (lower == 'inprogress') return 'In Progress';
-    return 'Scheduled';
-  }
-
-  late String _status = _normalizeInitial(widget.currentVisitStatus);
-  late String? _reason =
-      RescheduleReasons.all.contains(widget.currentRemarks?.trim())
-          ? widget.currentRemarks!.trim()
-          : null;
-
-  bool get _isRescheduled => _status == 'Rescheduled';
-
-  bool get _canSave => !_isRescheduled || _reason != null;
-
-  void _save() {
-    Navigator.of(context).pop(
-      ServiceOrderStatusChange(
-        visitStatus: _status,
-        visitRemarks: _isRescheduled ? _reason : null,
-      ),
-    );
-  }
-  */
   // Gene - Dec, 14, 2026: support Failed option with required reason list
   static String _normalizeInitial(String raw) {
     final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'[-_\s]+'), '');
@@ -117,6 +126,7 @@ class _ServiceOrderStatusChangeSheetState
 
   late String _status =
       _normalizeInitial(widget.initialVisitStatus ?? widget.currentVisitStatus);
+  /*
   late String? _reason =
       RescheduleReasons.all.contains(widget.currentRemarks?.trim())
           ? widget.currentRemarks!.trim()
@@ -136,11 +146,118 @@ class _ServiceOrderStatusChangeSheetState
       ),
     );
   }
+  */
+  // Gene - Dec, 15, 2026: replace Status Remarks list with Who Visited and free-text Onsite Remarks
+  String? _visitBy;
+  late List<String> _technicians;
+  late final TextEditingController _onsiteRemarksController;
+
+  bool get _isRescheduled => _status == 'Rescheduled';
+  bool get _isFailed => _status == 'Failed';
+  bool get _needsReason => _isRescheduled || _isFailed;
+  bool get _hasVisitBy => (_visitBy?.trim().isNotEmpty ?? false);
+  bool get _hasOnsiteRemarks => _onsiteRemarksController.text.trim().isNotEmpty;
+
+  bool get _canSave => !_needsReason || (_hasVisitBy && _hasOnsiteRemarks);
+
+  @override
+  void initState() {
+    super.initState();
+    _visitBy = _resolveInitialVisitBy();
+    _technicians = _mergeTechnicians(
+      widget.technicians ?? CatalogService.fallbackTechnicians,
+      _visitBy,
+    );
+    final currentStatus = _normalizeInitial(widget.currentVisitStatus);
+    final existingRemarks =
+        (currentStatus == 'Rescheduled' || currentStatus == 'Failed')
+            ? (widget.currentRemarks?.trim() ?? '')
+            : '';
+    _onsiteRemarksController = TextEditingController(text: existingRemarks)
+      ..addListener(_onRemarksChanged);
+    if (widget.technicians == null) {
+      CatalogService.instance.getTechnicians().then((list) {
+        if (!mounted || list.isEmpty) return;
+        setState(() {
+          _technicians = _mergeTechnicians(list, _visitBy);
+        });
+      });
+    }
+  }
+
+  String? _resolveInitialVisitBy() {
+    final candidates = [
+      widget.currentVisitBy,
+      AuthSignals.instance.currentUser.value?.fullName,
+      AuthSignals.instance.currentUser.value?.email,
+      widget.defaultVisitBy,
+    ];
+    for (final raw in candidates) {
+      final clean = raw?.trim();
+      if (clean != null && clean.isNotEmpty) return clean;
+    }
+    return null;
+  }
+
+  static List<String> _mergeTechnicians(List<String> source, String? current) {
+    final items = <String>[
+      for (final t in source)
+        if (t.trim().isNotEmpty) t.trim(),
+    ];
+    final cleanCurrent = current?.trim();
+    if (cleanCurrent != null &&
+        cleanCurrent.isNotEmpty &&
+        !items.any((t) => t.toLowerCase() == cleanCurrent.toLowerCase())) {
+      items.insert(0, cleanCurrent);
+    }
+    return items;
+  }
+
+  void _onRemarksChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _onsiteRemarksController.removeListener(_onRemarksChanged);
+    _onsiteRemarksController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickVisitBy() async {
+    final picked = await SearchablePickerSheet.show<String>(
+      context,
+      title: 'Who Visited',
+      icon: Icons.person_outline_rounded,
+      searchHint: 'Search technician...',
+      items: _technicians,
+      titleOf: (t) => t,
+      matches: (t, q) => t.toLowerCase().contains(q),
+      isSelected: (t) =>
+          t.toLowerCase() == (_visitBy ?? '').trim().toLowerCase(),
+      emptyMessage: (q) => 'No technician matching "$q"',
+    );
+    if (picked != null && mounted) {
+      setState(() => _visitBy = picked);
+    }
+  }
+
+  void _save() {
+    Navigator.of(context).pop(
+      ServiceOrderStatusChange(
+        visitStatus: _status,
+        visitBy: _needsReason ? _visitBy!.trim() : null,
+        visitRemarks:
+            _needsReason ? _onsiteRemarksController.text.trim() : null,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? AppTheme.darkCard : Colors.white;
+    /*
     final muted = AppTheme.secondaryInkOf(context);
 
     return Material(
@@ -153,6 +270,23 @@ class _ServiceOrderStatusChangeSheetState
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).padding.bottom + 16,
         ),
+    */
+    // Gene - Dec, 15, 2026: keep sheet above keyboard and avoid overflow on small screens
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxSheetHeight = ((screenHeight - viewInsetsBottom) * 0.85)
+        .clamp(280.0, screenHeight);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsetsBottom),
+      child: Material(
+        color: bg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        child: Container(
+          constraints: BoxConstraints(maxHeight: maxSheetHeight),
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom + 16,
+          ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -236,9 +370,6 @@ class _ServiceOrderStatusChangeSheetState
                     curve: Curves.easeOut,
                     alignment: Alignment.topCenter,
                     /*
-                    child: _isRescheduled
-                    */
-                    // Gene - Dec, 14, 2026: show Status Remarks picker for Failed as well as Rescheduled
                     child: _needsReason
                         ? Column(
                             key: const ValueKey('so_status_remarks_field'),
@@ -265,6 +396,48 @@ class _ServiceOrderStatusChangeSheetState
                             ],
                           )
                         : const SizedBox(width: double.infinity),
+                    */
+                    // Gene - Dec, 15, 2026: show only Who Visited and Onsite Remarks on Rescheduled or Failed SO
+                    child: _needsReason
+                        ? Column(
+                            key: const ValueKey(
+                                'so_status_visit_and_remarks_section'),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Divider(height: 1),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    PickerField(
+                                      key: const ValueKey(
+                                          'so_status_visit_by_field'),
+                                      label: 'Who Visited',
+                                      value: _visitBy?.trim(),
+                                      placeholder: 'Select technician...',
+                                      icon: Icons.person_outline_rounded,
+                                      onTap: _pickVisitBy,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextFormField(
+                                      key: const ValueKey(
+                                          'so_status_onsite_remarks_field'),
+                                      controller: _onsiteRemarksController,
+                                      maxLines: 3,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Onsite Remarks',
+                                        hintText: 'Enter onsite remarks...',
+                                        alignLabelWithHint: true,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : const SizedBox(width: double.infinity),
                   ),
                 ],
               ),
@@ -283,22 +456,26 @@ class _ServiceOrderStatusChangeSheetState
                   ),
                   icon: const Icon(Icons.check_rounded, size: 20),
                   /*
-                  label: Text(
-                    _isRescheduled && _reason == null
-                        ? 'Pick a reason to save'
-                        : 'Save status',
-                  ),
-                  */
                   // Gene - Dec, 14, 2026: prompt for reason whenever Rescheduled or Failed is chosen
                   label: Text(
                     _needsReason && _reason == null
                         ? 'Pick a reason to save'
                         : 'Save status',
                   ),
+                  */
+                  // Gene - Dec, 15, 2026: prompt for Who Visited or Onsite Remarks before saving
+                  label: Text(
+                    _needsReason && !_hasVisitBy
+                        ? 'Pick who visited to save'
+                        : (_needsReason && !_hasOnsiteRemarks
+                            ? 'Enter onsite remarks to save'
+                            : 'Save status'),
+                  ),
                 ),
               ),
             ),
           ],
+        ),
         ),
       ),
     );

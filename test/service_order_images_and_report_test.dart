@@ -166,9 +166,29 @@ void main() {
         rawJson: rawJson,
       );
   */
+  /*
   // Gene - Dec, 14, 2026: support optional image4 on makeOrder test helper
   ServiceOrderDto makeOrder({
     int id = 501,
+    String? routerModel = 'Huawei 5v5',
+    String? visitRemarks,
+    String? image1,
+    String? image2,
+    String? image3,
+    String? image4,
+    String? houseFrontPicture,
+    String? clientSignature,
+    double serviceCharge = 0.0,
+    bool isSynced = true,
+    String? rawJson,
+    DateTime? startTimestamp,
+  }) =>
+  */
+  // Gene - Dec, 15, 2026: support optional concern and repairCategory on makeOrder helper
+  ServiceOrderDto makeOrder({
+    int id = 501,
+    String concern = 'No Connection',
+    String? repairCategory,
     String? routerModel = 'Huawei 5v5',
     String? visitRemarks,
     String? image1,
@@ -193,7 +213,8 @@ void main() {
         nap: 'NAP 004',
         port: 'PORT 002',
         vlan: '100',
-        concern: 'No Connection',
+        concern: concern,
+        repairCategory: repairCategory,
         priorityLevel: 'Urgent',
         supportStatus: 'Open',
         visitStatus: 'Scheduled',
@@ -600,7 +621,14 @@ void main() {
           await tester.scrollUntilVisible(reportCard, 300,
               scrollable: scroller);
           expect(reportCard, findsOneWidget);
+          /*
           expect(find.byKey(const ValueKey('service_order_visit_status_done')),
+              findsOneWidget);
+          */
+          // Gene - Dec, 15, 2026: verify Visit Status chips are removed and Concern is shown separately from Repair Category
+          expect(find.byKey(const ValueKey('service_order_visit_status_done')),
+              findsNothing);
+          expect(find.byKey(const ValueKey('service_order_concern_field')),
               findsOneWidget);
           expect(
               find.byKey(const ValueKey('service_order_repair_category_field')),
@@ -658,8 +686,27 @@ void main() {
       );
       */
       // Gene - Dec, 14, 2026: seed required Done remarks and initial photos while keeping image3 and houseFrontPicture null
+      /*
       final order = makeOrder(
         id: 902,
+        visitRemarks: 'Replaced connector',
+        image1: 'data:image/png;base64,$sampleBase64',
+        image2: 'data:image/png;base64,$sampleBase64',
+        clientSignature: 'data:image/png;base64,$sampleBase64',
+        serviceCharge: 200.0,
+        startTimestamp: DateTime.utc(2026, 11, 25, 8, 0),
+        rawJson: jsonEncode({
+          'id': 902,
+          'accountNumber': 'ACC-2026-501',
+          'createdDate': '2026-11-24T10:00:00Z',
+          'requestedBy': 'ops@example.com',
+        }),
+      );
+      */
+      // Gene - Dec, 15, 2026: seed repairCategory explicitly since Repair Category starts blank when unset
+      final order = makeOrder(
+        id: 902,
+        repairCategory: 'Resplice',
         visitRemarks: 'Replaced connector',
         image1: 'data:image/png;base64,$sampleBase64',
         image2: 'data:image/png;base64,$sampleBase64',
@@ -736,6 +783,7 @@ void main() {
         await tester.pump();
       }
 
+      /*
       // Switch visit status to In Progress and back to Done, edit remarks & charge
       final inProgChip =
           find.byKey(const ValueKey('service_order_visit_status_in_progress'));
@@ -749,6 +797,17 @@ void main() {
       await scrollIntoCenter(doneChip);
       await tester.tap(doneChip);
       await tester.pump();
+      expect(find.text('Complete service order'), findsOneWidget);
+      */
+      // Gene - Dec, 15, 2026: Visit Status chips are removed and sticky bar always completes SO
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_in_progress')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_done')),
+        findsNothing,
+      );
       expect(find.text('Complete service order'), findsOneWidget);
 
       final chargeField =
@@ -1172,6 +1231,123 @@ void main() {
       );
       await tester.pump();
       expect(techRemarksField, findsOneWidget);
+    });
+
+    // Gene - Dec, 15, 2026: verify Concern stays separate from blank Repair Category and Retain reveals New LCP/NAP/Port + New Modem Serial
+    testWidgets(
+        'Concern stays separate from blank Repair Category and Retain shows New LCP/NAP/Port and New Modem Serial',
+        (tester) async {
+      final order = makeOrder(
+        id: 905,
+        concern: 'High Loss',
+        repairCategory: null,
+        startTimestamp: DateTime.utc(2026, 12, 15, 8, 0),
+      );
+      signals.allOrders.value = [order];
+
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(402, 915);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            orderId: 905,
+            signals: signals,
+          ),
+        ),
+      );
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final scroller = find.byType(Scrollable).first;
+      final concernField =
+          find.byKey(const ValueKey('service_order_concern_field'));
+      await tester.scrollUntilVisible(concernField, 250, scrollable: scroller);
+      await tester.pump();
+
+      expect(concernField, findsOneWidget);
+      expect(
+        find.descendant(
+            of: concernField, matching: find.text('High Loss')),
+        findsOneWidget,
+      );
+
+      final categoryField =
+          find.byKey(const ValueKey('service_order_repair_category_field'));
+      expect(
+        find.descendant(
+            of: categoryField, matching: find.text('Select repair category...')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: categoryField, matching: find.text('High Loss')),
+        findsNothing,
+      );
+
+      // Select Retain -> shows New LCP/NAP/Port and New Modem Details without old pullout fields
+      await tester.ensureVisible(categoryField);
+      await tester.pump();
+      await tester.tap(categoryField);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final retainQuery = find.text('Retain');
+      await tester.scrollUntilVisible(
+        retainQuery,
+        120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      final retainOption = retainQuery.last;
+      await tester.ensureVisible(retainOption);
+      await tester.pump();
+      await tester.tap(retainOption);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final toggle =
+          find.byKey(const ValueKey('service_order_plant_reassignment_toggle'));
+      await tester.scrollUntilVisible(toggle, 250, scrollable: scroller);
+      await tester.pump();
+      expect(toggle, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('service_order_new_lcp_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_nap_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_new_port_field')),
+        findsOneWidget,
+      );
+
+      final swapCard =
+          find.byKey(const ValueKey('service_order_hardware_swap_card'));
+      await tester.scrollUntilVisible(swapCard, 250, scrollable: scroller);
+      await tester.pump();
+      expect(swapCard, findsOneWidget);
+      expect(find.text('New Modem Details'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('scan_replacement_serial_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('router_model_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('scan_pullout_serial_button')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('pullout_remarks_field')),
+        findsNothing,
+      );
     });
   });
 }

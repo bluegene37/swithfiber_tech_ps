@@ -732,7 +732,11 @@ class JobOrdersDao {
       if (!omitPhotoColumns) 'router_reading_image': routerReadingImage,
       if (!omitPhotoColumns) 'client_signature': clientSignature,
       if (!omitPhotoColumns) 'setup_image': setupImage,
+      /*
       'speedtest_image': speedtestImage,
+      */
+      // Gene - Dec, 15, 2026: omit speedtest_image from ps_crud when photo columns are queued in pending_attachments
+      if (!omitPhotoColumns) 'speedtest_image': speedtestImage,
       if (!omitPhotoColumns) 'port_label_image': portLabelImage,
       if (!omitPhotoColumns) 'signed_contract_image': signedContractImage,
       if (!omitPhotoColumns) 'house_front': houseFront,

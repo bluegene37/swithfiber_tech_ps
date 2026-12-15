@@ -682,6 +682,8 @@ void main() {
           emailAddress: 'maria@example.com',
           address: '201 Fiber Ave',
           concern: 'Pullout',
+          // Gene - Dec, 15, 2026: set repairCategory explicitly since Repair Category starts blank when unset
+          repairCategory: 'Pullout',
           priorityLevel: 'Urgent',
           supportStatus: 'Open',
           visitStatus: 'Scheduled',
@@ -1034,6 +1036,8 @@ void main() {
           emailAddress: 'maria@example.com',
           address: '201 Fiber Ave',
           concern: 'Pullout',
+          // Gene - Dec, 15, 2026: set repairCategory explicitly since Repair Category starts blank when unset
+          repairCategory: 'Pullout',
           priorityLevel: 'Urgent',
           supportStatus: 'Open',
           visitStatus: 'Scheduled',

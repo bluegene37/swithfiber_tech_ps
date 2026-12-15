@@ -206,6 +206,7 @@ void main() {
         final photo2 =
             base64Encode(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 2]));
 
+        /*
         await repo.saveCompletionReport(
           id: 401,
           onsiteStatus: 'Done',
@@ -233,6 +234,38 @@ void main() {
           vlanId: 1000,
           planId: 9,
           speedtestImage: 'https://speed.example.com/401-v2',
+          setupImage: 'data:image/jpeg;base64,$photo2',
+          materialsUsed: {'Drop Cable (m)': 85},
+        );
+        */
+        // Gene - Dec, 15, 2026: send captured speedtestImage as multipart attachment on JO completion
+        await repo.saveCompletionReport(
+          id: 401,
+          onsiteStatus: 'Done',
+          onsiteRemarks: 'First edit',
+          modemRouterSN: 'SN-FIRST',
+          routerModel: 'HG8145V5',
+          lcp: 'LCP-01',
+          port: 'P03',
+          vlan: '120',
+          vlanId: 120,
+          planId: 7,
+          speedtestImage: 'data:image/jpeg;base64,$photo1',
+          setupImage: 'data:image/jpeg;base64,$photo1',
+        );
+
+        await repo.saveCompletionReport(
+          id: 401,
+          onsiteStatus: 'Done',
+          onsiteRemarks: 'Final coalesced edit',
+          modemRouterSN: 'SN-FINAL',
+          routerModel: 'HG8145V5',
+          lcp: 'LCP-02',
+          port: 'P08',
+          vlan: '1000',
+          vlanId: 1000,
+          planId: 9,
+          speedtestImage: 'data:image/jpeg;base64,$photo2',
           setupImage: 'data:image/jpeg;base64,$photo2',
           materialsUsed: {'Drop Cable (m)': 85},
         );
@@ -280,8 +313,7 @@ void main() {
         expect(joReqs.single.rawText, contains('LCP-02'));
         expect(joReqs.single.rawText, contains('P08'));
         expect(joReqs.single.rawText, contains('1000'));
-        expect(joReqs.single.rawText,
-            contains('https://speed.example.com/401-v2'));
+        expect(joReqs.single.rawText, contains('name="speedtest_image"'));
         expect(joReqs.single.rawText, contains('name="setup_image"'));
         expect(await appDb.pendingAttachmentsDao.countPending(), 0);
         expect(await db.getNextCrudTransaction(), isNull);

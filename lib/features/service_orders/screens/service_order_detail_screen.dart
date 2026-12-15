@@ -340,6 +340,19 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     return clean.contains('pullout') || clean.contains('pull out');
   }
 
+  // Gene - Dec, 15, 2026: show New LCP/NAP/Port and New Modem Serial for Retain repair category
+  static bool _isRetainCategory(String? category) {
+    final clean = (category ?? '').trim().toLowerCase();
+    if (clean.isEmpty) return false;
+    return clean == 'retain' || clean.startsWith('retain ');
+  }
+
+  static bool _showsPlantReassignment(String? category) =>
+      _isTransferLcpNapCategory(category) || _isRetainCategory(category);
+
+  static bool _showsNewModemFields(String? category) =>
+      _isChangeModemCategory(category) || _isRetainCategory(category);
+
   static String _todayIsoDate() {
     final now = DateTime.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -393,6 +406,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
   */
   // Gene - Dec, 2, 2026: ignore backend-generated 14-digit repairCategory IDs so UI falls back to concern
+  /*
   static String? _initialRepairCategory(ServiceOrderDto? order) {
     if (order == null) return null;
     final existing = order.repairCategory?.trim();
@@ -403,6 +417,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     }
     final concern = order.concern.trim();
     if (concern.isNotEmpty) return concern;
+    return null;
+  }
+  */
+  // Gene - Dec, 15, 2026: keep Repair Category empty when unset instead of copying Concern
+  static String? _initialRepairCategory(ServiceOrderDto? order) {
+    if (order == null) return null;
+    final existing = order.repairCategory?.trim();
+    if (existing != null &&
+        existing.isNotEmpty &&
+        !RegExp(r'^\d{10,}$').hasMatch(existing)) {
+      return existing;
+    }
     return null;
   }
 
@@ -493,8 +519,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           catLower.contains('vlan') ||
           catLower.contains('migrat');
       */
+      /*
       // Gene - Dec, 14, 2026: expand Plant / Plan Reassignment only when repair category is Transfer LCP / NAP
       _plantReassignmentExpanded = _isTransferLcpNapCategory(_repairCategory);
+      */
+      // Gene - Dec, 15, 2026: auto-expand Plant / Plan Reassignment for Transfer LCP/NAP and Retain
+      _plantReassignmentExpanded = _showsPlantReassignment(_repairCategory);
     }
 
     // Show what is on file straight away; the catalog request that follows
@@ -830,9 +860,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         }
         if (draft.containsKey('repairCategory')) {
           _repairCategory = draft['repairCategory'] as String?;
+          /*
           // Gene - Dec, 14, 2026: sync Plant / Plan Reassignment expanded state after restoring draft
           _plantReassignmentExpanded =
               _isTransferLcpNapCategory(_repairCategory);
+          */
+          _plantReassignmentExpanded = _showsPlantReassignment(_repairCategory);
         }
         if (draft.containsKey('visitBy')) {
           _visitBy = draft['visitBy'] as String?;
@@ -907,8 +940,11 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         _newVlanController.text = order?.newVLAN ?? '';
         _visitStatus = _normalizeVisitStatus(order?.visitStatus);
         _repairCategory = _initialRepairCategory(order);
+        /*
         // Gene - Dec, 14, 2026: sync Plant / Plan Reassignment expanded state when discarding draft
         _plantReassignmentExpanded = _isTransferLcpNapCategory(_repairCategory);
+        */
+        _plantReassignmentExpanded = _showsPlantReassignment(_repairCategory);
         _visitBy = order?.visitBy?.trim().isNotEmpty == true
             ? order!.visitBy!.trim()
             : (AuthSignals.instance.currentUser.value?.fullName ??
@@ -997,73 +1033,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
+    /*
     // Gene - Dec, 14, 2026: require all required SO fields before completing as Done
     if (_visitStatus == 'Done') {
       final missing = _missingCompletionFields(order);
       if (missing.isNotEmpty) {
-        /*
-        final targetKey = switch (missing.first) {
-          'Technician Remarks' => _hardwareSwapCardKey,
-          'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
-          'Modem Setup photo' ||
-          'Drop / NAP photo' ||
-          'Repair Proof photo' ||
-          'House Front photo' =>
-            _photosCardKey,
-          _ => _signatureCardKey,
-        };
-        */
-        /*
-        // Gene - Dec, 14, 2026: map remaining 3 required SO photos to _photosCardKey
-        final targetKey = switch (missing.first) {
-          'Technician Remarks' => _hardwareSwapCardKey,
-          'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
-          'Modem Setup photo' ||
-          'Repair Proof photo' ||
-          'House Front photo' =>
-            _photosCardKey,
-          _ => _signatureCardKey,
-        };
-        */
-        // Gene - Dec, 14, 2026: map Before Repair, After Repair, and Modem Setup to photos card
-        final targetKey = switch (missing.first) {
-          'Technician Remarks' => _hardwareSwapCardKey,
-          'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
-          'Before Repair photo' ||
-          'After Repair photo' ||
-          'Modem Setup photo' =>
-            _photosCardKey,
-          _ => _signatureCardKey,
-        };
-        if (targetKey.currentContext != null) {
-          Scrollable.ensureVisible(
-            targetKey.currentContext!,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
-        }
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(
-                  Icons.warning_amber_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Cannot complete service order. Missing: ${missing.join(', ')}.',
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: AppTheme.danger,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        ...
         return;
       }
     }
@@ -1082,6 +1057,50 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       );
       if (confirmed != true || !mounted) return;
     }
+    */
+    // Gene - Dec, 15, 2026: always validate completion fields when submitting SO form (Visit Status chips removed)
+    final missing = _missingCompletionFields(order);
+    if (missing.isNotEmpty) {
+      final targetKey = switch (missing.first) {
+        'Technician Remarks' => _hardwareSwapCardKey,
+        'Repair Category' || 'Connection Remarks' => _repairReportCardKey,
+        'Before Repair photo' ||
+        'After Repair photo' ||
+        'Modem Setup photo' =>
+          _photosCardKey,
+        _ => _signatureCardKey,
+      };
+      if (targetKey.currentContext != null) {
+        Scrollable.ensureVisible(
+          targetKey.currentContext!,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Cannot complete service order. Missing: ${missing.join(', ')}.',
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSubmitting = true);
 
@@ -1090,13 +1109,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     final currentNewNap = _newNap?.trim() ?? '';
     final currentNewPort = _newPort?.trim() ?? '';
     /*
-    final changedPlantPort = currentNewPort.isNotEmpty &&
+    // Gene - Dec, 14, 2026: only run new port check when Transfer LCP / NAP reassignment is active
+    final changedPlantPort = _isTransferLcpNapCategory(_repairCategory) &&
+        currentNewPort.isNotEmpty &&
         (currentNewLcp != (_initialNewLcp?.trim() ?? '') ||
             currentNewNap != (_initialNewNap?.trim() ?? '') ||
             currentNewPort != (_initialNewPort?.trim() ?? ''));
     */
-    // Gene - Dec, 14, 2026: only run new port check when Transfer LCP / NAP reassignment is active
-    final changedPlantPort = _isTransferLcpNapCategory(_repairCategory) &&
+    // Gene - Dec, 15, 2026: check port availability for both Transfer LCP/NAP and Retain categories
+    final changedPlantPort = _showsPlantReassignment(_repairCategory) &&
         currentNewPort.isNotEmpty &&
         (currentNewLcp != (_initialNewLcp?.trim() ?? '') ||
             currentNewNap != (_initialNewNap?.trim() ?? '') ||
@@ -1272,6 +1293,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         ? 'Resolved'
         : (_visitStatus == 'In Progress' ? 'In Progress' : order.supportStatus);
     */
+    /*
     // Gene - Dec, 14, 2026: handle Failed submission alongside Done and Rescheduled
     final now = DateTime.now();
     final isDone = _visitStatus == 'Done';
@@ -1284,6 +1306,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             : (isFailed && order.supportStatus.toLowerCase() == 'in progress'
                 ? 'Open'
                 : order.supportStatus));
+    */
+    // Gene - Dec, 15, 2026: SO form submission always completes as Done/Resolved
+    final now = DateTime.now();
+    const nextSupportStatus = 'Resolved';
     final parsedCharge =
         double.tryParse(_serviceChargeController.text.trim()) ??
             order.serviceCharge;
@@ -1295,27 +1321,6 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             order.visitBy ??
             'Technician');
     /*
-    final resolvedStart = normalizeTimingTimestamp(order.startTimestamp) ??
-        _reportStartedAt.toUtc();
-    DateTime? resolvedStop = order.stopTimestamp;
-    if (isDone || isReschedule) {
-      var end = now.toUtc();
-      if (!end.isAfter(resolvedStart)) {
-        end = resolvedStart.add(const Duration(seconds: 1));
-      }
-      resolvedStop = end;
-      ...
-    }
-    */
-    // Gene - Dec, 13, 2026: close active v2 work clock session when completing/rescheduling without mutating service_orders timing columns
-    /*
-    if (isDone || isReschedule) {
-      await widget.signals.finishOrder(
-        order,
-        pauseReason: isReschedule ? 'Rescheduled' : 'Completed',
-      );
-    }
-    */
     // Gene - Dec, 14, 2026: stop active work clock when closing SO as Failed too
     if (isDone || isReschedule || isFailed) {
       await widget.signals.finishOrder(
@@ -1330,10 +1335,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             : null,
       );
     }
+    */
+    await widget.signals.finishOrder(
+      order,
+      pauseReason: WorkClockPauseReasons.completed,
+    );
 
     final updated = order.copyWith(
       supportStatus: nextSupportStatus,
+      /*
       visitStatus: isReschedule ? 'Rescheduled' : _visitStatus,
+      */
+      visitStatus: 'Done',
       visitBy: resolvedVisitBy,
       visitWith:
           _visitWith?.trim().isNotEmpty == true ? _visitWith!.trim() : '',
@@ -1399,12 +1412,6 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           /*
-          content: Text(
-            isDone
-                ? 'Service Order marked as Completed!'
-                : 'Repair report saved and queued for sync.',
-          ),
-          */
           // Gene - Dec, 14, 2026: show clear Failed snackbar copy
           content: Text(
             isDone
@@ -1413,6 +1420,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ? 'Service Order marked as Failed. It now appears in History.'
                     : 'Repair report saved and queued for sync.'),
           ),
+          */
+          content: const Text('Service Order marked as Completed!'),
           backgroundColor: AppTheme.success,
         ),
       );
@@ -1933,6 +1942,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       _signatureController,
                     ]),
                     builder: (context, _) {
+                      /*
                       final doneSelected = _visitStatus == 'Done';
                       final summary = doneSelected
                           ? _missingCompletionBarSummary(order)
@@ -1953,6 +1963,20 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                                 ? 'All required fields answered · ready to complete'
                                 : 'Missing: $summary')
                             : null,
+                        onPressed:
+                            _isSubmitting ? null : () => _handleSubmit(order),
+                      );
+                      */
+                      // Gene - Dec, 15, 2026: bottom bar always completes SO now that Visit Status chips are removed
+                      final summary = _missingCompletionBarSummary(order);
+                      return StickyActionBar(
+                        label: _isSubmitting
+                            ? 'Saving…'
+                            : 'Complete service order',
+                        icon: Icons.check_circle_rounded,
+                        why: summary == null
+                            ? 'All required fields answered · ready to complete'
+                            : 'Missing: $summary',
                         onPressed:
                             _isSubmitting ? null : () => _handleSubmit(order),
                       );
@@ -2251,8 +2275,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   ),
                   const SizedBox(height: 16),
 
+                  /*
                   // Gene - Dec, 14, 2026: show Hardware Swap / Pullout card only when repair category is Change Modem
                   if (_isChangeModemCategory(_repairCategory)) ...[
+                  */
+                  // Gene - Dec, 15, 2026: show new modem card for Change Modem and Retain categories
+                  if (_showsNewModemFields(_repairCategory)) ...[
                     IgnorePointer(
                       ignoring: !canEdit,
                       child: Opacity(
@@ -3465,11 +3493,25 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }) async {
     if (widget.readOnly || !order.isWorkUnlocked) return;
     final messenger = ScaffoldMessenger.of(context);
+    /*
     final change = await ServiceOrderStatusChangeSheet.show(
       context,
       currentVisitStatus: order.visitStatus ?? order.supportStatus,
       currentRemarks: order.visitRemarks,
       initialVisitStatus: initialVisitStatus,
+    );
+    if (change == null || !mounted) return;
+    */
+    // Gene - Dec, 15, 2026: pass Who Visited defaults and technician list to SO status sheet
+    final change = await ServiceOrderStatusChangeSheet.show(
+      context,
+      currentVisitStatus: order.visitStatus ?? order.supportStatus,
+      currentRemarks: order.visitRemarks,
+      initialVisitStatus: initialVisitStatus,
+      currentVisitBy: _visitBy ?? order.visitBy,
+      defaultVisitBy: AuthSignals.instance.currentUser.value?.fullName ??
+          widget.signals.technicianEmail.value,
+      technicians: _availableTechnicians,
     );
     if (change == null || !mounted) return;
 
@@ -3490,9 +3532,17 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       if (confirmed != true || !mounted) return;
     }
 
+    /*
     final ok = await widget.signals.changeOrderStatus(
       order,
       visitStatus: change.visitStatus,
+      visitRemarks: change.visitRemarks,
+    );
+    */
+    final ok = await widget.signals.changeOrderStatus(
+      order,
+      visitStatus: change.visitStatus,
+      visitBy: change.visitBy,
       visitRemarks: change.visitRemarks,
     );
     if (!mounted) return;
@@ -3512,6 +3562,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     try {
       setState(() {
         _visitStatus = _normalizeVisitStatus(change.visitStatus);
+        if (change.visitBy?.trim().isNotEmpty == true) {
+          _visitBy = change.visitBy!.trim();
+        }
         if (change.visitRemarks?.trim().isNotEmpty == true) {
           _remarksController.text = change.visitRemarks!.trim();
         }
@@ -4068,6 +4121,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 ),
               ],
             ),
+            /*
             const SizedBox(height: 12),
             Text(
               'Visit Status',
@@ -4095,6 +4149,27 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 14),
+            */
+            // Gene - Dec, 15, 2026: show Concern in its own read-only field separate from Repair Category, and drop redundant Visit Status chips
+            const SizedBox(height: 12),
+            InputDecorator(
+              key: const ValueKey('service_order_concern_field'),
+              decoration: const InputDecoration(
+                labelText: 'Concern',
+                prefixIcon: Icon(Icons.report_problem_outlined, size: 20),
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              ),
+              child: Text(
+                order.concern.trim().isNotEmpty
+                    ? order.concern.trim()
+                    : 'Unspecified',
+                style: context.text.bodyMedium!.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             PickerField(
               key: const ValueKey('service_order_repair_category_field'),
               label: 'Repair Category',
@@ -4117,22 +4192,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 );
                 if (picked != null && mounted) {
                   /*
-                  setState(() {
-                    _repairCategory = picked;
-                    final lower = picked.toLowerCase();
-                    if (lower.contains('transfer') ||
-                        lower.contains('relocat') ||
-                        lower.contains('vlan') ||
-                        lower.contains('migrat')) {
-                      _plantReassignmentExpanded = true;
-                    }
-                  });
-                  */
                   // Gene - Dec, 14, 2026: auto-expand reassignment and refresh ports only for Transfer LCP / NAP
                   setState(() {
                     _repairCategory = picked;
                     _plantReassignmentExpanded =
                         _isTransferLcpNapCategory(picked);
+                  });
+                  */
+                  // Gene - Dec, 15, 2026: expand plant reassignment for Transfer LCP/NAP and Retain
+                  setState(() {
+                    _repairCategory = picked;
+                    _plantReassignmentExpanded =
+                        _showsPlantReassignment(picked);
                   });
                   if (_plantReassignmentExpanded) {
                     unawaited(_portService.refreshUsedPorts());
@@ -4267,8 +4338,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 ),
               ),
             ],
+            /*
             // Gene - Dec, 14, 2026: show Plant / Plan Reassignment section only for Transfer LCP / NAP
             if (_isTransferLcpNapCategory(_repairCategory)) ...[
+            */
+            // Gene - Dec, 15, 2026: show Plant / Plan Reassignment for Transfer LCP/NAP and Retain
+            if (_showsPlantReassignment(_repairCategory)) ...[
             const SizedBox(height: 12),
             Container(
               decoration: BoxDecoration(
@@ -4793,8 +4868,13 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     );
   }
 
+  /*
   // Gene - Dec, 14, 2026: keep Hardware Swap / Pullout fields in dedicated card shown only for Change Modem
   Widget _buildHardwareSwapCard(ServiceOrderDto order, bool isDark) {
+  */
+  // Gene - Dec, 15, 2026: show new modem serial and model for Retain without old pullout fields
+  Widget _buildHardwareSwapCard(ServiceOrderDto order, bool isDark) {
+    final isRetain = _isRetainCategory(_repairCategory);
     return Card(
       key: const ValueKey('service_order_hardware_swap_card'),
       child: Padding(
@@ -4808,31 +4888,34 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     size: 20, color: AppTheme.primary),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Hardware Swap / Pullout',
+                  child: Text(
+                      isRetain ? 'New Modem Details' : 'Hardware Swap / Pullout',
                       style: context.text.titleMedium),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _pulloutSnController,
-              style: const TextStyle(fontFamily: 'JetBrains Mono'),
-              decoration: InputDecoration(
-                labelText: 'Pullout Modem Serial Number (Old)',
-                prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
-                suffixIcon: IconButton(
-                  key: const ValueKey('scan_pullout_serial_button'),
-                  tooltip: 'Scan Old Modem Serial',
-                  icon: const Icon(
-                    Icons.qr_code_scanner_rounded,
-                    color: AppTheme.primary,
-                    size: 22,
+            if (!isRetain) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _pulloutSnController,
+                style: const TextStyle(fontFamily: 'JetBrains Mono'),
+                decoration: InputDecoration(
+                  labelText: 'Pullout Modem Serial Number (Old)',
+                  prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
+                  suffixIcon: IconButton(
+                    key: const ValueKey('scan_pullout_serial_button'),
+                    tooltip: 'Scan Old Modem Serial',
+                    icon: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: AppTheme.primary,
+                      size: 22,
+                    ),
+                    onPressed: () => _handleScanSerial(_pulloutSnController),
                   ),
-                  onPressed: () => _handleScanSerial(_pulloutSnController),
+                  hintText: 'e.g. HWTC991823 or ZTE88301',
                 ),
-                hintText: 'e.g. HWTC991823 or ZTE88301',
               ),
-            ),
+            ],
             const SizedBox(height: 12),
             TextFormField(
               controller: _newSnController,
@@ -4875,7 +4958,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 }
               },
             ),
-            if (!_isPulloutCategory(_repairCategory)) ...[
+            if (!isRetain && !_isPulloutCategory(_repairCategory)) ...[
               const SizedBox(height: 12),
               TextFormField(
                 key: const ValueKey('pullout_remarks_field'),

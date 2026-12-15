@@ -194,8 +194,12 @@ void main() {
     // Gene - Oct 13, 2026: Expect 4 of 4 photos now that unneeded photo proofs are removed.
     expect(find.textContaining('4 of 4 photos'), findsOneWidget);
     */
+    /*
     // Gene - Dec, 14, 2026: expect 3 of 3 photos after dropping Signed Contract
     expect(find.textContaining('3 of 3 photos'), findsOneWidget);
+    */
+    // Gene - Dec, 15, 2026: expect 4 of 4 required photos (Set Up, Box Reading, Router Reading, Port Label)
+    expect(find.textContaining('4 of 4 photos'), findsOneWidget);
     expect(find.textContaining('signature'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -367,6 +371,7 @@ void main() {
     expect(PortTileGrid.tileLabel('Spare'), 'Spare');
   });
 
+  /*
   // Gene - Dec, 14, 2026: check JO report hides Signed Contract and finishes step 3 at 3 photos
   testWidgets(
       'photo proofs exclude Signed Contract and complete Step 3 at 3 of 3',
@@ -374,6 +379,40 @@ void main() {
     expect(
       JobPhoto.reportPhotos,
       [JobPhoto.setup, JobPhoto.boxReading, JobPhoto.routerReading],
+    );
+    ...
+    expect(find.text('3 / 3'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+          (w) => w is StepHeader && w.number == 3 && w.done),
+      findsOneWidget,
+    );
+    expect(find.textContaining('of 3 photos'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  */
+  // Gene - Dec, 15, 2026: check JO report includes Port Label (required) and Speed Test (optional) while keeping Signed Contract hidden
+  testWidgets(
+      'photo proofs include Port Label (required) and Speed Test (optional) while excluding Signed Contract',
+      (tester) async {
+    expect(
+      JobPhoto.reportPhotos,
+      [
+        JobPhoto.setup,
+        JobPhoto.boxReading,
+        JobPhoto.routerReading,
+        JobPhoto.portLabel,
+        JobPhoto.speedtest,
+      ],
+    );
+    expect(
+      JobPhoto.requiredReportPhotos,
+      [
+        JobPhoto.setup,
+        JobPhoto.boxReading,
+        JobPhoto.routerReading,
+        JobPhoto.portLabel,
+      ],
     );
 
     final samplePng = DataUrl.encode(
@@ -398,16 +437,18 @@ void main() {
     expect(find.byKey(const ValueKey(JobPhoto.setup)), findsOneWidget);
     expect(find.byKey(const ValueKey(JobPhoto.boxReading)), findsOneWidget);
     expect(find.byKey(const ValueKey(JobPhoto.routerReading)), findsOneWidget);
+    expect(find.byKey(const ValueKey(JobPhoto.portLabel)), findsOneWidget);
+    expect(find.byKey(const ValueKey(JobPhoto.speedtest)), findsOneWidget);
     expect(find.byKey(const ValueKey(JobPhoto.signedContract)), findsNothing);
     expect(find.text('Signed Contract'), findsNothing);
-    expect(find.text('0 / 3'), findsOneWidget);
+    expect(find.text('0 / 5'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
           (w) => w is StepHeader && w.number == 3 && w.done),
       findsNothing,
     );
 
-    for (final photo in JobPhoto.reportPhotos) {
+    for (final photo in JobPhoto.requiredReportPhotos) {
       final tile = find.byKey(ValueKey(photo));
       await tester.scrollUntilVisible(tile, 200, scrollable: scrollable());
       await tester.tap(tile);
@@ -416,14 +457,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(report.attachedPhotoCount.value, 3);
-    expect(find.text('3 / 3'), findsOneWidget);
+    expect(report.attachedPhotoCount.value, 4);
+    expect(find.text('4 / 5'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
           (w) => w is StepHeader && w.number == 3 && w.done),
       findsOneWidget,
     );
-    expect(find.textContaining('of 3 photos'), findsNothing);
+    expect(find.textContaining('of 4 photos'), findsNothing);
+
+    final speedTile = find.byKey(const ValueKey(JobPhoto.speedtest));
+    await tester.scrollUntilVisible(speedTile, 200, scrollable: scrollable());
+    await tester.tap(speedTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Take photo with GPS'));
+    await tester.pumpAndSettle();
+    expect(report.attachedPhotoCount.value, 5);
+    expect(find.text('5 / 5'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

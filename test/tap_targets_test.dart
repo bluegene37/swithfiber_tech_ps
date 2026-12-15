@@ -90,6 +90,8 @@ void main() {
         setupImage: _signature,
         boxReadingImage: _signature,
         routerReadingImage: _signature,
+        // Gene - Dec, 15, 2026: include required Port Label photo in seeded JO
+        portLabelImage: _signature,
         clientSignature: _signature,
         modemRouterSN: 'HWTC7',
         isSynced: true,
@@ -190,6 +192,8 @@ void main() {
         setupImage: _signature,
         boxReadingImage: _signature,
         routerReadingImage: _signature,
+        // Gene - Dec, 15, 2026: include required Port Label photo in seeded JO
+        portLabelImage: _signature,
         clientSignature: _signature,
         modemRouterSN: 'HWTC7',
         isSynced: true,

@@ -237,6 +237,8 @@ class JobRepository {
     var box = baseDto?.boxReadingImage;
     var router = baseDto?.routerReadingImage;
     var portLabel = baseDto?.portLabelImage;
+    // Gene - Dec, 15, 2026: overlay pending speedtest_image attachments on JO images
+    var speedtest = baseDto?.speedtestImage;
     var house = baseDto?.houseFront;
 
     Future<JobOrderImageFileDto?> decodeAttachment(
@@ -283,12 +285,16 @@ class JobRepository {
         case 'port_label_image':
           portLabel = att.deleteFlag ? null : (overrideFile ?? portLabel);
           break;
+        case 'speedtest_image':
+          speedtest = att.deleteFlag ? null : (overrideFile ?? speedtest);
+          break;
         case 'house_front':
           house = att.deleteFlag ? null : (overrideFile ?? house);
           break;
       }
     }
 
+    /*
     return JobOrderImagesDto(
       setupImage: setup,
       clientSignature: sig,
@@ -297,6 +303,18 @@ class JobRepository {
       routerReadingImage: router,
       portLabelImage: portLabel,
       houseFront: house,
+    );
+    */
+    return JobOrderImagesDto(
+      setupImage: setup,
+      clientSignature: sig,
+      signedContractImage: contract,
+      boxReadingImage: box,
+      routerReadingImage: router,
+      portLabelImage: portLabel,
+      speedtestImage: speedtest,
+      houseFront: house,
+      installationLandmark: baseDto?.installationLandmark,
     );
   }
 
@@ -1677,6 +1695,9 @@ class JobRepository {
       await stageSlot('setup_image', setupImage, existing?.setupImage);
       await stageSlot(
           'port_label_image', portLabelImage, existing?.portLabelImage);
+      // Gene - Dec, 15, 2026: queue speedtest_image as a pending attachment on JO report save
+      await stageSlot(
+          'speedtest_image', speedtestImage, existing?.speedtestImage);
       await stageSlot('signed_contract_image', signedContractImage,
           existing?.signedContractImage);
       await stageSlot('house_front', houseFront, existing?.houseFront);

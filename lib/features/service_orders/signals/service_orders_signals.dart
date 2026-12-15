@@ -2342,9 +2342,18 @@ class ServiceOrdersSignals {
   }
   */
   // Gene - Dec, 14, 2026: close active v2 clock and persist reason for Failed as well as Rescheduled
+  /*
   Future<bool> changeOrderStatus(
     ServiceOrderDto order, {
     required String visitStatus,
+    String? visitRemarks,
+  }) async {
+  */
+  // Gene - Dec, 15, 2026: accept visitBy when changing SO status to Rescheduled or Failed
+  Future<bool> changeOrderStatus(
+    ServiceOrderDto order, {
+    required String visitStatus,
+    String? visitBy,
     String? visitRemarks,
   }) async {
     if (order.isHistory || order.isRescheduled) {
@@ -2374,11 +2383,15 @@ class ServiceOrdersSignals {
     }
 
     final cleanRemarks = visitRemarks?.trim();
+    final cleanVisitBy = visitBy?.trim();
     final nextVisitStatus = isReschedule
         ? 'Rescheduled'
         : (isFailed ? 'Failed' : normalized);
     final updated = order.copyWith(
       visitStatus: nextVisitStatus,
+      visitBy: closesWork && cleanVisitBy != null && cleanVisitBy.isNotEmpty
+          ? cleanVisitBy
+          : order.visitBy,
       visitRemarks: closesWork
           ? (cleanRemarks != null && cleanRemarks.isNotEmpty
               ? cleanRemarks

@@ -99,6 +99,9 @@ JobOrderDto _completeJobDto({
   String? setupImage,
   String? boxReadingImage,
   String? routerReadingImage,
+  // Gene - Dec, 15, 2026: include portLabelImage and optional speedtestImage in JO helper
+  String? portLabelImage,
+  String? speedtestImage,
   String? clientSignature,
   String onsiteStatus = 'Done',
   DateTime? startTimeStamp,
@@ -123,6 +126,8 @@ JobOrderDto _completeJobDto({
       setupImage: setupImage ?? _samplePngDataUrl,
       boxReadingImage: boxReadingImage ?? _samplePngDataUrl,
       routerReadingImage: routerReadingImage ?? _samplePngDataUrl,
+      portLabelImage: portLabelImage ?? _samplePngDataUrl,
+      speedtestImage: speedtestImage,
       clientSignature: clientSignature ?? _samplePngDataUrl,
       startTimeStamp: startTimeStamp,
       endTimeStamp: endTimeStamp,
@@ -223,6 +228,7 @@ void main() {
         ['Modem / ONT Serial Number'],
       );
 
+      /*
       final missingPhotos = _completeJobDto(
         onsiteStatus: 'Scheduled',
         setupImage: '',
@@ -236,6 +242,27 @@ void main() {
           'Set Up photo',
           'Box Reading photo',
           'Router Reading photo',
+          'Customer Signature',
+        ],
+      );
+      */
+      // Gene - Dec, 15, 2026: require Port Label photo while keeping Speed Test optional
+      final missingPhotos = _completeJobDto(
+        onsiteStatus: 'Scheduled',
+        setupImage: '',
+        boxReadingImage: '',
+        routerReadingImage: '',
+        portLabelImage: '',
+        speedtestImage: '',
+        clientSignature: '',
+      );
+      expect(
+        missingPhotos.missingCompletionFields(),
+        [
+          'Set Up photo',
+          'Box Reading photo',
+          'Router Reading photo',
+          'Port Label photo',
           'Customer Signature',
         ],
       );
@@ -337,6 +364,7 @@ void main() {
       ScaffoldMessenger.of(tester.element(find.byType(CreateReportScreen)))
           .clearSnackBars();
 
+      /*
       // Supply NAP Box, leave 3 photos missing -> blocked on photos.
       reportSignals.nap.value = 'NAP 001';
       await tester.pump();
@@ -359,6 +387,29 @@ void main() {
         ..setPhoto(JobPhoto.setup, _samplePngDataUrl)
         ..setPhoto(JobPhoto.boxReading, _samplePngDataUrl)
         ..setPhoto(JobPhoto.routerReading, _samplePngDataUrl);
+      */
+      // Gene - Dec, 15, 2026: require Port Label alongside Set Up, Box Reading, and Router Reading while Speed Test stays optional
+      reportSignals.nap.value = 'NAP 001';
+      await tester.pump();
+      await tester.tap(find.text('Save report'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text(
+          'Missing required photos: Set Up, Box Reading, Router Reading, Port Label.',
+        ),
+        findsOneWidget,
+      );
+      expect(popped, isFalse);
+
+      ScaffoldMessenger.of(tester.element(find.byType(CreateReportScreen)))
+          .clearSnackBars();
+
+      reportSignals
+        ..setPhoto(JobPhoto.setup, _samplePngDataUrl)
+        ..setPhoto(JobPhoto.boxReading, _samplePngDataUrl)
+        ..setPhoto(JobPhoto.routerReading, _samplePngDataUrl)
+        ..setPhoto(JobPhoto.portLabel, _samplePngDataUrl);
       await tester.pump();
       await tester.tap(find.text('Save report'));
       await tester.pump();
@@ -651,6 +702,7 @@ void main() {
       expect(api.updatedOrders.containsKey(401), isFalse);
       expect(soSignals.activeStartedOrder.value?.id, 401);
 
+      /*
       // Switching to In Progress still lets tech save partial report without Done fields.
       final scroller = find.byType(Scrollable).first;
       final inProgressChip = find.byKey(
@@ -670,6 +722,26 @@ void main() {
         await tester.pump();
       }
       expect(api.updatedOrders[401]?['visitStatus'], 'In Progress');
+      */
+      // Gene - Dec, 15, 2026: verify Visit Status chips are gone and Concern is shown separately from blank Repair Category
+      final scroller = find.byType(Scrollable).first;
+      final concernField =
+          find.byKey(const ValueKey('service_order_concern_field'));
+      await tester.scrollUntilVisible(concernField, 250, scrollable: scroller);
+      expect(concernField, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_in_progress')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_done')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_failed')),
+        findsNothing,
+      );
+      expect(find.text('Save repair report'), findsNothing);
 
       /*
       // Now test SO 402 with required fields filled except House Front photo (Speed Test left blank):

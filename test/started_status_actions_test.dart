@@ -735,6 +735,7 @@ void main() {
       await tester.tap(soResched);
       await tester.pumpAndSettle();
       expect(find.byType(ServiceOrderStatusChangeSheet), findsOneWidget);
+      /*
       final soSaveBtn = find.byKey(const ValueKey('so_status_change_save'));
       expect(tester.widget<ElevatedButton>(soSaveBtn).onPressed, isNull);
 
@@ -744,6 +745,31 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(badWeatherReason);
       await tester.pumpAndSettle();
+      await tester.tap(soSaveBtn);
+      */
+      // Gene - Dec, 15, 2026: verify Status Remarks is replaced by Who Visited and Onsite Remarks on Reschedule
+      expect(find.byKey(const ValueKey('so_status_remarks_field')),
+          findsNothing);
+      final visitBy301 = find.byKey(const ValueKey('so_status_visit_by_field'));
+      final onsite301 =
+          find.byKey(const ValueKey('so_status_onsite_remarks_field'));
+      expect(visitBy301, findsOneWidget);
+      expect(onsite301, findsOneWidget);
+      final soSaveBtn = find.byKey(const ValueKey('so_status_change_save'));
+      expect(tester.widget<ElevatedButton>(soSaveBtn).onPressed, isNull);
+
+      await tester.ensureVisible(visitBy301);
+      await tester.pumpAndSettle();
+      await tester.tap(visitBy301);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dave Dimacali').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(onsite301);
+      await tester.pumpAndSettle();
+      await tester.enterText(onsite301, 'Heavy rain onsite');
+      await tester.pumpAndSettle();
+      expect(tester.widget<ElevatedButton>(soSaveBtn).onPressed, isNotNull);
       await tester.tap(soSaveBtn);
       /*
       await _pumpUntil(
@@ -779,7 +805,11 @@ void main() {
       final saved301 =
           await tester.runAsync(() => db.serviceOrdersDao.getOrderById(301));
       expect(saved301!.isRescheduled, isTrue);
+      /*
       expect(saved301.visitRemarks, 'Bad Weather');
+      */
+      expect(saved301.visitBy, 'Dave Dimacali');
+      expect(saved301.visitRemarks, 'Heavy rain onsite');
       expect(find.byKey(const ValueKey('service_order_start_button_302')),
           findsOneWidget);
 
@@ -813,11 +843,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(
           find.byKey(const ValueKey('so_status_option_failed')), findsOneWidget);
+      /*
       final wrongAddressReason =
           find.byKey(const ValueKey('so_status_reason_Wrong address'));
       await tester.ensureVisible(wrongAddressReason);
       await tester.pumpAndSettle();
       await tester.tap(wrongAddressReason);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('so_status_change_save')));
+      await tester.pumpAndSettle();
+      */
+      expect(find.byKey(const ValueKey('so_status_remarks_field')),
+          findsNothing);
+      final onsite302 =
+          find.byKey(const ValueKey('so_status_onsite_remarks_field'));
+      await tester.ensureVisible(onsite302);
+      await tester.pumpAndSettle();
+      await tester.enterText(onsite302, 'Subscriber unreachable');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('so_status_change_save')));
       await tester.pumpAndSettle();
@@ -859,7 +901,11 @@ void main() {
       final saved302 =
           await tester.runAsync(() => db.serviceOrdersDao.getOrderById(302));
       expect(saved302!.visitStatus, 'Failed');
+      /*
       expect(saved302.visitRemarks, 'Wrong address');
+      */
+      expect(saved302.visitBy, 'Tech Example');
+      expect(saved302.visitRemarks, 'Subscriber unreachable');
       expect(saved302.supportStatus, isNot('Resolved'));
       expect(saved302.isHistory, isTrue);
       expect(saved302.isFailedOrCancelled, isTrue);
@@ -931,11 +977,19 @@ void main() {
           .byKey(const ValueKey('service_order_detail_reschedule_button_303'));
       final detailFailed =
           find.byKey(const ValueKey('service_order_detail_failed_button_303'));
+      // Gene - Dec, 15, 2026: scroll quick action buttons into view when sticky bar adds missing-fields summary
+      await tester.scrollUntilVisible(
+        detailResched,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(detailResched, findsOneWidget);
       expect(detailFailed, findsOneWidget);
       expect(tester.getSize(detailResched).height, greaterThanOrEqualTo(48));
       expect(tester.getSize(detailFailed).height, greaterThanOrEqualTo(48));
 
+      /*
       // Scroll to Visit Status chips and select Failed.
       final failedChip =
           find.byKey(const ValueKey('service_order_visit_status_failed'));
@@ -953,6 +1007,31 @@ void main() {
       await tester.tap(failedChip);
       await tester.pump();
       expect(find.text('Mark service order Failed'), findsOneWidget);
+      */
+      // Gene - Dec, 15, 2026: verify Visit Status chips are removed while detail Failed button opens Who Visited + Onsite Remarks sheet
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_failed')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_visit_status_done')),
+        findsNothing,
+      );
+      await tester.tap(detailFailed);
+      await tester.pumpAndSettle();
+      expect(find.byType(ServiceOrderStatusChangeSheet), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('so_status_visit_by_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('so_status_onsite_remarks_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('so_status_remarks_field')),
+        findsNothing,
+      );
     });
   });
 
@@ -1036,6 +1115,28 @@ void main() {
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 250));
           }
+          // Gene - Dec, 15, 2026: verify SO status sheet with Who Visited and Onsite Remarks has zero overflow at 200% scale + keyboard insets
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: const MediaQuery(
+                data: MediaQueryData(
+                  size: Size(375, 812),
+                  textScaler: TextScaler.linear(2.0),
+                  viewInsets: EdgeInsets.only(bottom: 260),
+                ),
+                child: Scaffold(
+                  body: ServiceOrderStatusChangeSheet(
+                    currentVisitStatus: 'In Progress',
+                    initialVisitStatus: 'Rescheduled',
+                    currentVisitBy: 'Dave Dimacali',
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
         } finally {
           FlutterError.onError = origOnError;
         }

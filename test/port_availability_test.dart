@@ -738,13 +738,14 @@ void main() {
         ..routerSerial.value = 'SN-501'
         ..setSignature('data:image/png;base64,abc');
       */
-      // Gene - Dec, 14, 2026: attach required 3 photos so Save report reaches occupied-port check
+      // Gene - Dec, 15, 2026: attach required 4 photos (including Port Label) so Save report reaches occupied-port check
       final rep = ReportSignals()
         ..setJobOrder(job)
         ..routerSerial.value = 'SN-501'
         ..setPhoto(JobPhoto.setup, validPngDataUrl)
         ..setPhoto(JobPhoto.boxReading, validPngDataUrl)
         ..setPhoto(JobPhoto.routerReading, validPngDataUrl)
+        ..setPhoto(JobPhoto.portLabel, validPngDataUrl)
         ..setSignature(validPngDataUrl);
 
       var submitted = false;

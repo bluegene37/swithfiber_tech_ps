@@ -604,13 +604,14 @@ void main() {
                   ..routerSerial.value = 'HWTC21'
                   ..setSignature(_pngSignature);
                 */
-                // Gene - Dec, 14, 2026: attach 3 required photos so Save report completes
+                // Gene - Dec, 15, 2026: attach 4 required photos (including Port Label) so Save report completes
                 final rep = ReportSignals()
                   ..setJobOrder(job)
                   ..routerSerial.value = 'HWTC21'
                   ..setPhoto(JobPhoto.setup, _pngSignature)
                   ..setPhoto(JobPhoto.boxReading, _pngSignature)
                   ..setPhoto(JobPhoto.routerReading, _pngSignature)
+                  ..setPhoto(JobPhoto.portLabel, _pngSignature)
                   ..setSignature(_pngSignature);
                 Navigator.of(ctx).push(
                   MaterialPageRoute(

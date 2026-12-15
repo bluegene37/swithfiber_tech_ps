@@ -465,6 +465,19 @@ class _JobSitePhotosCardState extends State<JobSitePhotosCard>
         serverFile: _sitePhotos?.boxReadingImage,
         localValue: widget.job.boxReadingImage,
       ),
+      // Gene - Dec, 15, 2026: include Port Label and Speed Test in JO site photos card
+      makeItem(
+        label: 'Port Label',
+        icon: Icons.label_rounded,
+        serverFile: _sitePhotos?.portLabelImage,
+        localValue: widget.job.portLabelImage,
+      ),
+      makeItem(
+        label: 'Speed Test',
+        icon: Icons.network_check_rounded,
+        serverFile: _sitePhotos?.speedtestImage,
+        localValue: widget.job.speedtestImage,
+      ),
       makeItem(
         label: 'Signed Contract',
         icon: CupertinoIcons.doc_text_fill,
