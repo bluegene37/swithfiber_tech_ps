@@ -91,6 +91,12 @@ on:
         required: false
         default: ''
         type: string
+      # Gene - Dec, 18, 2026: default TestFlight version to 1.0.4 (set to pubspec to read pubspec.yaml)
+      ios_version_name:
+        description: 'iOS TestFlight version name (defaults to 1.0.4; use pubspec to read pubspec.yaml)'
+        required: false
+        default: '1.0.4'
+        type: string
 
 permissions:
   contents: write
@@ -472,22 +478,51 @@ jobs:
       #       fi
       #     fi
       #     echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+      # - name: Resolve build parameters
+      #   id: params
+      #   run: |
+      #     BUILD_NUM="${{ inputs.build_number }}"
+      #     if [ -z "$BUILD_NUM" ]; then
+      #       PUBSPEC_BUILD=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -s -f2)
+      #       BASE_BUILD="${PUBSPEC_BUILD:-0}"
+      #       # Gene - Nov, 12, 2026: Raised minimum base build floor to 39 (above store build 38 from Release run #10) so Play Console Closed Testing never rejects a build for lower/duplicate versionCode.
+      #       # if [ "$BASE_BUILD" -lt 25 ]; then
+      #       #   BASE_BUILD=25
+      #       # fi
+      #       if [ "$BASE_BUILD" -lt 39 ]; then
+      #         BASE_BUILD=39
+      #       fi
+      #       BUILD_NUM=$(( BASE_BUILD + ${{ github.run_number }} ))
+      #     fi
+      #     echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+      # Gene - Dec, 18, 2026: keep TestFlight on 1.0.4 starting at build 139 on run 48 (91 + 48)
       - name: Resolve build parameters
         id: params
+        env:
+          INPUT_IOS_VERSION: ${{ inputs.ios_version_name }}
+          INPUT_BUILD_NUM: ${{ inputs.build_number }}
         run: |
-          BUILD_NUM="${{ inputs.build_number }}"
-          if [ -z "$BUILD_NUM" ]; then
-            PUBSPEC_BUILD=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -s -f2)
-            BASE_BUILD="${PUBSPEC_BUILD:-0}"
-            # Gene - Nov, 12, 2026: Raised minimum base build floor to 39 (above store build 38 from Release run #10) so Play Console Closed Testing never rejects a build for lower/duplicate versionCode.
-            # if [ "$BASE_BUILD" -lt 25 ]; then
-            #   BASE_BUILD=25
-            # fi
-            if [ "$BASE_BUILD" -lt 39 ]; then
-              BASE_BUILD=39
-            fi
-            BUILD_NUM=$(( BASE_BUILD + ${{ github.run_number }} ))
+          IOS_VERSION="$INPUT_IOS_VERSION"
+          if [ -z "$IOS_VERSION" ]; then
+            IOS_VERSION="1.0.4"
+          elif [ "$IOS_VERSION" = "pubspec" ]; then
+            IOS_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           fi
+          BUILD_NUM="$INPUT_BUILD_NUM"
+          if [ -z "$BUILD_NUM" ]; then
+            if [ "$IOS_VERSION" = "1.0.4" ]; then
+              # Run 46 uploaded 1.0.4+138; run 48 starts at 139.
+              BUILD_NUM=$(( 91 + ${{ github.run_number }} ))
+            else
+              PUBSPEC_BUILD=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -s -f2)
+              BASE_BUILD="${PUBSPEC_BUILD:-0}"
+              if [ "$BASE_BUILD" -lt 39 ]; then
+                BASE_BUILD=39
+              fi
+              BUILD_NUM=$(( BASE_BUILD + ${{ github.run_number }} ))
+            fi
+          fi
+          echo "version_name=$IOS_VERSION" >> "$GITHUB_OUTPUT"
           echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
 
       - name: Verify iOS signing & deployment secrets
@@ -662,7 +697,9 @@ jobs:
           STAGING_POWERSYNC_ENDPOINT: ${{ vars.STAGING_POWERSYNC_ENDPOINT || secrets.STAGING_POWERSYNC_ENDPOINT }}
           STAGING_POWERSYNC_GATEWAY_URL: ${{ vars.STAGING_POWERSYNC_GATEWAY_URL || secrets.STAGING_POWERSYNC_GATEWAY_URL }}
         run: |
-          VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          # Gene - Dec, 18, 2026: use resolved iOS version name instead of pubspec.yaml
+          # VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          VERSION_NAME="${{ steps.params.outputs.version_name }}"
           DART_DEFINES=()
           for var_name in API_BASE_URL POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_API_BASE_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
             val="${!var_name:-}"
