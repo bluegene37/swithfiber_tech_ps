@@ -6,6 +6,13 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-17
+
+### Added
+- **Inventory Management v2 (`My Van Stock`) & Order Material Deduction.** Added PowerSync v17 synced van balances, serialized ONT tracking, borrowed tools, SKU material pickers with dual-unit conversion on Job Order and Service Order completion reports, and automatic deduction/reversal syncing via `/api/powersync/upload`.
+- **Materials Transfer Form (MTF) Custody Workflow.** Added `team_transfer_forms` and `team_transfer_form_items` PowerSync streams, pending MTF banner in My Van Stock, and digital `SignaturePad` receipt sign-off with idempotent gateway acknowledgment.
+- **Technician GPS Tracking & Rescheduled Queue Updates.** Added adaptive background/foreground GPS location tracking with offline queue storage (`GpsTrackingService`), battery/telemetry reporting, Settings status controls, and refined Rescheduled order queue handling.
+
 ## [1.0.4] - 2026-12-13
 
 ### Added

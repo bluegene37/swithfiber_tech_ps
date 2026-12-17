@@ -1,4 +1,4 @@
-Closed testing update (v1.0.4+92):
-- Added Port Label (required) and Speed Test (optional) photos to JO completion reports.
-- Updated SO Rescheduled/Failed popup to capture Who Visited and Onsite Remarks only.
-- Separated SO Concern from Repair Category, removed redundant Visit Status chips, and added New LCP/NAP/Port + New Modem Serial fields for Retain.
+Closed testing update (v1.0.5+93):
+- Added My Van Stock inventory screen and SKU material deduction on JO/SO completion reports.
+- Added Materials Transfer Form (MTF) digital signature receipt sign-off with PowerSync v17 sync.
+- Added live technician GPS tracking and improved Rescheduled queue handling.

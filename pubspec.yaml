@@ -12,7 +12,9 @@ publish_to: 'none'
 # version: 1.0.4+90
 # Gene - Dec, 15, 2026: bump build to 92 for TestFlight and Closed Testing
 # version: 1.0.4+91
-version: 1.0.4+92
+# Gene - Dec, 17, 2026: bump to 1.0.5+93 for Inventory v2, MTF, and GPS Tracking release
+# version: 1.0.4+92
+version: 1.0.5+93
 
 environment:
   sdk: ^3.5.0
