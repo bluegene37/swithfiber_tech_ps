@@ -574,7 +574,7 @@ const Schema powerSyncReplicatedSchema = Schema([
   usedPortsTable,
 ]);
 */
-// Gene - Dec, 13, 2026: register v15 work_clock_sessions synced table for unified JO/SO work clocks
+// Gene - Dec, 17, 2026: PowerSync v17 adds team_transfer_forms and team_transfer_form_items synced MTF tables
 const Schema powerSyncSchema = Schema([
   jobOrdersTable,
   serviceOrdersTable,
@@ -602,6 +602,17 @@ const Schema powerSyncSchema = Schema([
   usersTable,
   usedPortsTable,
   workClockSessionsLocalTable,
+  teamStockBalancesLocalTable,
+  teamSerializedUnitsLocalTable,
+  teamBorrowedLogsLocalTable,
+  orderMaterialsLocalTable,
+  invCategoriesTable,
+  invItemsTable,
+  invLocationsTable,
+  invKitsTable,
+  invKitItemsTable,
+  teamTransferFormsLocalTable,
+  teamTransferFormItemsLocalTable,
 ]);
 
 const Schema powerSyncReplicatedSchema = Schema([
@@ -631,6 +642,17 @@ const Schema powerSyncReplicatedSchema = Schema([
   usersTable,
   usedPortsTable,
   workClockSessionsTable,
+  teamStockBalancesTable,
+  teamSerializedUnitsTable,
+  teamBorrowedLogsTable,
+  orderMaterialsTable,
+  invCategoriesTable,
+  invItemsTable,
+  invLocationsTable,
+  invKitsTable,
+  invKitItemsTable,
+  teamTransferFormsTable,
+  teamTransferFormItemsTable,
 ]);
 
 /// Returns [powerSyncReplicatedSchema] when PowerSync cloud sync is active,
@@ -1048,4 +1070,303 @@ const Table workClockSessionsTable = Table(
   'work_clock_sessions',
   _workClockSessionsColumns,
   indexes: _workClockSessionsIndexes,
+);
+
+// Gene - Dec, 17, 2026: PowerSync v16 synced field inventory & order material tables
+const List<Column> _teamStockBalancesColumns = [
+  Column.integer('location_id'),
+  Column.integer('team_id'),
+  Column.integer('item_id'),
+  Column.real('qty_on_hand_base'),
+  Column.real('qty_reserved_base'),
+  Column.real('total_stock_in_base'),
+  Column.text('last_movement_at_utc'),
+  Column.text('modified_at_utc'),
+];
+
+const List<Index> _teamStockBalancesIndexes = [
+  Index('idx_tsb_team_item', [
+    IndexedColumn('team_id'),
+    IndexedColumn('item_id'),
+  ]),
+  Index('idx_tsb_item', [IndexedColumn('item_id')]),
+];
+
+const Table teamStockBalancesLocalTable = Table.localOnly(
+  'team_stock_balances',
+  _teamStockBalancesColumns,
+  indexes: _teamStockBalancesIndexes,
+);
+
+const Table teamStockBalancesTable = Table(
+  'team_stock_balances',
+  _teamStockBalancesColumns,
+  indexes: _teamStockBalancesIndexes,
+);
+
+const List<Column> _teamSerializedUnitsColumns = [
+  Column.integer('item_id'),
+  Column.text('serial_number'),
+  Column.text('mac_address'),
+  Column.text('status'),
+  Column.integer('current_location_id'),
+  Column.integer('current_team_id'),
+  Column.text('account_no'),
+  Column.text('last_order_type'),
+  Column.integer('last_order_id'),
+  Column.text('issued_at_utc'),
+  Column.text('pulled_out_at_utc'),
+  Column.text('notes'),
+];
+
+const List<Index> _teamSerializedUnitsIndexes = [
+  Index('idx_tsu_sn', [IndexedColumn('serial_number')]),
+  Index('idx_tsu_team_status', [
+    IndexedColumn('current_team_id'),
+    IndexedColumn('status'),
+  ]),
+];
+
+const Table teamSerializedUnitsLocalTable = Table.localOnly(
+  'team_serialized_units',
+  _teamSerializedUnitsColumns,
+  indexes: _teamSerializedUnitsIndexes,
+);
+
+const Table teamSerializedUnitsTable = Table(
+  'team_serialized_units',
+  _teamSerializedUnitsColumns,
+  indexes: _teamSerializedUnitsIndexes,
+);
+
+const List<Column> _teamBorrowedLogsColumns = [
+  Column.integer('item_id'),
+  Column.text('asset_tag_or_serial'),
+  Column.integer('quantity'),
+  Column.integer('returned_quantity'),
+  Column.integer('borrower_team_id'),
+  Column.integer('borrower_user_id'),
+  Column.text('issued_at_utc'),
+  Column.text('expected_return_date'),
+  Column.text('status'),
+  Column.text('remarks'),
+];
+
+const List<Index> _teamBorrowedLogsIndexes = [
+  Index('idx_tbl_team_status', [
+    IndexedColumn('borrower_team_id'),
+    IndexedColumn('status'),
+  ]),
+];
+
+const Table teamBorrowedLogsLocalTable = Table.localOnly(
+  'team_borrowed_logs',
+  _teamBorrowedLogsColumns,
+  indexes: _teamBorrowedLogsIndexes,
+);
+
+const Table teamBorrowedLogsTable = Table(
+  'team_borrowed_logs',
+  _teamBorrowedLogsColumns,
+  indexes: _teamBorrowedLogsIndexes,
+);
+
+const List<Column> _orderMaterialsColumns = [
+  Column.integer('server_id'),
+  Column.text('entity_type'),
+  Column.integer('entity_id'),
+  Column.integer('item_id'),
+  Column.integer('location_id'),
+  Column.integer('team_id'),
+  Column.real('quantity_base'),
+  Column.real('quantity_input'),
+  Column.text('input_unit'),
+  Column.real('posted_quantity_base'),
+  Column.text('serial_number'),
+  Column.text('action_type'),
+  Column.text('status'),
+  Column.integer('has_variance'),
+  Column.integer('is_anomaly'),
+  Column.text('anomaly_reason'),
+  Column.text('remarks'),
+  Column.integer('recorded_by_user_id'),
+  Column.text('recorded_by_email'),
+  Column.text('source'),
+  Column.text('recorded_at_utc'),
+  Column.text('modified_at_utc'),
+];
+
+const List<Index> _orderMaterialsIndexes = [
+  Index('idx_om_entity', [
+    IndexedColumn('entity_type'),
+    IndexedColumn('entity_id'),
+  ]),
+  Index('idx_om_item', [IndexedColumn('item_id')]),
+];
+
+const Table orderMaterialsLocalTable = Table.localOnly(
+  'order_materials',
+  _orderMaterialsColumns,
+  indexes: _orderMaterialsIndexes,
+);
+
+const Table orderMaterialsTable = Table(
+  'order_materials',
+  _orderMaterialsColumns,
+  indexes: _orderMaterialsIndexes,
+);
+
+// Gene - Dec, 17, 2026: PowerSync v16 local-only lookup tables (14..18) populated via GET /api/sync/lookups
+const Table invCategoriesTable = Table.localOnly(
+  'inv_categories',
+  [
+    Column.text('code'),
+    Column.text('name'),
+    Column.text('description'),
+    Column.text('default_tracking_mode'),
+    Column.text('default_field_scope'),
+    Column.integer('sort_order'),
+    Column.integer('is_active'),
+  ],
+);
+
+const Table invItemsTable = Table.localOnly(
+  'inv_items',
+  [
+    Column.text('sku_code'),
+    Column.text('legacy_appsheet_row_id'),
+    Column.integer('category_id'),
+    Column.text('item_name'),
+    Column.text('item_description'),
+    Column.text('display_name'),
+    Column.text('tracking_mode'),
+    Column.text('field_scope'),
+    Column.text('stock_unit'),
+    Column.text('consume_unit'),
+    Column.real('conversion_factor'),
+    Column.real('reorder_level_base'),
+    Column.real('max_per_order_threshold'),
+    Column.integer('router_id'),
+    Column.text('image_url'),
+    Column.integer('is_active'),
+  ],
+  indexes: [
+    Index('idx_inv_items_mode_scope', [
+      IndexedColumn('tracking_mode'),
+      IndexedColumn('field_scope'),
+    ]),
+    Index('idx_inv_items_cat', [IndexedColumn('category_id')]),
+    Index('idx_inv_items_legacy', [IndexedColumn('legacy_appsheet_row_id')]),
+  ],
+);
+
+const Table invLocationsTable = Table.localOnly(
+  'inv_locations',
+  [
+    Column.text('code'),
+    Column.text('name'),
+    Column.text('location_type'),
+    Column.integer('team_id'),
+    Column.integer('allow_negative_on_field_usage'),
+    Column.integer('is_active'),
+  ],
+);
+
+const Table invKitsTable = Table.localOnly(
+  'inv_kits',
+  [
+    Column.text('code'),
+    Column.text('name'),
+    Column.text('kit_type'),
+    Column.text('description'),
+    Column.integer('is_active'),
+  ],
+);
+
+const Table invKitItemsTable = Table.localOnly(
+  'inv_kit_items',
+  [
+    Column.integer('kit_id'),
+    Column.integer('item_id'),
+    Column.real('default_quantity'),
+    Column.text('unit'),
+    Column.integer('sort_order'),
+  ],
+);
+
+// Gene - Dec, 17, 2026: PowerSync v17 synced Materials Transfer Form tables
+const List<Column> _teamTransferFormsColumns = [
+  Column.integer('server_id'),
+  Column.text('reference_no'),
+  Column.text('transfer_type'),
+  Column.text('status'),
+  Column.integer('from_location_id'),
+  Column.text('from_location_name'),
+  Column.integer('to_location_id'),
+  Column.text('to_location_name'),
+  Column.integer('team_id'),
+  Column.text('team_name'),
+  Column.text('destination_label'),
+  Column.text('transfer_date'),
+  Column.text('released_by_name'),
+  Column.text('released_at_utc'),
+  Column.integer('received_by_user_id'),
+  Column.text('received_by_name'),
+  Column.text('received_by_signature'),
+  Column.integer('has_received_signature'),
+  Column.text('received_at_utc'),
+  Column.text('remarks'),
+  Column.text('receipt_remarks'),
+  Column.text('modified_at_utc'),
+];
+
+const List<Index> _teamTransferFormsIndexes = [
+  Index('idx_ttf_team_status', [
+    IndexedColumn('team_id'),
+    IndexedColumn('status'),
+  ]),
+];
+
+const Table teamTransferFormsLocalTable = Table.localOnly(
+  'team_transfer_forms',
+  _teamTransferFormsColumns,
+  indexes: _teamTransferFormsIndexes,
+);
+
+const Table teamTransferFormsTable = Table(
+  'team_transfer_forms',
+  _teamTransferFormsColumns,
+  indexes: _teamTransferFormsIndexes,
+);
+
+const List<Column> _teamTransferFormItemsColumns = [
+  Column.integer('transfer_form_id'),
+  Column.text('transfer_uid'),
+  Column.integer('team_id'),
+  Column.integer('line_no'),
+  Column.integer('item_id'),
+  Column.text('item_sku_code'),
+  Column.text('item_display_name'),
+  Column.text('uom'),
+  Column.real('requested_qty'),
+  Column.real('actual_issued_qty'),
+  Column.real('actual_issued_base'),
+  Column.text('serial_numbers_json'),
+  Column.text('remarks'),
+];
+
+const List<Index> _teamTransferFormItemsIndexes = [
+  Index('idx_ttfi_uid', [IndexedColumn('transfer_uid')]),
+];
+
+const Table teamTransferFormItemsLocalTable = Table.localOnly(
+  'team_transfer_form_items',
+  _teamTransferFormItemsColumns,
+  indexes: _teamTransferFormItemsIndexes,
+);
+
+const Table teamTransferFormItemsTable = Table(
+  'team_transfer_form_items',
+  _teamTransferFormItemsColumns,
+  indexes: _teamTransferFormItemsIndexes,
 );

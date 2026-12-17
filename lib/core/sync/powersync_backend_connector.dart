@@ -965,6 +965,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         'lcp_nap_locations' => 'LCP_NAP',
         // Gene - Dec, 13, 2026: map work_clock_sessions sync errors cleanly
         'work_clock_sessions' => 'WORK_CLOCK',
+        // Gene - Dec, 17, 2026: map order_materials sync errors cleanly
+        'order_materials' => 'ORDER_MATERIAL',
         _ => table.toUpperCase(),
       };
 
@@ -976,6 +978,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       'lcp_nap_locations' => 'PLANT-$id',
       // Gene - Dec, 13, 2026: readable label for work_clock_sessions error logs
       'work_clock_sessions' => 'CLOCK-$id',
+      // Gene - Dec, 17, 2026: readable label for order_materials error logs
+      'order_materials' => 'MAT-$id',
       _ => '${entry.table}:$id',
     };
   }
@@ -1051,7 +1055,9 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     var bearerToken = await _resolveUploadBearerToken();
     final storage = PhotoStorageService.instance;
 
-    final workClockGroups = <String, _CoalescedWorkClockGroup>{};
+    final workClockGroups = <String, _CoalescedBatchGroup>{};
+    final orderMaterialGroups = <String, _CoalescedBatchGroup>{};
+    final transferFormGroups = <String, _CoalescedBatchGroup>{};
     final groups = <String, _CoalescedEntityGroup>{};
     for (final entry in batch.crud) {
       if (entry.table == 'work_clock_sessions') {
@@ -1059,30 +1065,20 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           // Gateway does not support DELETE on work_clock_sessions; cancel uses PATCH status=CANCELLED.
           continue;
         }
-        final group = workClockGroups.putIfAbsent(
-          entry.id,
-          () => _CoalescedWorkClockGroup(
-            rawId: entry.id,
-            firstClientId: entry.clientId,
-            lastClientId: entry.clientId,
-            representativeEntry: entry,
-          ),
-        );
-        group.lastClientId = entry.clientId;
-        group.representativeEntry = entry;
-        if (entry.op == UpdateType.put) {
-          group.hasPut = true;
+        _accumulateBatchGroup(workClockGroups, entry);
+        continue;
+      }
+
+      if (entry.table == 'order_materials') {
+        _accumulateBatchGroup(orderMaterialGroups, entry);
+        continue;
+      }
+
+      if (entry.table == 'team_transfer_forms') {
+        if (entry.op == UpdateType.delete) {
+          continue;
         }
-        final rawData = Map<String, dynamic>.from(entry.opData ?? const {});
-        for (final kv in rawData.entries) {
-          final key = kv.key;
-          final value = kv.value;
-          if (key == 'id') continue;
-          if (value == null && entry.op == UpdateType.put) continue;
-          if (value != null || entry.op == UpdateType.patch) {
-            group.dirtyData[key] = value;
-          }
-        }
+        _accumulateBatchGroup(transferFormGroups, entry);
         continue;
       }
 
@@ -1244,6 +1240,30 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         // Rethrown inside _sendEntityMultipartGroup, unreachable safeguard.
         return;
       }
+    }
+
+    // Gene - Dec, 17, 2026: upload coalesced v16 order_materials lines after JO/SO headers land
+    for (final omGroup in orderMaterialGroups.values) {
+      if (omGroup.hasPut && omGroup.hasDelete) {
+        // Created and removed offline before ever reaching the server.
+        continue;
+      }
+      await _sendOrderMaterialGroup(
+        database: database,
+        group: omGroup,
+        bearerToken: bearerToken,
+        onTokenRefreshed: (nextToken) => bearerToken = nextToken,
+      );
+    }
+
+    // Gene - Dec, 17, 2026: upload coalesced v17 team_transfer_forms receipt signatures
+    for (final tfGroup in transferFormGroups.values) {
+      await _sendTransferFormGroup(
+        database: database,
+        group: tfGroup,
+        bearerToken: bearerToken,
+        onTokenRefreshed: (nextToken) => bearerToken = nextToken,
+      );
     }
 
     /*
@@ -1566,19 +1586,107 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
   // Gene - Dec, 13, 2026: upload one coalesced work_clock_sessions group with non-blocking 409/403 conflict handling
   Future<_GroupUploadOutcome> _sendWorkClockGroup({
     required PowerSyncDatabase database,
-    required _CoalescedWorkClockGroup group,
+    required _CoalescedBatchGroup group,
+    required String bearerToken,
+    required void Function(String refreshedToken) onTokenRefreshed,
+  }) =>
+      _sendBatchTableGroup(
+        database: database,
+        table: 'work_clock_sessions',
+        idempotencyPrefix: 'wcs',
+        opName: group.hasPut ? 'PUT' : 'PATCH',
+        group: group,
+        bearerToken: bearerToken,
+        onTokenRefreshed: onTokenRefreshed,
+      );
+
+  // Gene - Dec, 17, 2026: upload one coalesced order_materials group via Gateway /api/powersync/upload
+  Future<_GroupUploadOutcome> _sendOrderMaterialGroup({
+    required PowerSyncDatabase database,
+    required _CoalescedBatchGroup group,
+    required String bearerToken,
+    required void Function(String refreshedToken) onTokenRefreshed,
+  }) {
+    final opName =
+        group.hasDelete ? 'DELETE' : (group.hasPut ? 'PUT' : 'PATCH');
+    return _sendBatchTableGroup(
+      database: database,
+      table: 'order_materials',
+      idempotencyPrefix: 'omat',
+      opName: opName,
+      group: group,
+      bearerToken: bearerToken,
+      onTokenRefreshed: onTokenRefreshed,
+    );
+  }
+
+  // Gene - Dec, 17, 2026: upload one coalesced team_transfer_forms group via Gateway /api/powersync/upload
+  Future<_GroupUploadOutcome> _sendTransferFormGroup({
+    required PowerSyncDatabase database,
+    required _CoalescedBatchGroup group,
+    required String bearerToken,
+    required void Function(String refreshedToken) onTokenRefreshed,
+  }) =>
+      _sendBatchTableGroup(
+        database: database,
+        table: 'team_transfer_forms',
+        idempotencyPrefix: 'mtf',
+        opName: group.hasPut ? 'PUT' : 'PATCH',
+        group: group,
+        bearerToken: bearerToken,
+        onTokenRefreshed: onTokenRefreshed,
+      );
+
+  static void _accumulateBatchGroup(
+    Map<String, _CoalescedBatchGroup> groups,
+    CrudEntry entry,
+  ) {
+    final group = groups.putIfAbsent(
+      entry.id,
+      () => _CoalescedBatchGroup(
+        rawId: entry.id,
+        firstClientId: entry.clientId,
+        lastClientId: entry.clientId,
+        representativeEntry: entry,
+      ),
+    );
+    group.lastClientId = entry.clientId;
+    group.representativeEntry = entry;
+    if (entry.op == UpdateType.put) {
+      group.hasPut = true;
+    } else if (entry.op == UpdateType.delete) {
+      group.hasDelete = true;
+      return;
+    }
+    final rawData = Map<String, dynamic>.from(entry.opData ?? const {});
+    for (final kv in rawData.entries) {
+      final key = kv.key;
+      final value = kv.value;
+      if (key == 'id') continue;
+      if (value == null && entry.op == UpdateType.put) continue;
+      if (value != null || entry.op == UpdateType.patch) {
+        group.dirtyData[key] = value;
+      }
+    }
+  }
+
+  Future<_GroupUploadOutcome> _sendBatchTableGroup({
+    required PowerSyncDatabase database,
+    required String table,
+    required String idempotencyPrefix,
+    required String opName,
+    required _CoalescedBatchGroup group,
     required String bearerToken,
     required void Function(String refreshedToken) onTokenRefreshed,
   }) async {
-    if (group.dirtyData.isEmpty && !group.hasPut) {
+    if (opName != 'DELETE' && group.dirtyData.isEmpty && !group.hasPut) {
       return _GroupUploadOutcome.succeeded;
     }
-    final opName = group.hasPut ? 'PUT' : 'PATCH';
     final idempotencyKey =
-        'wcs-${group.rawId}-${group.firstClientId}-${group.lastClientId}';
+        '$idempotencyPrefix-${group.rawId}-${group.firstClientId}-${group.lastClientId}';
     final operation = <String, dynamic>{
       'op': opName,
-      'table': 'work_clock_sessions',
+      'table': table,
       'id': group.rawId,
       'data': group.dirtyData,
       'clientRequestId': idempotencyKey,
@@ -1602,7 +1710,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         await execute(refreshed);
       }
       await _markTouchedResolved([
-        ('work_clock_sessions', int.tryParse('${group.dirtyData['entity_id'] ?? ''}') ?? 0),
+        (table, int.tryParse('${group.dirtyData['entity_id'] ?? ''}') ?? 0),
       ]);
       return _GroupUploadOutcome.succeeded;
     } on PowerSyncUploadException catch (e) {
@@ -1617,7 +1725,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
               'message': e.message,
             };
         await syncConflicts?.recordConflict(
-          entityType: 'work_clock_sessions',
+          entityType: table,
           entityId: group.rawId,
           reason: conflictReason,
           statusCode: e.statusCode ?? (e.isForbidden ? 403 : 409),
@@ -1626,11 +1734,9 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           localPayload: jsonEncode(group.dirtyData),
         );
         if (group.hasPut) {
-          // Drop unaccepted offline-only clock row so local UI reconciles cleanly;
-          // the resulting DELETE crud entry is skipped on upload.
           try {
             await database.execute(
-              'DELETE FROM work_clock_sessions WHERE id = ?',
+              'DELETE FROM $table WHERE id = ?',
               [group.rawId],
             );
           } catch (_) {}
@@ -1762,16 +1868,17 @@ class _CoalescedEntityGroup {
   });
 }
 
-// Gene - Dec, 13, 2026: coalesced offline mutations per work_clock_sessions UUID
-class _CoalescedWorkClockGroup {
+// Gene - Dec, 13, 2026: coalesced offline mutations per table UUID (work_clock_sessions & order_materials)
+class _CoalescedBatchGroup {
   final String rawId;
   final int firstClientId;
   int lastClientId;
   CrudEntry representativeEntry;
   bool hasPut = false;
+  bool hasDelete = false;
   final Map<String, dynamic> dirtyData = {};
 
-  _CoalescedWorkClockGroup({
+  _CoalescedBatchGroup({
     required this.rawId,
     required this.firstClientId,
     required this.lastClientId,

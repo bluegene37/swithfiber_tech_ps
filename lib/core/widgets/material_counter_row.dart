@@ -19,6 +19,8 @@ class MaterialCounterRow extends StatefulWidget {
   final String unit;
   final int count;
   final ValueChanged<int> onChanged;
+  final String? vanStockBadge;
+  final Color? vanStockColor;
 
   /// Widget keys for tests: the minus button, the field, the plus button.
   final Key? minusKey;
@@ -34,6 +36,8 @@ class MaterialCounterRow extends StatefulWidget {
     required this.unit,
     required this.count,
     required this.onChanged,
+    this.vanStockBadge,
+    this.vanStockColor,
     this.minusKey,
     this.fieldKey,
     this.plusKey,
@@ -103,7 +107,24 @@ class _MaterialCounterRowState extends State<MaterialCounterRow> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.name, style: context.text.titleSmall),
-              Text(widget.unit, style: context.text.labelSmall),
+              Wrap(
+                spacing: 8,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(widget.unit, style: context.text.labelSmall),
+                  if (widget.vanStockBadge != null &&
+                      widget.vanStockBadge!.trim().isNotEmpty)
+                    Text(
+                      widget.vanStockBadge!,
+                      style: context.text.labelSmall!.copyWith(
+                        color: widget.vanStockColor ??
+                            AppTheme.secondaryInkOf(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
         ),

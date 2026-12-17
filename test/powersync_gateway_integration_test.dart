@@ -264,8 +264,8 @@ void main() {
       // Gene - Dec, 13, 2026: added local-only used_ports table
       expect(powerSyncReplicatedSchema.tables.length, 25);
       */
-      // Gene - Dec, 13, 2026: PowerSync v15 adds synced work_clock_sessions table
-      expect(powerSyncReplicatedSchema.tables.length, 26);
+      // Gene - Dec, 17, 2026: PowerSync v17 adds team_transfer_forms & team_transfer_form_items (37 total)
+      expect(powerSyncReplicatedSchema.tables.length, 37);
 
       final jobs = powerSyncReplicatedSchema.tables
           .firstWhere((t) => t.name == 'job_orders');

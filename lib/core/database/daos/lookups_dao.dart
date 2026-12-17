@@ -12,6 +12,8 @@ class LookupsDao {
 
   LookupsDao(this._db);
 
+  AppDatabase get database => _db;
+
   /*
   static const List<String> allTableNames = [
     'inventory_items',
@@ -44,7 +46,7 @@ class LookupsDao {
     'users',
   ];
   */
-  // Gene - Dec, 13, 2026: add used_ports as 13th local lookup table for offline port occupancy
+  // Gene - Dec, 17, 2026: add inv_categories, inv_items, inv_locations, inv_kits, inv_kit_items (18 total)
   static const List<String> allTableNames = [
     'inventory_items',
     'inventory_categories',
@@ -59,6 +61,11 @@ class LookupsDao {
     'routers',
     'users',
     'used_ports',
+    'inv_categories',
+    'inv_items',
+    'inv_locations',
+    'inv_kits',
+    'inv_kit_items',
   ];
 
   static const Map<String, List<String>> tableColumns = {
@@ -190,6 +197,61 @@ class LookupsDao {
       'billing_status',
       'billing_status_code',
     ],
+    // Gene - Dec, 17, 2026: v16 Inventory lookup columns
+    'inv_categories': [
+      'id',
+      'code',
+      'name',
+      'description',
+      'default_tracking_mode',
+      'default_field_scope',
+      'sort_order',
+      'is_active',
+    ],
+    'inv_items': [
+      'id',
+      'sku_code',
+      'legacy_appsheet_row_id',
+      'category_id',
+      'item_name',
+      'item_description',
+      'display_name',
+      'tracking_mode',
+      'field_scope',
+      'stock_unit',
+      'consume_unit',
+      'conversion_factor',
+      'reorder_level_base',
+      'max_per_order_threshold',
+      'router_id',
+      'image_url',
+      'is_active',
+    ],
+    'inv_locations': [
+      'id',
+      'code',
+      'name',
+      'location_type',
+      'team_id',
+      'allow_negative_on_field_usage',
+      'is_active',
+    ],
+    'inv_kits': [
+      'id',
+      'code',
+      'name',
+      'kit_type',
+      'description',
+      'is_active',
+    ],
+    'inv_kit_items': [
+      'id',
+      'kit_id',
+      'item_id',
+      'default_quantity',
+      'unit',
+      'sort_order',
+    ],
   };
 
   /*
@@ -235,7 +297,8 @@ class LookupsDao {
 
     await _db.writeTransaction((tx) async {
       for (final table in allTableNames) {
-        if (table == 'used_ports' && !normalizedInput.containsKey('used_ports')) {
+        if ((table == 'used_ports' || table.startsWith('inv_')) &&
+            !normalizedInput.containsKey(table)) {
           continue;
         }
         final rows = normalizedInput[table] ?? const [];
@@ -360,30 +423,30 @@ class LookupsDao {
 
   static Object? _coerceColumnValue(String table, String col, Object? val) {
     if (val == null) return null;
-    if (col == 'amount') {
-      return rowDouble(val) ?? 0.0;
+    if (col == 'amount' ||
+        col == 'conversion_factor' ||
+        col == 'reorder_level_base' ||
+        col == 'max_per_order_threshold' ||
+        col == 'default_quantity') {
+      return rowDouble(val) ??
+          (col == 'max_per_order_threshold' ? null : (col == 'conversion_factor' ? 1.0 : 0.0));
     }
-    /*
-    if (col == 'quantity' ||
-        col == 'discount_id' ||
-        col == 'created_by_user_id' ||
-        col == 'modified_by_user_id') {
-      return rowIntOrNull(val);
-    }
-    */
-    // Gene - Nov, 28, 2026: Store ports user IDs as text and keep integer lookup counts coerced cleanly; preserve naive Manila timestamps verbatim.
-    /*
-    if (col == 'quantity' || col == 'discount_id') {
-      return rowIntOrNull(val);
-    }
-    */
     // Gene - Dec, 13, 2026: coerce users.access_level_id and active (bool/int/string) as integer columns
+    // Gene - Dec, 17, 2026: coerce v16 inv_* integer & bool-int columns while keeping legacy inventory_items.item_id as text
     if (col == 'quantity' ||
         col == 'discount_id' ||
-        col == 'access_level_id') {
+        col == 'access_level_id' ||
+        col == 'sort_order' ||
+        col == 'category_id' ||
+        col == 'router_id' ||
+        col == 'team_id' ||
+        col == 'kit_id' ||
+        (col == 'item_id' && table == 'inv_kit_items')) {
       return rowIntOrNull(val);
     }
-    if (col == 'active') {
+    if (col == 'active' ||
+        col == 'is_active' ||
+        col == 'allow_negative_on_field_usage') {
       if (val is bool) return val ? 1 : 0;
       if (val is num) return val != 0 ? 1 : 0;
       final normalized = val.toString().trim().toLowerCase();
@@ -512,6 +575,19 @@ class LookupsDao {
     }
     if (tableName == 'used_ports') {
       return _db.getAll('SELECT * FROM used_ports ORDER BY lcp_nap_port ASC');
+    }
+    if (tableName == 'inv_categories') {
+      return _db.getAll(
+        'SELECT * FROM inv_categories ORDER BY sort_order ASC, name ASC',
+      );
+    }
+    if (tableName == 'inv_items') {
+      return _db.getAll('SELECT * FROM inv_items ORDER BY display_name ASC');
+    }
+    if (tableName == 'inv_kit_items') {
+      return _db.getAll(
+        'SELECT * FROM inv_kit_items ORDER BY kit_id ASC, sort_order ASC',
+      );
     }
     return _db.getAll('SELECT * FROM $tableName ORDER BY name ASC');
   }

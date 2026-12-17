@@ -1,7 +1,10 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:signals_flutter/signals_flutter.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../inventory/screens/my_van_stock_screen.dart';
+import '../../inventory/signals/inventory_signals.dart';
 import 'fiber_color_code_tool.dart';
 import 'optical_budget_tool.dart';
 import 'drop_cable_tool.dart';
@@ -68,6 +71,37 @@ class ToolkitScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+
+          // 0. My Team Van Stock & Tools Card
+          SignalBuilder(
+            builder: (context) {
+              final inv = InventorySignals.instance;
+              final pendingMtf = inv.pendingTransferCount.value;
+              final summary = inv.isAttached
+                  ? '${inv.teamStock.value.length} van SKUs · '
+                      '${inv.issuedModemCount.value} modems · '
+                      '${inv.activeBorrowedCount.value} borrowed tools'
+                      '${pendingMtf > 0 ? ' · $pendingMtf pending MTF' : ''}'
+                  : 'Inspect team van consumables, assigned modems & borrowed tools.';
+              return _buildToolCard(
+                context: context,
+                title: 'My Team Van Stock & Tools',
+                subtitle: summary,
+                icon: Icons.local_shipping_outlined,
+                badge: pendingMtf > 0 ? '$pendingMtf Pending MTF' : 'Van Inventory',
+                color: const Color(0xFF0EA5E9),
+                badgeTextColor: pendingMtf > 0
+                    ? AppTheme.warningInkOf(context)
+                    : AppTheme.infoInkOf(context),
+                isDark: isDark,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const MyVanStockScreen()),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
 
           // 1. Fiber Color Code Calculator Card
           _buildToolCard(

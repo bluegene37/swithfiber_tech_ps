@@ -31,6 +31,10 @@ import '../../catalogs/widgets/router_model_picker.dart';
 import '../../jobs/models/job_order_model.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../../core/widgets/serial_scanner_sheet.dart';
+import '../../inventory/models/inventory_models.dart';
+import '../../inventory/repositories/inventory_repository.dart';
+import '../../inventory/widgets/sku_material_picker_sheet.dart';
+import '../../inventory/widgets/van_serial_match_badge.dart';
 import '../../toolkit/services/bom_handoff_service.dart';
 import '../signals/report_signals.dart';
 // Gene - Oct 13, 2026: Commented out unused optical_power_gauge import since Optical reading was removed from report.
@@ -146,6 +150,14 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   BoxPortAvailability? _boxAvailability;
   bool _loadingPortAvailability = false;
   int _availabilityEpoch = 0;
+
+  // Gene - Dec, 17, 2026: v16 inventory catalog, team van balances, SKU bindings, and serial match state
+  List<InvCategoryDto> _invCategories = const [];
+  List<InvItemDto> _invConsumableItems = const [];
+  Map<int, double> _teamStockByItemId = const {};
+  final Map<String, InvItemDto> _selectedSkusByLabel = {};
+  TeamSerializedUnitDto? _matchedSerialUnit;
+  int _serialMatchEpoch = 0;
 
   PortAvailabilityService get _portService =>
       widget.portAvailabilityService ?? PortAvailabilityService.instance;
@@ -385,6 +397,165 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (!_draftRestored) {
       await _applyCrewDefaults();
     }
+    await _loadInventoryV2();
+  }
+
+  InventoryRepository? _safeInventoryRepo() {
+    try {
+      return widget.jobsSignals.repository.database.inventoryRepository;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Set<int> _resolveTeamIds(JobOrderDto? job) {
+    final ids = <int>{};
+    final user = AuthSignals.instance.currentUser.value;
+    if (user != null) {
+      for (final t in user.teams) {
+        if (t.id > 0) ids.add(t.id);
+      }
+    }
+    if (job?.assignedTeamId != null && job!.assignedTeamId! > 0) {
+      ids.add(job.assignedTeamId!);
+    }
+    return ids;
+  }
+
+  Future<void> _loadInventoryV2() async {
+    final repo = _safeInventoryRepo();
+    if (repo == null) return;
+    final rep = widget.reportSignals;
+    final job = rep.selectedJobOrder.value;
+    try {
+      final teamIds = _resolveTeamIds(job);
+      final results = await Future.wait([
+        repo.getCategories(),
+        repo.getFieldItems(includeOsp: true),
+        repo.getTeamStockMap(teamIds: teamIds),
+      ]);
+      if (!mounted) return;
+      final cats = results[0] as List<InvCategoryDto>;
+      final items = results[1] as List<InvItemDto>;
+      final stockMap = results[2] as Map<int, double>;
+
+      if (job != null && items.isNotEmpty) {
+        final byId = {for (final i in items) i.id: i};
+        final existingLines =
+            await repo.getOrderMaterials('JOB_ORDER', job.id);
+        if (!mounted) return;
+        for (final line in existingLines) {
+          if (line.actionType != 'CONSUMED') continue;
+          final matched = byId[line.itemId];
+          if (matched != null) {
+            _selectedSkusByLabel[matched.shortDisplayName] = matched;
+            if (rep.materialsUsed.value.isEmpty &&
+                !_hasUnsavedChanges &&
+                !_draftRestored &&
+                line.quantityInput > 0) {
+              rep.setMaterialQuantity(
+                matched.shortDisplayName,
+                line.quantityInput.round(),
+              );
+            }
+          }
+        }
+      }
+
+      setState(() {
+        _invCategories = cats;
+        _invConsumableItems = items;
+        _teamStockByItemId = stockMap;
+      });
+      await _checkSerialVanMatch(
+        _serialController.text,
+        allowAutoSelectModel: false,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _checkSerialVanMatch(
+    String rawSerial, {
+    bool allowAutoSelectModel = true,
+  }) async {
+    final repo = _safeInventoryRepo();
+    final clean = rawSerial.trim();
+    final epoch = ++_serialMatchEpoch;
+    if (repo == null || clean.isEmpty) {
+      if (mounted && _matchedSerialUnit != null) {
+        setState(() => _matchedSerialUnit = null);
+      }
+      return;
+    }
+    try {
+      final matched = await repo.matchSerializedUnit(clean);
+      if (!mounted || epoch != _serialMatchEpoch) return;
+      setState(() => _matchedSerialUnit = matched);
+      if (matched != null && allowAutoSelectModel && matched.routerId != null) {
+        for (final router in _availableRouters) {
+          if (router.id == matched.routerId) {
+            widget.reportSignals.routerModel.value = router.compactName;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistJobOrderMaterials(ReportSignals rep) async {
+    final repo = _safeInventoryRepo();
+    final job = rep.selectedJobOrder.value;
+    if (repo == null || job == null) return;
+    try {
+      final existing = await repo.getOrderMaterials('JOB_ORDER', job.id);
+      final drafts = await repo.buildConsumableDrafts(
+        materialsUsed: rep.materialsUsed.value,
+        selectedSkusByLabel: _selectedSkusByLabel,
+        fallbackItems: _invConsumableItems,
+      );
+      final cleanSerial = _serialController.text.trim();
+      if (cleanSerial.isNotEmpty) {
+        final matchedSerial =
+            (_matchedSerialUnit != null &&
+                    _matchedSerialUnit!.serialNumber.toUpperCase() ==
+                        cleanSerial.toUpperCase())
+                ? _matchedSerialUnit
+                : await repo.matchSerializedUnit(cleanSerial);
+        InvItemDto? serialItem;
+        if (matchedSerial != null) {
+          final allSer = await repo.getSerializedItems();
+          serialItem =
+              allSer.where((i) => i.id == matchedSerial.itemId).firstOrNull;
+        }
+        serialItem ??= await repo.resolveSerializedItemForRouterModel(
+          rep.routerModel.value,
+        );
+        if (serialItem != null) {
+          drafts.add(
+            OrderMaterialDraft(
+              itemId: serialItem.id,
+              displayName: serialItem.shortDisplayName,
+              quantityInput: 1,
+              inputUnit: 'PCS',
+              serialNumber: cleanSerial,
+              actionType: 'INSTALLED',
+            ),
+          );
+        }
+      }
+
+      if (drafts.isEmpty && existing.isEmpty) return;
+
+      final user = AuthSignals.instance.currentUser.value;
+      await repo.saveOrderMaterials(
+        entityType: 'JOB_ORDER',
+        entityId: job.id,
+        drafts: drafts,
+        teamId: job.assignedTeamId,
+        recordedByUserId: user?.effectiveNumericUserId,
+        recordedByEmail: widget.jobsSignals.technicianEmail.value,
+      );
+    } catch (_) {}
   }
 
   static String _todayIsoDate() {
@@ -688,6 +859,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _serialController.text = clean;
       });
       widget.reportSignals.routerSerial.value = clean;
+      unawaited(_checkSerialVanMatch(clean));
       _markDirtyAndSave();
     }
   }
@@ -1135,6 +1307,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (!mounted) return;
 
     if (success) {
+      await _persistJobOrderMaterials(rep);
+      if (!mounted) return;
       // Gene - Nov, 23, 2026: Clear saved draft and unsaved-changes flag before closing/notifying on successful report save.
       _draftDebounce?.cancel();
       final job = rep.selectedJobOrder.value;
@@ -2144,7 +2318,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
             TextFormField(
               controller: _serialController,
               style: const TextStyle(fontFamily: 'JetBrains Mono'),
-              onChanged: (val) => widget.reportSignals.routerSerial.value = val,
+              onChanged: (val) {
+                widget.reportSignals.routerSerial.value = val;
+                unawaited(_checkSerialVanMatch(val));
+              },
               decoration: InputDecoration(
                 labelText: 'Modem / ONT Serial Number (SN)',
                 prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
@@ -2167,6 +2344,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                 return null;
               },
             ),
+            if (_matchedSerialUnit != null)
+              VanSerialMatchBadge(unit: _matchedSerialUnit!),
             const SizedBox(height: 12),
 
             // ONT model: the same searchable sheet as the NAP box below,
@@ -3493,8 +3672,30 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     );
   */
   // Gene - Oct 24, 2026: Use dynamic _availableMaterials loaded from Inventory API instead of hardcoded list.
+  // Gene - Dec, 17, 2026: Use v16 SKU picker with FTTH/OSP scope & live van balances when inv_items is populated.
   Future<void> _showMaterialPickerDialog(
       BuildContext context, bool isDark) async {
+    if (_invConsumableItems.isNotEmpty) {
+      final selectedSku = _selectedMaterialToAdd == null
+          ? null
+          : _selectedSkusByLabel[_selectedMaterialToAdd!];
+      final pickedSku = await showSkuMaterialPickerSheet(
+        context,
+        items: _invConsumableItems,
+        teamStockByItemId: _teamStockByItemId,
+        categories: _invCategories,
+        selectedItemId: selectedSku?.id,
+      );
+      if (pickedSku != null && mounted) {
+        final label = pickedSku.shortDisplayName;
+        setState(() {
+          _selectedSkusByLabel[label] = pickedSku;
+          _selectedMaterialToAdd = label;
+        });
+      }
+      return;
+    }
+
     final picked = await SearchablePickerSheet.show<String>(
       context,
       title: 'Select Material',
@@ -3568,6 +3769,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   String _resolveCatalogMaterialName(String preferred, List<String> aliases) {
+    if (_invConsumableItems.isNotEmpty) {
+      final sku = InventoryRepository.matchItemInMemory(
+        _invConsumableItems,
+        preferred,
+        aliases: aliases,
+      );
+      if (sku != null) {
+        final label = sku.shortDisplayName;
+        _selectedSkusByLabel[label] = sku;
+        return label;
+      }
+    }
     for (final candidate in [preferred, ...aliases]) {
       final lower = candidate.toLowerCase();
       for (final item in _availableMaterials) {
@@ -3583,7 +3796,38 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     return preferred;
   }
 
-  void _applyStandardFtthKit(ReportSignals rep) {
+  Future<void> _applyStandardFtthKit(ReportSignals rep) async {
+    final repo = _safeInventoryRepo();
+    if (repo != null && _invConsumableItems.isNotEmpty) {
+      try {
+        final kitItems = await repo.getKitItems('FTTH_STD_INSTALL');
+        if (!mounted) return;
+        if (kitItems.isNotEmpty) {
+          for (final ki in kitItems) {
+            final item = ki.item;
+            if (item == null) continue;
+            final label = item.shortDisplayName;
+            _selectedSkusByLabel[label] = item;
+            final qty = ki.defaultQuantity.round().clamp(1, 99999);
+            final current = rep.materialsUsed.value[label] ?? 0;
+            if (current <= 0) {
+              rep.setMaterialQuantity(label, qty);
+            }
+          }
+          _markDirtyAndSave();
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Standard FTTH kit applied'),
+              behavior: SnackBarBehavior.floating,
+              duration: Duration(seconds: 2),
+            ),
+          );
+          return;
+        }
+      } catch (_) {}
+    }
+
     const presets = [
       (name: 'Drop Cable (m)', aliases: ['drop cable'], qty: 50),
       (
@@ -3899,6 +4143,16 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                 else
                   ...materials.entries.map((entry) {
                     final slug = _materialKeySlug(entry.key);
+                    final sku = _selectedSkusByLabel[entry.key] ??
+                        InventoryRepository.matchItemInMemory(
+                          _invConsumableItems,
+                          entry.key,
+                        );
+                    final badge = vanStockBadgeForItem(
+                      context,
+                      sku,
+                      _teamStockByItemId,
+                    );
                     return Padding(
                       key: ValueKey('material_item_$slug'),
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -3908,8 +4162,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             child: MaterialCounterRow(
                               key: ValueKey('material_counter_$slug'),
                               name: entry.key,
-                              unit: _unitForMaterial(entry.key),
+                              unit: sku?.consumeUnit ?? _unitForMaterial(entry.key),
                               count: entry.value,
+                              vanStockBadge: badge.text,
+                              vanStockColor: badge.color,
                               minusKey: ValueKey('counter_minus_$slug'),
                               fieldKey: ValueKey('counter_field_$slug'),
                               plusKey: ValueKey('counter_plus_$slug'),

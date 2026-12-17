@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:sqlite_async/sqlite_async.dart' show SqliteWriteContext;
+import '../../../core/database/app_database.dart';
 import '../../../core/database/daos/job_orders_dao.dart';
 import '../../../core/database/daos/pending_attachments_dao.dart';
 import '../../../core/database/daos/sync_error_logs_dao.dart';
@@ -38,6 +39,8 @@ class JobRepository {
   final JobOrdersDao _dao;
   final JobOrdersApi _api;
   late final SyncWorker syncWorker;
+
+  AppDatabase get database => _dao.database;
 
   /// The on-phone record of refused pushes, so the Settings screen can show
   /// it without reaching for a database singleton that does not exist.

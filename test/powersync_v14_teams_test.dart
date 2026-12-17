@@ -254,9 +254,9 @@ void main() {
       expect(powerSyncSchema.tables.length, 25);
       expect(powerSyncReplicatedSchema.tables.length, 25);
       */
-      // Gene - Dec, 13, 2026: PowerSync v15 adds synced work_clock_sessions table
-      expect(powerSyncSchema.tables.length, 26);
-      expect(powerSyncReplicatedSchema.tables.length, 26);
+      // Gene - Dec, 17, 2026: PowerSync v17 adds team_transfer_forms & team_transfer_form_items (37 total)
+      expect(powerSyncSchema.tables.length, 37);
+      expect(powerSyncReplicatedSchema.tables.length, 37);
       expect(() => powerSyncSchema.validate(), returnsNormally);
       expect(() => powerSyncReplicatedSchema.validate(), returnsNormally);
 
@@ -331,10 +331,11 @@ void main() {
         /*
         expect(LookupsDao.allTableNames.length, 12);
         */
-        // Gene - Dec, 13, 2026: used_ports is the 13th lookup table
-        expect(LookupsDao.allTableNames.length, 13);
+        // Gene - Dec, 17, 2026: v16 adds 5 inv_* lookup tables (18 total)
+        expect(LookupsDao.allTableNames.length, 18);
         expect(LookupsDao.allTableNames, contains('users'));
         expect(LookupsDao.allTableNames, contains('used_ports'));
+        expect(LookupsDao.allTableNames, contains('inv_items'));
 
         FlutterSecureStorage.setMockInitialValues({
           AppConstants.keyPowerSyncGatewayToken: 'gw-token',

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import '../../../core/database/daos/lookups_dao.dart';
 import '../../../core/network/api_client.dart';
+import '../../inventory/signals/inventory_signals.dart';
 import '../models/catalog_model.dart';
 
 /// Service managing official ISP subscription plans and approved ONT/router hardware models.
@@ -18,6 +21,7 @@ class CatalogService {
 
   void attachLookupsDao(LookupsDao? dao) {
     _lookupsDao = dao;
+    InventorySignals.instance.attachDatabase(dao?.database);
   }
 
   void invalidateCache() {
@@ -29,6 +33,9 @@ class CatalogService {
     _cachedInventoryItems = null;
     _cachedMaterials = null;
     _cachedTechnicians = null;
+    if (InventorySignals.instance.isAttached) {
+      unawaited(InventorySignals.instance.refresh());
+    }
   }
 
   List<PlanDto>? _cachedPlans;

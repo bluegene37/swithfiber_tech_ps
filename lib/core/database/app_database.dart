@@ -24,6 +24,8 @@ import 'daos/app_preferences_dao.dart';
 import 'daos/teams_dao.dart';
 // Gene - Dec, 13, 2026: expose WorkClockSessionsDao for v15 work_clock_sessions
 import 'daos/work_clock_sessions_dao.dart';
+// Gene - Dec, 17, 2026: expose InventoryRepository for v16 team van stock & order materials
+import '../../features/inventory/repositories/inventory_repository.dart';
 
 /// The app's local database: a [PowerSyncDatabase] opened on
 /// [powerSyncSchema], with one DAO per table.
@@ -80,6 +82,9 @@ class AppDatabase {
   // Gene - Dec, 13, 2026: v15 unified work clock sessions DAO
   late final WorkClockSessionsDao workClockSessionsDao =
       WorkClockSessionsDao(this);
+  // Gene - Dec, 17, 2026: v16 field inventory & order materials repository
+  late final InventoryRepository inventoryRepository =
+      InventoryRepository(this);
 
   // Every query goes through these so nothing runs before PowerSync has
   // finished applying the schema. Writes and reads await that on their own

@@ -48,6 +48,10 @@ import '../../toolkit/services/bom_handoff_service.dart';
 import '../../../core/widgets/material_counter_row.dart';
 import '../../../core/widgets/searchable_picker_sheet.dart';
 import '../../../core/widgets/serial_scanner_sheet.dart';
+import '../../inventory/models/inventory_models.dart';
+import '../../inventory/repositories/inventory_repository.dart';
+import '../../inventory/widgets/sku_material_picker_sheet.dart';
+import '../../inventory/widgets/van_serial_match_badge.dart';
 import '../models/service_order_images_model.dart';
 import '../models/service_order_model.dart';
 import '../signals/service_orders_signals.dart';
@@ -245,6 +249,14 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   List<String> _availableMaterials =
       List<String>.from(CatalogService.fallbackMaterials);
   bool _isSignaturePadActive = false;
+
+  // Gene - Dec, 17, 2026: v16 inventory catalog, team van balances, SKU bindings, and replacement SN van match
+  List<InvCategoryDto> _invCategories = const [];
+  List<InvItemDto> _invConsumableItems = const [];
+  Map<int, double> _teamStockByItemId = const {};
+  final Map<String, InvItemDto> _selectedSkusByLabel = {};
+  TeamSerializedUnitDto? _matchedNewSerialUnit;
+  int _newSerialMatchEpoch = 0;
 
   // Photos (Data URLs or local file paths; '' indicates explicit removal)
   String? _photo1;
@@ -666,6 +678,206 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         _selectedRouterModel = _initialRouterModel(routers);
       }
     });
+    await _loadInventoryV2();
+  }
+
+  InventoryRepository? _safeInventoryRepo() {
+    try {
+      return widget.signals.dao?.database.inventoryRepository;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Set<int> _resolveTeamIds(ServiceOrderDto? order) {
+    final ids = <int>{};
+    final user = AuthSignals.instance.currentUser.value;
+    if (user != null) {
+      for (final t in user.teams) {
+        if (t.id > 0) ids.add(t.id);
+      }
+    }
+    if (order?.assignedTeamId != null && order!.assignedTeamId! > 0) {
+      ids.add(order.assignedTeamId!);
+    }
+    return ids;
+  }
+
+  Future<void> _loadInventoryV2() async {
+    final repo = _safeInventoryRepo();
+    if (repo == null) return;
+    final order = _findOrder();
+    try {
+      final teamIds = _resolveTeamIds(order);
+      final results = await Future.wait([
+        repo.getCategories(),
+        repo.getFieldItems(includeOsp: true),
+        repo.getTeamStockMap(teamIds: teamIds),
+      ]);
+      if (!mounted) return;
+      final cats = results[0] as List<InvCategoryDto>;
+      final items = results[1] as List<InvItemDto>;
+      final stockMap = results[2] as Map<int, double>;
+
+      if (order != null && items.isNotEmpty) {
+        final byId = {for (final i in items) i.id: i};
+        final existingLines =
+            await repo.getOrderMaterials('SERVICE_ORDER', order.id);
+        if (!mounted) return;
+        for (final line in existingLines) {
+          if (line.actionType != 'CONSUMED') continue;
+          final matched = byId[line.itemId];
+          if (matched != null) {
+            _selectedSkusByLabel[matched.shortDisplayName] = matched;
+            if (_materialsUsed.isEmpty &&
+                !_hasUnsavedChanges &&
+                !_draftRestored &&
+                line.quantityInput > 0) {
+              _materialsUsed[matched.shortDisplayName] =
+                  line.quantityInput.round();
+            }
+          }
+        }
+      }
+
+      setState(() {
+        _invCategories = cats;
+        _invConsumableItems = items;
+        _teamStockByItemId = stockMap;
+      });
+      await _checkNewSerialVanMatch(
+        _newSnController.text,
+        allowAutoSelectModel: false,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _checkNewSerialVanMatch(
+    String rawSerial, {
+    bool allowAutoSelectModel = true,
+  }) async {
+    final repo = _safeInventoryRepo();
+    final clean = rawSerial.trim();
+    final epoch = ++_newSerialMatchEpoch;
+    if (repo == null || clean.isEmpty) {
+      if (mounted && _matchedNewSerialUnit != null) {
+        setState(() => _matchedNewSerialUnit = null);
+      }
+      return;
+    }
+    try {
+      final matched = await repo.matchSerializedUnit(clean);
+      if (!mounted || epoch != _newSerialMatchEpoch) return;
+      setState(() => _matchedNewSerialUnit = matched);
+      if (matched != null && allowAutoSelectModel && matched.routerId != null) {
+        for (final router in _availableRouters) {
+          if (router.id == matched.routerId) {
+            setState(() => _selectedRouterModel = router.compactName);
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistServiceOrderMaterials(
+    ServiceOrderDto order,
+    Map<String, int> materials,
+  ) async {
+    final repo = _safeInventoryRepo();
+    if (repo == null) return;
+    try {
+      final existing =
+          await repo.getOrderMaterials('SERVICE_ORDER', order.id);
+      final drafts = await repo.buildConsumableDrafts(
+        materialsUsed: materials,
+        selectedSkusByLabel: _selectedSkusByLabel,
+        fallbackItems: _invConsumableItems,
+      );
+      final allSerialized = await repo.getSerializedItems();
+
+      Future<InvItemDto?> resolveSerialItem(
+        String serial, {
+        String? modelHint,
+      }) async {
+        final matchedSerial = await repo.matchSerializedUnit(serial);
+        if (matchedSerial != null) {
+          final found = allSerialized
+              .where((i) => i.id == matchedSerial.itemId)
+              .firstOrNull;
+          if (found != null) return found;
+        }
+        final resolved =
+            await repo.resolveSerializedItemForRouterModel(modelHint);
+        if (resolved != null) return resolved;
+        return null;
+      }
+
+      final newSn = _newSnController.text.trim();
+      if (newSn.isNotEmpty) {
+        final newItem = await resolveSerialItem(
+          newSn,
+          modelHint: _selectedRouterModel,
+        );
+        if (newItem != null) {
+          drafts.add(
+            OrderMaterialDraft(
+              itemId: newItem.id,
+              displayName: newItem.shortDisplayName,
+              quantityInput: 1,
+              inputUnit: 'PCS',
+              serialNumber: newSn,
+              actionType: 'INSTALLED',
+            ),
+          );
+        }
+      }
+
+      if (!_isRetainCategory(_repairCategory)) {
+        final pulloutRemarks = _pulloutRemarksController.text.trim();
+        final seenPulloutSns = <String>{};
+        for (final rawSn in [
+          _pulloutSnController.text.trim(),
+          _pulloutCpeSnController.text.trim(),
+        ]) {
+          if (rawSn.isEmpty) continue;
+          final upper = rawSn.toUpperCase();
+          if (!seenPulloutSns.add(upper)) continue;
+          var pullItem = await resolveSerialItem(
+            rawSn,
+            modelHint: _pulloutRouterModel ??
+                order.pulloutRouterModel ??
+                order.routerModel,
+          );
+          pullItem ??= allSerialized.firstOrNull;
+          if (pullItem != null) {
+            drafts.add(
+              OrderMaterialDraft(
+                itemId: pullItem.id,
+                displayName: pullItem.shortDisplayName,
+                quantityInput: 1,
+                inputUnit: 'PCS',
+                serialNumber: rawSn,
+                actionType: 'PULLED_OUT',
+                remarks: pulloutRemarks.isNotEmpty ? pulloutRemarks : null,
+              ),
+            );
+          }
+        }
+      }
+
+      if (drafts.isEmpty && existing.isEmpty) return;
+
+      final user = AuthSignals.instance.currentUser.value;
+      await repo.saveOrderMaterials(
+        entityType: 'SERVICE_ORDER',
+        entityId: order.id,
+        drafts: drafts,
+        teamId: order.assignedTeamId,
+        recordedByUserId: user?.effectiveNumericUserId,
+        recordedByEmail: widget.signals.technicianEmail.value,
+      );
+    } catch (_) {}
   }
 
   Future<void> _loadServerImages() async {
@@ -1019,6 +1231,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       setState(() {
         controller.text = clean;
       });
+      if (identical(controller, _newSnController)) {
+        unawaited(_checkNewSerialVanMatch(clean));
+      }
       _markDirtyAndSave();
     }
   }
@@ -1400,6 +1615,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
 
     final success = await widget.signals.submitCompletion(updated);
     if (!mounted) return;
+    if (success) {
+      await _persistServiceOrderMaterials(order, materials);
+      if (!mounted) return;
+    }
     setState(() => _isSubmitting = false);
 
     if (success) {
@@ -4920,6 +5139,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             TextFormField(
               controller: _newSnController,
               style: const TextStyle(fontFamily: 'JetBrains Mono'),
+              onChanged: (val) => unawaited(_checkNewSerialVanMatch(val)),
               decoration: InputDecoration(
                 labelText: 'Replacement Modem Serial Number (New)',
                 prefixIcon: const Icon(Icons.router_outlined, size: 20),
@@ -4936,6 +5156,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 hintText: 'e.g. HWTC2026889',
               ),
             ),
+            if (_matchedNewSerialUnit != null)
+              VanSerialMatchBadge(unit: _matchedNewSerialUnit!),
             const SizedBox(height: 12),
             // Same searchable sheet as the report's ONT model and NAP box
             // pickers. A model the catalog no longer lists is kept at the
@@ -5017,6 +5239,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
 
   String _resolveCatalogMaterialName(String preferred, List<String> aliases) {
+    if (_invConsumableItems.isNotEmpty) {
+      final sku = InventoryRepository.matchItemInMemory(
+        _invConsumableItems,
+        preferred,
+        aliases: aliases,
+      );
+      if (sku != null) {
+        final label = sku.shortDisplayName;
+        _selectedSkusByLabel[label] = sku;
+        return label;
+      }
+    }
     for (final candidate in [preferred, ...aliases]) {
       final lower = candidate.toLowerCase();
       for (final item in _availableMaterials) {
@@ -5041,6 +5275,24 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   }
 
   Future<void> _showMaterialPickerDialog(BuildContext context) async {
+    if (_invConsumableItems.isNotEmpty) {
+      final pickedSku = await showSkuMaterialPickerSheet(
+        context,
+        items: _invConsumableItems,
+        teamStockByItemId: _teamStockByItemId,
+        categories: _invCategories,
+      );
+      if (pickedSku != null && mounted) {
+        final label = pickedSku.shortDisplayName;
+        setState(() {
+          _selectedSkusByLabel[label] = pickedSku;
+          _materialsUsed[label] = (_materialsUsed[label] ?? 0) + 1;
+        });
+        _markDirtyAndSave();
+      }
+      return;
+    }
+
     final picked = await SearchablePickerSheet.show<String>(
       context,
       title: 'Select Material',
@@ -5407,48 +5659,64 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               )
             else
               for (final entry in _materialsUsed.entries.toList()) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: MaterialCounterRow(
-                          name: entry.key,
-                          unit: _unitForMaterial(entry.key),
-                          count: entry.value,
-                          minusKey: ValueKey(
-                              'counter_minus_${_materialKeySlug(entry.key)}'),
-                          fieldKey: ValueKey(
-                              'counter_field_${_materialKeySlug(entry.key)}'),
-                          plusKey: ValueKey(
-                              'counter_plus_${_materialKeySlug(entry.key)}'),
-                          onChanged: (v) {
-                            setState(() {
-                              if (v <= 0) {
-                                _materialsUsed.remove(entry.key);
-                              } else {
-                                _materialsUsed[entry.key] = v;
-                              }
-                            });
-                            _markDirtyAndSave();
-                          },
-                        ),
+                Builder(
+                  builder: (context) {
+                    final sku = _selectedSkusByLabel[entry.key] ??
+                        InventoryRepository.matchItemInMemory(
+                          _invConsumableItems,
+                          entry.key,
+                        );
+                    final badge = vanStockBadgeForItem(
+                      context,
+                      sku,
+                      _teamStockByItemId,
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: MaterialCounterRow(
+                              name: entry.key,
+                              unit: sku?.consumeUnit ?? _unitForMaterial(entry.key),
+                              count: entry.value,
+                              vanStockBadge: badge.text,
+                              vanStockColor: badge.color,
+                              minusKey: ValueKey(
+                                  'counter_minus_${_materialKeySlug(entry.key)}'),
+                              fieldKey: ValueKey(
+                                  'counter_field_${_materialKeySlug(entry.key)}'),
+                              plusKey: ValueKey(
+                                  'counter_plus_${_materialKeySlug(entry.key)}'),
+                              onChanged: (v) {
+                                setState(() {
+                                  if (v <= 0) {
+                                    _materialsUsed.remove(entry.key);
+                                  } else {
+                                    _materialsUsed[entry.key] = v;
+                                  }
+                                });
+                                _markDirtyAndSave();
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            key: ValueKey(
+                                'service_order_remove_material_${_materialKeySlug(entry.key)}'),
+                            constraints:
+                                const BoxConstraints(minWidth: 48, minHeight: 48),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            color: AppTheme.secondaryInkOf(context),
+                            tooltip: 'Remove ${entry.key}',
+                            onPressed: () {
+                              setState(() => _materialsUsed.remove(entry.key));
+                              _markDirtyAndSave();
+                            },
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        key: ValueKey(
-                            'service_order_remove_material_${_materialKeySlug(entry.key)}'),
-                        constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
-                        icon: const Icon(Icons.close_rounded, size: 20),
-                        color: AppTheme.secondaryInkOf(context),
-                        tooltip: 'Remove ${entry.key}',
-                        onPressed: () {
-                          setState(() => _materialsUsed.remove(entry.key));
-                          _markDirtyAndSave();
-                        },
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
                 const Divider(height: 12),
               ],
