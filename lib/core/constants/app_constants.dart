@@ -81,6 +81,8 @@ class AppConstants {
   static const String keyAppEnvironmentMode = 'app_environment_mode';
   // Gene - Dec, 13, 2026: remember 401 reauth state across cold restarts so offline SQLite rows are not wiped
   static const String keyReauthPending = 'reauth_pending';
+  // Persist technician on-duty toggle for live GPS tracking across restarts.
+  static const String keyGpsTrackingOnDuty = 'gps_tracking_on_duty';
 
   // PowerSync Self-Hosted Server Config
   // Gene - Nov, 23, 2026: Moved PowerSync endpoint and dev signing key to compile-time --dart-define environment variables so no server IP or secret is hardcoded in source.

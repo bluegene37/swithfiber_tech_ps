@@ -1030,13 +1030,17 @@ void main() {
         );
 
         final waitDeadline = DateTime.now().add(const Duration(seconds: 2));
-        while (jobsSignals.filteredJobs.value.length < 2 &&
+        while (jobsSignals.allJobs.value.length < 2 &&
             DateTime.now().isBefore(waitDeadline)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
         expect(
-          jobsSignals.filteredJobs.value.map((j) => j.id).toSet(),
+          jobsSignals.allJobs.value.map((j) => j.id).toSet(),
           equals(<int>{9101, 9102}),
+        );
+        expect(
+          jobsSignals.filteredJobs.value.map((j) => j.id).toSet(),
+          equals(<int>{9101}),
         );
         expect(jobsSignals.scheduledCount.value, 1);
         expect(jobsSignals.rescheduledCount.value, 1);

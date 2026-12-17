@@ -1,8 +1,11 @@
 // Gene - Dec, 11, 2026: detect staging vs production API and PowerSync endpoints and manage Staging/Live switching
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:signals_flutter/signals_flutter.dart';
 
 import '../../features/catalogs/services/catalog_service.dart';
+import '../../features/gps_tracking/services/gps_tracking_service.dart';
 import '../constants/app_constants.dart';
 import '../database/daos/app_preferences_dao.dart';
 import '../database/daos/lookups_dao.dart';
@@ -646,6 +649,8 @@ class AppEnvironment {
         await PowerSyncService.instance.disconnect();
       } catch (_) {}
     }
+
+    unawaited(GpsTrackingService.instance.stopForEnvironmentSwitch());
 
     ApiClient.instance.setBaseUrl(activeApiUrl, notifyEnvironment: false);
     _recompute();

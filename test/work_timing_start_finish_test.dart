@@ -2052,7 +2052,7 @@ void main() {
     });
 
     testWidgets(
-        'ServiceOrdersScreen groups Rescheduled repair tickets under bottom Rescheduled header',
+        'ServiceOrdersScreen hides Rescheduled repair tickets and shows only Scheduled tickets',
         (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       final signals = ServiceOrdersSignals(
@@ -2096,15 +2096,13 @@ void main() {
       ));
       await tester.pump();
 
-      final activeY = tester.getTopLeft(find.text('Active Ticket')).dy;
-      final headerY = tester
-          .getTopLeft(find
-              .byKey(const ValueKey('service_orders_rescheduled_group_header')))
-          .dy;
-      final reschedY = tester.getTopLeft(find.text('Rescheduled Ticket')).dy;
-
-      expect(activeY, lessThan(headerY));
-      expect(headerY, lessThan(reschedY));
+      expect(find.text('Active Ticket'), findsOneWidget);
+      expect(find.text('Rescheduled Ticket'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('service_orders_rescheduled_group_header')),
+        findsNothing,
+      );
+      expect(signals.rescheduledCount.value, 1);
     });
   });
 
@@ -2134,6 +2132,8 @@ void main() {
         'Completed',
         'Cancelled',
         'Canceled',
+        'Rescheduled',
+        'Reschedule',
         'In Progress',
         'Dispatched',
         'Pending',

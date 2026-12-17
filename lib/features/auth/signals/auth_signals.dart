@@ -168,6 +168,7 @@ import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart';
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
+import 'package:swithfiber_tech_ps/features/gps_tracking/services/gps_tracking_service.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 // Gene - Dec, 13, 2026: import UserTeamSummary to update active teams in memory after gateway refresh
 import 'package:swithfiber_tech_ps/features/teams/models/team_models.dart';
@@ -585,10 +586,12 @@ class AuthSignals {
             'Cannot sign out while $pendingUploads offline item(s) are waiting to sync.';
         return false;
       }
+      await GpsTrackingService.instance.stopForLogout();
       _authEpoch++;
       await _authService.logout();
       await _clearLocalPiiCaches();
     } else {
+      await GpsTrackingService.instance.stopForLogout();
       _authEpoch++;
       await _authService.logout();
       await _clearLocalPiiCaches();

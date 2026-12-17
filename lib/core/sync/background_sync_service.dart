@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../features/auth/services/auth_service.dart';
+import '../../features/gps_tracking/services/gps_tracking_service.dart';
 import '../constants/app_constants.dart';
 import '../database/app_database.dart';
 // Gene - Dec, 11, 2026: sync active Staging/Live URLs in background workmanager sync
@@ -143,6 +144,9 @@ class BackgroundSyncService {
         authService: AuthService(storage: storage),
       );
       await lookupsSync.sync();
+      try {
+        await GpsTrackingService.flushPendingInBackground(storage: storage);
+      } catch (_) {}
       return true;
     } on PowerSyncUploadException catch (e) {
       if (e.isUnauthorized) {

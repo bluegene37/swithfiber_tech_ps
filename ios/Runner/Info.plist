@@ -61,12 +61,12 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos of the NAP box reading, ONT reading, installed setup, speed test, port label, signed contract and house front for the job order's completion report.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Show the distance to each job, put the nearest job first, and stamp report photos with the site location.</string>
+	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and report live technician dispatch location while on duty.</string>
 	<!-- Gene - Oct 14, 2026: Added NSLocationAlwaysAndWhenInUseUsageDescription and NSLocationAlwaysUsageDescription to satisfy Apple App Store validation ITMS-90683 from geolocator APIs -->
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Show the distance to each job, put the nearest job first, and stamp report photos with the site location.</string>
+	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and keep live field technician GPS tracking active during on-duty shifts.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Show the distance to each job, put the nearest job first, and stamp report photos with the site location.</string>
+	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and keep live field technician GPS tracking active during on-duty shifts.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Attach existing photos to a job order's completion report.</string>
 	<key>UIApplicationSceneManifest</key>
@@ -96,6 +96,7 @@
 	<array>
 		<string>fetch</string>
 		<string>processing</string>
+		<string>location</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>

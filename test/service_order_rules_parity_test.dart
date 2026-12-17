@@ -188,9 +188,11 @@ void main() {
         visitRemarks: 'Bad Weather',
         startTimestamp: started,
       );
-      expect(rescheduled.isOpen, isTrue);
+      expect(rescheduled.isOpen, isFalse);
       expect(rescheduled.isRescheduled, isTrue);
       expect(rescheduled.isScheduled, isFalse);
+      expect(rescheduled.isHistory, isFalse);
+      expect(rescheduled.copyWith(supportStatus: 'Resolved').isHistory, isFalse);
       expect(rescheduled.canWork, isFalse);
       expect(rescheduled.isWorkUnlocked, isFalse);
 
@@ -448,7 +450,7 @@ void main() {
       '3. ServiceOrdersScreen list grouping, Rescheduled rules, and Finished flag',
       () {
     testWidgets(
-        'renders Scheduled section above Rescheduled bottom section in Priority & Nearest, unlocks Rescheduled view-only, and switches to Finished history tiles',
+        'renders Scheduled section only in Priority & Nearest, hides Rescheduled tickets, and switches to Finished history tiles',
         (tester) async {
       LocationService.instance = _FixedLocationService(_testPos(14.47, 121.19));
       final db = AppDatabase.forTesting();
@@ -503,7 +505,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // Scheduled section sits above Scheduled card, which sits above Rescheduled header & card.
+      // Scheduled section sits above Scheduled card; Rescheduled section & card stay hidden.
       final schedHeaderY = tester
           .getTopLeft(
             find.byKey(const ValueKey('service_orders_scheduled_group_header')),
@@ -512,58 +514,23 @@ void main() {
       final schedCardY = tester
           .getTopLeft(find.byKey(const ValueKey('service_order_row_401')))
           .dy;
-      final reschedHeaderY = tester
-          .getTopLeft(
-            find.byKey(
-                const ValueKey('service_orders_rescheduled_group_header')),
-          )
-          .dy;
-      final reschedCardY = tester
-          .getTopLeft(find.byKey(const ValueKey('service_order_row_402')))
-          .dy;
 
       expect(schedHeaderY, lessThan(schedCardY));
-      expect(schedCardY, lessThan(reschedHeaderY));
-      expect(reschedHeaderY, lessThan(reschedCardY));
+      expect(
+        find.byKey(const ValueKey('service_orders_rescheduled_group_header')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('service_order_row_402')), findsNothing);
+      expect(signals.rescheduledCount.value, 1);
 
-      // Switch to Nearest sort -> Rescheduled ticket (402, closer) STILL stays at bottom!
+      // Switch to Nearest sort -> Rescheduled ticket (402) STILL stays hidden!
       await tester.tap(find.byKey(const ValueKey('repairs_sort_nearest')));
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('service_order_row_401')))
-            .dy,
-        lessThan(
-          tester
-              .getTopLeft(find.byKey(const ValueKey('service_order_row_402')))
-              .dy,
-        ),
-      );
+      expect(find.byKey(const ValueKey('service_order_row_401')), findsOneWidget);
+      expect(find.byKey(const ValueKey('service_order_row_402')), findsNothing);
 
-      /*
-      // Rescheduled card: no Start button, no NEW tag, Navigate/Call/SMS/Details enabled, > locked.
-      expect(find.byKey(const ValueKey('service_order_start_button_402')),
-          findsNothing);
-      expect(find.byKey(const ValueKey('service_order_new_tag_402')),
-          findsNothing);
       expect(find.byKey(const ValueKey('service_order_new_tag_401')),
           findsOneWidget);
-      expect(
-        tester
-            .widget<InkWell>(
-              find.byKey(const ValueKey('service_order_card_tap_402')),
-            )
-            .onTap,
-        isNull,
-      );
-      expect(
-        tester
-            .widget<StatusRailAction>(
-              find.byKey(const ValueKey('so_action_details_402')),
-            )
-            .onTap,
-        isNotNull,
-      );
 
       // Scheduled card: Details is locked until Start.
       expect(
@@ -573,81 +540,6 @@ void main() {
             )
             .onTap,
         isNull,
-      );
-
-      // Open Rescheduled Details via DETAILS button -> view-only banner, no lock banner, no StickyActionBar.
-      await tester
-          .ensureVisible(find.byKey(const ValueKey('so_action_details_402')));
-      await tester.tap(find.byKey(const ValueKey('so_action_details_402')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ServiceOrderDetailScreen), findsOneWidget);
-      expect(find.byKey(const ValueKey('service_order_rescheduled_banner')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('service_order_timing_lock_banner')),
-          findsNothing);
-      expect(find.text('Complete service order'), findsNothing);
-      expect(find.byKey(const ValueKey('service_order_status_change')),
-          findsNothing);
-
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      */
-      // Gene - Dec, 8, 2026: Rescheduled card locks Navigate, Call, SMS, Details, and > while still letting techs expand inline details.
-      expect(find.byKey(const ValueKey('service_order_start_button_402')),
-          findsNothing);
-      expect(find.byKey(const ValueKey('service_order_new_tag_402')),
-          findsNothing);
-      expect(find.byKey(const ValueKey('service_order_new_tag_401')),
-          findsOneWidget);
-      expect(
-        tester
-            .widget<InkWell>(
-              find.byKey(const ValueKey('service_order_card_tap_402')),
-            )
-            .onTap,
-        isNull,
-      );
-      for (final actionKey in const [
-        'so_action_navigate_402',
-        'so_action_call_402',
-        'so_action_sms_402',
-        'so_action_details_402',
-      ]) {
-        expect(
-          tester.widget<StatusRailAction>(find.byKey(ValueKey(actionKey))).onTap,
-          isNull,
-          reason: '$actionKey must be disabled on Rescheduled SO 402',
-        );
-      }
-
-      // Scheduled card: Details is locked until Start.
-      expect(
-        tester
-            .widget<StatusRailAction>(
-              find.byKey(const ValueKey('so_action_details_401')),
-            )
-            .onTap,
-        isNull,
-      );
-
-      // Expanding Rescheduled SO 402 reveals inline plant specs while keeping address and contact hidden.
-      await tester.ensureVisible(
-          find.byKey(const ValueKey('service_order_expand_toggle_402')));
-      await tester
-          .tap(find.byKey(const ValueKey('service_order_expand_toggle_402')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ServiceOrderDetailScreen), findsNothing);
-      /*
-      expect(find.textContaining('123 Fiber St'), findsWidgets);
-      expect(find.text('09170000101'), findsOneWidget);
-      */
-      // Gene - Dec, 12, 2026: rescheduled SO hides street address, phone, and email until started
-      expect(find.textContaining('123 Fiber St'), findsNothing);
-      expect(find.text('09170000101'), findsNothing);
-      expect(find.text('subscriber@example.com'), findsNothing);
-      expect(
-        find.byKey(const ValueKey('service_order_contact_locked_402')),
-        findsOneWidget,
       );
 
       // Toggle "Show finished service orders" flag.

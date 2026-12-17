@@ -907,10 +907,10 @@ class ServiceOrderDto {
   bool get isScheduled => isOpen && !isRescheduled;
   bool get canWork => isOpen && !isRescheduled;
   */
-  // Gene - Nov, 30, 2026: Open SO queue only includes Scheduled or Rescheduled visits; closed statuses not currently Scheduled/Rescheduled move to History.
-  bool get isOpen => isScheduled || isRescheduled;
+  // Only strictly Scheduled (non-rescheduled) repair visits appear in active queues.
+  bool get isOpen => isScheduled && !isRescheduled;
   bool get isHistory {
-    if (isOpen) return false;
+    if (isOpen || isRescheduled) return false;
     final visit = (visitStatus ?? '').trim().toLowerCase();
     final support = supportStatus.trim().toLowerCase();
     return _closedVisitStatuses.contains(visit) ||

@@ -1295,12 +1295,10 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                     count: scheduledOrders.length,
                                   ),
                           */
-                          // Gene - Nov, 29, 2026: Place Priority/Concern filters above Scheduled section and embed Sort chips on the Scheduled header row to keep 48dp touch targets and list headroom.
+                          // Render strictly Scheduled repair tickets (Rescheduled tickets stay hidden).
                           child: () {
                             final scheduledOrders =
                                 orders.where((o) => !o.isRescheduled).toList();
-                            final rescheduledOrders =
-                                orders.where((o) => o.isRescheduled).toList();
                             return ListView(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                               children: [
@@ -1346,46 +1344,6 @@ class _ServiceOrdersScreenState extends State<ServiceOrdersScreen> {
                                             )
                                           : signals.resolveAssignment(
                                               scheduledOrders[i]),
-                                    ),
-                                  ],
-                                ],
-                                if (rescheduledOrders.isNotEmpty) ...[
-                                  if (scheduledOrders.isNotEmpty)
-                                    const SizedBox(height: 12),
-                                  _ServiceRescheduledSectionHeader(
-                                    count: rescheduledOrders.length,
-                                  ),
-                                  for (var i = 0;
-                                      i < rescheduledOrders.length;
-                                      i++) ...[
-                                    if (i > 0) const SizedBox(height: 8),
-                                    ServiceOrderCard(
-                                      key: ValueKey(
-                                        'service_order_row_${rescheduledOrders[i].id}',
-                                      ),
-                                      order: rescheduledOrders[i],
-                                      signals: signals,
-                                      lcpNapSignals: widget.lcpNapSignals,
-                                      jobsSignals: widget.jobsSignals,
-                                      teamsSignals: widget.teamsSignals ??
-                                          signals.teamsSignals,
-                                      assignmentSummary: (widget.teamsSignals ??
-                                                  signals.teamsSignals) !=
-                                              null
-                                          ? (widget.teamsSignals ??
-                                                  signals.teamsSignals)!
-                                              .resolveOrderAssignment(
-                                              entityType: 'SERVICE_ORDER',
-                                              entityId: rescheduledOrders[i].id,
-                                              assignedTeamId:
-                                                  rescheduledOrders[i]
-                                                      .assignedTeamId,
-                                              assignedEmail:
-                                                  rescheduledOrders[i]
-                                                      .assignedEmail,
-                                            )
-                                          : signals.resolveAssignment(
-                                              rescheduledOrders[i]),
                                     ),
                                   ],
                                 ],
@@ -1863,52 +1821,6 @@ class _ServiceScheduledSectionHeader extends StatelessWidget {
             if (trailing != null) trailing!,
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ServiceRescheduledSectionHeader extends StatelessWidget {
-  final int count;
-
-  const _ServiceRescheduledSectionHeader({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final warningInk = AppTheme.warningInkOf(context);
-    return Container(
-      key: const ValueKey('service_orders_rescheduled_group_header'),
-      padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
-      child: Row(
-        children: [
-          Icon(Icons.event_repeat_rounded, size: 20, color: warningInk),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Rescheduled',
-              style: context.text.labelLarge!.copyWith(
-                fontWeight: FontWeight.w700,
-                color: warningInk,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration: BoxDecoration(
-              color: AppTheme.fillOf(context),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              '$count ${count == 1 ? 'ticket' : 'tickets'}',
-              style: context.text.labelSmall!.copyWith(
-                color: AppTheme.secondaryInkOf(context),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

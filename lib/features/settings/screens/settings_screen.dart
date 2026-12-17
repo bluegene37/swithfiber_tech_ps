@@ -30,6 +30,8 @@ import '../../diagnostics/screens/sync_error_log_screen.dart';
 // Gene - Nov, 26, 2026: Added WorkTimingHistoryScreen import for Start/Finish/Stop timing history access in Settings.
 import '../../diagnostics/screens/work_timing_history_screen.dart';
 import '../../diagnostics/signals/sync_conflicts_signals.dart';
+import '../../gps_tracking/models/gps_models.dart';
+import '../../gps_tracking/services/gps_tracking_service.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/services/map_tiles.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
@@ -558,6 +560,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<int> _flushAllQueues() async {
     if (mounted) setState(() => _isSyncingAll = true);
     try {
+      await GpsTrackingService.instance.flushQueue();
       // Gene - Nov, 27, 2026: In replicated PowerSync mode, reconnect stream & refresh ps_crud queue count instead of running legacy REST sync workers.
       if (PowerSyncService.instance.isReplicatedMode) {
         /*
@@ -843,6 +846,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  String _formatGpsStatusLabel(GpsTrackingService gps) {
+    final st = gps.status.value;
+    if (st == GpsTrackingStatus.trackingActive) {
+      return switch (gps.lastActivityState.value) {
+        GpsActivityState.moving => 'Active · Moving',
+        GpsActivityState.onSite => 'Active · On Site',
+        _ => 'Active · Idle',
+      };
+    }
+    return st.label;
+  }
+
+  Future<void> _handleFlushGps() async {
+    final gps = GpsTrackingService.instance;
+    await gps.refreshConfig();
+    final uploaded = await gps.flushQueue();
+    if (!mounted) return;
+    final remaining = gps.pendingCount.value;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          remaining == 0
+              ? (uploaded > 0
+                  ? 'Uploaded $uploaded GPS ping(s).'
+                  : 'GPS telemetry is up to date.')
+              : '$remaining GPS ping(s) still queued.',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = widget.authSignals;
@@ -1027,6 +1062,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
+          ),
+
+          _buildIosSectionHeader('Field GPS Tracking'),
+          SignalBuilder(
+            builder: (context) {
+              final gps = GpsTrackingService.instance;
+              final cfg = gps.config.value;
+              final onDuty = gps.isOnDuty.value;
+              final pending = gps.pendingCount.value;
+              final activeClock = (widget.workClockSignals ??
+                      widget.jobsSignals.workClocks)
+                  .myActiveSessions
+                  .value
+                  .isNotEmpty;
+              final canToggle = cfg.trackingEnabled && !activeClock;
+              final queueSubtitle = pending > 0
+                  ? '$pending ping(s) queued · Tap to flush'
+                  : 'All pings uploaded · Tap to refresh policy';
+
+              return _buildIosGroupedCard(
+                isDark: isDark,
+                children: [
+                  _buildIosSettingRow(
+                    rowKey: const ValueKey('settings_gps_tracking_row'),
+                    icon: CupertinoIcons.location_circle_fill,
+                    iconBg: cfg.trackingEnabled
+                        ? AppTheme.success
+                        : AppTheme.warning,
+                    title: 'Live GPS Dispatch Tracking',
+                    subtitle: activeClock
+                        ? '${_formatGpsStatusLabel(gps)} · Locked during active clock'
+                        : _formatGpsStatusLabel(gps),
+                    isDark: isDark,
+                    showDivider: true,
+                    trailing: Switch.adaptive(
+                      key: const ValueKey('settings_gps_on_duty_switch'),
+                      value: onDuty && cfg.trackingEnabled,
+                      activeTrackColor: AppTheme.primary,
+                      onChanged: canToggle
+                          ? (v) => unawaited(gps.setOnDuty(v))
+                          : null,
+                    ),
+                  ),
+                  _buildIosSettingRow(
+                    rowKey: const ValueKey('settings_gps_queue_row'),
+                    icon: CupertinoIcons.arrow_up_circle_fill,
+                    iconBg: pending > 0 ? AppTheme.warning : AppTheme.info,
+                    title: 'GPS Telemetry Queue',
+                    subtitle: queueSubtitle,
+                    isDark: isDark,
+                    showDivider: false,
+                    onTap: _handleFlushGps,
+                    trailing: Icon(
+                      CupertinoIcons.arrow_2_circlepath,
+                      size: 20,
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
 
           // Section 3b: Why a pending push was refused. Sits next to the

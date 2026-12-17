@@ -24,6 +24,12 @@ class WorkClockSignals {
   final WorkClockRepository? repository;
   final AuthSignals? authSignals;
   final SecureStorageService _storage;
+  final void Function({
+    required bool started,
+    required String entityType,
+    required int entityId,
+    int? serverId,
+  })? onClockEvent;
 
   final allSessions = signal<List<WorkClockSession>>([]);
   final busyKeys = signal<Set<String>>({});
@@ -39,6 +45,7 @@ class WorkClockSignals {
     this.repository, {
     this.authSignals,
     SecureStorageService? storage,
+    this.onClockEvent,
   }) : _storage = storage ?? SecureStorageService.instance {
     _sub = repository?.watchAllSessions().listen(
       (rows) {
@@ -55,6 +62,7 @@ class WorkClockSignals {
   WorkClockSignals.inMemory({
     this.authSignals,
     SecureStorageService? storage,
+    this.onClockEvent,
   })  : repository = null,
         _storage = storage ?? SecureStorageService.instance {
     unawaited(_restoreStoredNumericUserId());
@@ -274,6 +282,12 @@ class WorkClockSignals {
           customerName: customerName,
         );
         _upsertInMemory(session);
+        onClockEvent?.call(
+          started: true,
+          entityType: session.entityType,
+          entityId: session.entityId,
+          serverId: session.serverId,
+        );
         return (session: session, error: null, isNotAssigned: false);
       }
 
@@ -285,6 +299,12 @@ class WorkClockSignals {
         userId: userId,
       );
       _upsertInMemory(created);
+      onClockEvent?.call(
+        started: true,
+        entityType: created.entityType,
+        entityId: created.entityId,
+        serverId: created.serverId,
+      );
       return (session: created, error: null, isNotAssigned: false);
     } on WorkClockAlreadyRunningException catch (e) {
       await reloadFromLocal();
@@ -349,6 +369,12 @@ class WorkClockSignals {
           modifiedAtUtc: DateTime.now().toUtc(),
         );
         _upsertInMemory(updated);
+        onClockEvent?.call(
+          started: false,
+          entityType: updated.entityType,
+          entityId: updated.entityId,
+          serverId: updated.serverId,
+        );
         return (session: updated, error: null);
       }
 
@@ -359,6 +385,12 @@ class WorkClockSignals {
         stoppedAtUtc: stoppedAtUtc,
       );
       _upsertInMemory(updated);
+      onClockEvent?.call(
+        started: false,
+        entityType: updated.entityType,
+        entityId: updated.entityId,
+        serverId: updated.serverId,
+      );
       return (session: updated, error: null);
     } on PowerSyncUploadException catch (e) {
       lastError.value = e.message;
@@ -427,6 +459,12 @@ class WorkClockSignals {
       );
       if (stopped != null) {
         _upsertInMemory(stopped);
+        onClockEvent?.call(
+          started: false,
+          entityType: stopped.entityType,
+          entityId: stopped.entityId,
+          serverId: stopped.serverId,
+        );
       }
       return (session: stopped, error: null, isNotAssigned: false);
     } on PowerSyncUploadException catch (e) {

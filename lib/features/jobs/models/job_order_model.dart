@@ -593,7 +593,8 @@ class JobOrderDto {
   bool get isOpen => isScheduled || isRescheduled || isInProgress;
   */
   // Gene - Oct 3, 2026: Hide In Progress from open record list per user request (under admin checks before being dispatched).
-  bool get isOpen => isScheduled || isRescheduled;
+  // Only strictly Scheduled (non-rescheduled) jobs appear in active queues.
+  bool get isOpen => isScheduled && !isRescheduledOrder;
 
   // Gene - Dec, 8, 2026: treat both Rescheduled status and onsite reschedule exception as view-only
   bool get isRescheduledOrder =>

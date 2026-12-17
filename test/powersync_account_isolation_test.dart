@@ -308,7 +308,7 @@ void main() {
 
         expect(
           jobsSignals.filteredJobs.value.map((j) => j.id).toSet(),
-          {101, 102},
+          {102},
         );
         expect(jobsSignals.scheduledCount.value, 1);
         expect(jobsSignals.rescheduledCount.value, 1);

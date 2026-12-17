@@ -978,15 +978,14 @@ void main() {
 
       expect(
         soSignals.filteredOrders.value.map((o) => o.id).toSet(),
-        {201, 202, 206},
+        {201, 202},
         reason:
-            'Active SO queue shows assigned Scheduled (even if Resolved) + Rescheduled, excluding foreign, In Progress, Done/Failed',
+            'Active SO queue shows assigned Scheduled (even if Resolved) only, excluding Rescheduled, foreign, In Progress, Done/Failed',
       );
-      expect(
-        soSignals.filteredOrders.value.last.id,
-        206,
-        reason: 'Rescheduled SO groups at bottom of active queue',
-      );
+      expect(soSignals.rescheduledCount.value, 1);
+      expect(soApi.remoteOrders[206]!.isRescheduled, isTrue);
+      expect(soApi.remoteOrders[206]!.isOpen, isFalse);
+      expect(soApi.remoteOrders[206]!.isHistory, isFalse);
       expect(soSignals.scheduledCount.value, 2);
       expect(
         soSignals.allCompletedOrders.value.map((o) => o.id).toSet(),

@@ -26,5 +26,24 @@ import workmanager_apple
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let batteryChannel = FlutterMethodChannel(
+      name: "dev.genexis.swithfibertech/device_battery",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    batteryChannel.setMethodCallHandler { call, result in
+      if call.method == "getBatteryInfo" {
+        let device = UIDevice.current
+        device.isBatteryMonitoringEnabled = true
+        let level = device.batteryLevel
+        let pct: Any = level >= 0 ? Int((level * 100.0).rounded()) : NSNull()
+        let charging = device.batteryState == .charging || device.batteryState == .full
+        result([
+          "batteryPct": pct,
+          "isCharging": charging,
+        ])
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }

@@ -963,7 +963,7 @@ class ServiceOrdersSignals {
 
   late final ReadonlySignal<int> rescheduledCount = computed(
     () => allOrders.value
-        .where((o) => o.isOpen && o.isRescheduled && _matchesScope(o))
+        .where((o) => o.isRescheduled && _matchesScope(o))
         .length,
   );
 

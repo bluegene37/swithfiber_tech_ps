@@ -9,7 +9,6 @@ import 'package:swithfiber_tech_ps/features/jobs/screens/job_orders_screen.dart'
 import 'package:swithfiber_tech_ps/features/jobs/services/job_orders_api.dart';
 import 'package:swithfiber_tech_ps/features/jobs/signals/jobs_signals.dart';
 import 'package:swithfiber_tech_ps/features/jobs/widgets/status_change_sheet.dart';
-import 'package:swithfiber_tech_ps/features/reports/screens/create_report_screen.dart';
 
 /// A technician can mark an open job Rescheduled with a reason from a fixed
 /// list, and bring it back to Scheduled. The change is written locally,
@@ -93,8 +92,8 @@ void main() {
     expect(api.updates.single['lastName'], 'Santos');
     expect(api.updates.single['address'], 'Lot 42, Fiber Street');
 
-    // Still on the queue, counted as rescheduled, not in the history.
-    expect(signals.filteredJobs.value.map((j) => j.id), [42]);
+    // Hidden from the active Today queue, counted as rescheduled, and not in history.
+    expect(signals.filteredJobs.value, isEmpty);
     expect(signals.rescheduledCount.value, 1);
     expect(signals.historyJobs.value, isEmpty);
   });
@@ -300,9 +299,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Gene - Oct 13, 2026: A rescheduled job disables the '>' report shortcut on JobOrdersScreen to prevent modifying records.
+    // Gene - Dec 17, 2026: A rescheduled job is hidden from JobOrdersScreen active queue while counted in rescheduledCount.
     testWidgets(
-        'a rescheduled job disables the > report shortcut on JobOrdersScreen',
+        'a rescheduled job is hidden from JobOrdersScreen active queue',
         (tester) async {
       tester.view.devicePixelRatio = 3.0;
       tester.view.physicalSize = const Size(402 * 3.0, 874 * 3.0);
@@ -321,15 +320,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      final shortcut = find.byKey(const ValueKey('job_report_shortcut_42'));
-      expect(shortcut, findsOneWidget);
-      final inkWell = tester.widget<InkWell>(shortcut);
-      expect(inkWell.onTap, isNull);
-
-      await tester.tap(shortcut);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(CreateReportScreen), findsNothing);
+      expect(find.byKey(const ValueKey('job_row_42')), findsNothing);
+      expect(find.byKey(const ValueKey('job_report_shortcut_42')), findsNothing);
+      expect(find.text('Subscriber Santos'), findsNothing);
+      expect(signals.rescheduledCount.value, 1);
     });
   });
 }

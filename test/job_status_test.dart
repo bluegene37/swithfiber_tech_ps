@@ -30,19 +30,27 @@ void main() {
       expect(JobStatus.rescheduled.wireValue, 'Rescheduled');
     });
     */
-    // Gene - Oct 6, 2026: Rescheduled jobs are view-only and cannot be activated (canActivate is false).
-    test('Rescheduled is open work that is view-only and cannot be activated',
+    // Gene - Dec 17, 2026: Rescheduled JOs (status=Rescheduled or onsite=Reschedule) are hidden from active open queue while staying out of History.
+    test(
+        'Rescheduled is hidden from active open queue, is view-only, and cannot be activated',
         () {
       final j = job(status: 'Rescheduled');
       expect(j.jobStatus, JobStatus.rescheduled);
       expect(job(status: 'reschedule').jobStatus, JobStatus.rescheduled);
       expect(j.isRescheduled, isTrue);
-      expect(j.isOpen, isTrue);
+      expect(j.isOpen, isFalse);
       expect(j.isScheduled, isFalse);
       expect(j.isHistory, isFalse);
       expect(j.canActivate, isFalse);
       expect(j.nextStatus, JobStatus.completed);
       expect(JobStatus.rescheduled.wireValue, 'Rescheduled');
+
+      final onsiteResched =
+          job(status: 'Scheduled', onsiteStatus: 'Reschedule');
+      expect(onsiteResched.isRescheduledOrder, isTrue);
+      expect(onsiteResched.isOpen, isFalse);
+      expect(onsiteResched.isHistory, isFalse);
+      expect(onsiteResched.canActivate, isFalse);
     });
 
     test('status remarks round-trip and are only sent when known', () {

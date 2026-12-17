@@ -1314,25 +1314,10 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           ),
         );
         */
-        // Gene - Nov, 28, 2026: Partition active vs Rescheduled jobs so both Date and Barangay views group all Rescheduled jobs together at the bottom.
+        // Hide Rescheduled jobs so only strictly Scheduled work appears on Today.
         final searching = _searchController.text.trim().isNotEmpty;
         final activeJobs =
             jobs.where((job) => !_isRescheduledJob(job)).toList();
-        final rescheduledJobs =
-            jobs.where((job) => _isRescheduledJob(job)).toList()
-              ..sort((a, b) {
-                final dA = a.scheduledDate;
-                final dB = b.scheduledDate;
-                if (dA == null && dB != null) return 1;
-                if (dA != null && dB == null) return -1;
-                if (dA != null && dB != null) {
-                  final dateCmp = dA.compareTo(dB);
-                  if (dateCmp != 0) return dateCmp;
-                }
-                final nameCmp = a.customerName.compareTo(b.customerName);
-                if (nameCmp != 0) return nameCmp;
-                return a.id.compareTo(b.id);
-              });
 
         final next =
             (searching || activeJobs.isEmpty) ? null : pickNext(activeJobs);
@@ -1342,19 +1327,6 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             if (job.id != next?.id) job,
         ];
 
-        /*
-        Widget buildRow(JobOrderDto job) => _JobRow(
-              key: ValueKey('job_row_${job.id}'),
-              job: job,
-              jobsSignals: signals,
-              serviceOrdersSignals: widget.serviceOrdersSignals,
-              isNew: job.jobStatus == JobStatus.scheduled &&
-                  !readJobIds.contains(job.id),
-              onMarkRead: () => signals.markJobAsRead(job.id),
-              onTap: () => _openDetails(job),
-              onOpenReport: () => _openReport(job),
-            );
-        */
         // Gene - Dec, 13, 2026: resolve team/direct assignment summary for each list row
         Widget buildRow(JobOrderDto job) {
           final ts = widget.teamsSignals ?? signals.teamsSignals;
@@ -1372,8 +1344,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             jobsSignals: signals,
             serviceOrdersSignals: widget.serviceOrdersSignals,
             assignmentSummary: assignmentSummary,
-            isNew: job.jobStatus == JobStatus.scheduled &&
-                !readJobIds.contains(job.id),
+            isNew: job.isOpen && !readJobIds.contains(job.id),
             onMarkRead: () => signals.markJobAsRead(job.id),
             onTap: () => _openDetails(job),
             onOpenReport: () => _openReport(job),
@@ -1398,24 +1369,12 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           );
         }
 
-        List<Widget> buildRescheduledSection() {
-          if (rescheduledJobs.isEmpty) return const <Widget>[];
-          return [
-            if (prioritized.isNotEmpty) const SizedBox(height: 8),
-            _RescheduledSectionHeader(count: rescheduledJobs.length),
-            for (final job in rescheduledJobs) ...[
-              buildRow(job),
-              const SizedBox(height: 8),
-            ],
-          ];
-        }
-
         Widget padH(Widget child) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: child,
             );
 
-        // If grouped by Barangay, group active jobs strictly by Barangay and place Rescheduled at the bottom.
+        // If grouped by Barangay, group scheduled jobs strictly by Barangay.
         if (_grouping == JobGrouping.barangay) {
           final bgyMap = <String, List<JobOrderDto>>{};
           for (final job in prioritized) {
@@ -1432,28 +1391,6 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
               return a.compareTo(b);
             });
 
-          /*
-          return RefreshIndicator(
-            onRefresh: signals.fetchRemote,
-            color: AppTheme.primary,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              children: [
-                for (final bgy in sortedBgys) ...[
-                  _BarangayHeader(
-                    barangay: bgy,
-                    count: bgyMap[bgy]!.length,
-                  ),
-                  for (final job in bgyMap[bgy]!) ...[
-                    buildRow(job),
-                    const SizedBox(height: 8),
-                  ],
-                ],
-                ...buildRescheduledSection(),
-              ],
-            ),
-          );
-          */
           // Gene - Dec, 13, 2026: scroll queue controls alongside barangay groups so small phones always show the list
           return RefreshIndicator(
             onRefresh: signals.fetchRemote,
@@ -1473,13 +1410,12 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
                     const SizedBox(height: 8),
                   ],
                 ],
-                for (final w in buildRescheduledSection()) padH(w),
               ],
             ),
           );
         }
 
-        // Group active jobs by scheduled calendar day, sub-clustered by Barangay, with Rescheduled at the bottom.
+        // Group scheduled jobs by calendar day, sub-clustered by Barangay.
         final Map<String, List<JobOrderDto>> groupedJobs = {};
         final Map<String, DateTime?> groupDates = {};
 
@@ -1505,51 +1441,6 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
             return dateA.compareTo(dateB);
           });
 
-        /*
-        return RefreshIndicator(
-          onRefresh: signals.fetchRemote,
-          color: AppTheme.primary,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-            children: [
-              for (final key in sortedKeys) ...[
-                _Kicker(dateGroupLabel(groupDates[key])),
-                ...() {
-                  final bgyMap = <String, List<JobOrderDto>>{};
-                  for (final job in groupedJobs[key]!) {
-                    final bgy = (job.barangay != null &&
-                            job.barangay!.trim().isNotEmpty)
-                        ? job.barangay!.trim()
-                        : 'Other Area';
-                    bgyMap.putIfAbsent(bgy, () => []).add(job);
-                  }
-                  final sortedBgys = bgyMap.keys.toList()
-                    ..sort((a, b) {
-                      if (a == 'Other Area') return 1;
-                      if (b == 'Other Area') return -1;
-                      return a.compareTo(b);
-                    });
-
-                  return [
-                    for (final bgy in sortedBgys) ...[
-                      if (sortedBgys.length > 1 || bgy != 'Other Area')
-                        _BarangayHeader(
-                          barangay: bgy,
-                          count: bgyMap[bgy]!.length,
-                        ),
-                      for (final job in bgyMap[bgy]!) ...[
-                        buildRow(job),
-                        const SizedBox(height: 8),
-                      ],
-                    ],
-                  ];
-                }(),
-              ],
-              ...buildRescheduledSection(),
-            ],
-          ),
-        );
-        */
         // Gene - Dec, 13, 2026: scroll queue controls alongside date groups so banners never squeeze out the list
         return RefreshIndicator(
           onRefresh: signals.fetchRemote,
@@ -1592,7 +1483,6 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
                   ];
                 }(),
               ],
-              for (final w in buildRescheduledSection()) padH(w),
             ],
           ),
         );
@@ -1797,57 +1687,6 @@ class _BarangayHeader extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
             ),
             // Gene - Oct 12, 2026: Used theme labelSmall token instead of literal fontSize.
-            child: Text(
-              '$count ${count == 1 ? 'job' : 'jobs'}',
-              style: context.text.labelSmall!.copyWith(
-                color: AppTheme.secondaryInkOf(context),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Gene - Nov, 28, 2026: Dedicated bottom section header for Rescheduled Job Orders across Date and Barangay groupings.
-class _RescheduledSectionHeader extends StatelessWidget {
-  final int count;
-
-  const _RescheduledSectionHeader({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final warningInk = AppTheme.warningInkOf(context);
-    return Container(
-      key: const ValueKey('rescheduled_group_header'),
-      padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
-      child: Row(
-        children: [
-          Icon(
-            Icons.event_repeat_rounded,
-            size: 20,
-            color: warningInk,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Rescheduled',
-              style: context.text.labelLarge!.copyWith(
-                fontWeight: FontWeight.w700,
-                color: warningInk,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration: BoxDecoration(
-              color: AppTheme.fillOf(context),
-              borderRadius: BorderRadius.circular(10),
-            ),
             child: Text(
               '$count ${count == 1 ? 'job' : 'jobs'}',
               style: context.text.labelSmall!.copyWith(

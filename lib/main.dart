@@ -32,6 +32,8 @@ import 'features/auth/services/auth_service.dart';
 import 'features/auth/signals/auth_signals.dart';
 import 'features/catalogs/services/catalog_service.dart';
 import 'features/diagnostics/signals/sync_conflicts_signals.dart';
+import 'features/gps_tracking/models/gps_models.dart';
+import 'features/gps_tracking/services/gps_tracking_service.dart';
 import 'features/jobs/repositories/job_repository.dart';
 import 'features/jobs/signals/jobs_signals.dart';
 import 'features/lcp_nap/repositories/lcp_nap_repository.dart';
@@ -135,6 +137,22 @@ void main() async {
   final workClockSignals = WorkClockSignals(
     workClockRepository,
     authSignals: authSignals,
+    onClockEvent: ({
+      required bool started,
+      required String entityType,
+      required int entityId,
+      int? serverId,
+    }) {
+      unawaited(
+        GpsTrackingService.instance.recordEventPin(
+          activityState:
+              started ? GpsActivityState.onSite : GpsActivityState.idle,
+          entityType: entityType,
+          entityId: entityId,
+          workClockServerId: serverId,
+        ),
+      );
+    },
   );
   final jobRepository = JobRepository(
     database.jobOrdersDao,
@@ -247,6 +265,7 @@ void main() async {
 
   // 5. Restore display preferences and the active technician session
   await SettingsSignals.instance.restore();
+  await GpsTrackingService.instance.initialize();
   await authSignals.restoreSession();
 
   // 6. Initialize OS connectivity monitoring, best-effort background sync, and cached lookups refresh.
@@ -256,6 +275,7 @@ void main() async {
       // Gene - Dec, 13, 2026: proactively refresh session on connectivity restore before syncing lookups
       unawaited(authService.refreshSessionIfExpiringSoon());
       unawaited(lookupsSyncService.sync());
+      unawaited(GpsTrackingService.instance.flushQueue());
     }
   });
   if (authSignals.isAuthenticated.value) {

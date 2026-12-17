@@ -542,27 +542,16 @@ class JobsSignals {
       () => _countOf(JobStatus.scheduled) + _countOf(JobStatus.inProgress));
   */
   // Gene - Oct 3, 2026: Exclude inProgress from scheduledCount per user request so only strictly scheduled jobs are counted in Today queue badge and summary.
-  late final ReadonlySignal<int> scheduledCount =
-      computed(() => _countOf(JobStatus.scheduled));
+  late final ReadonlySignal<int> scheduledCount = computed(
+    () => allJobs.value.where((j) => j.isOpen && _matchesScope(j)).length,
+  );
 
   // Gene - Nov, 20, 2026: Count only unread scheduled jobs for the Today navigation bubble and app launcher badge.
-  /*
-  late final ReadonlySignal<int> unreadScheduledCount = computed(() {
-    final read = readJobIds.value;
-    return allJobs.value
-        .where(
-            (j) => j.jobStatus == JobStatus.scheduled && !read.contains(j.id))
-        .length;
-  });
-  */
   // Gene - Dec, 5, 2026: keep unread Today badge scoped to signed-in technicianEmail
   late final ReadonlySignal<int> unreadScheduledCount = computed(() {
     final read = readJobIds.value;
     return allJobs.value
-        .where((j) =>
-            j.jobStatus == JobStatus.scheduled &&
-            !read.contains(j.id) &&
-            _matchesScope(j))
+        .where((j) => j.isOpen && !read.contains(j.id) && _matchesScope(j))
         .length;
   });
 
@@ -580,8 +569,7 @@ class JobsSignals {
   bool isJobReadPeek(int jobId) => readJobIds.peek().contains(jobId);
 
   bool isJobUnread(JobOrderDto job) =>
-      job.jobStatus == JobStatus.scheduled &&
-      !readJobIds.value.contains(job.id);
+      job.isOpen && !readJobIds.value.contains(job.id);
 
   void markJobAsRead(int jobId) {
     final current = readJobIds.peek();

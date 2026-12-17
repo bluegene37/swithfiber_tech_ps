@@ -356,8 +356,9 @@ void main() {
       });
       await tester.pumpAndSettle();
 
+      expect(find.text('Job Rescheduled'), findsNothing);
       final detailsButtons = find.text('DETAILS');
-      expect(detailsButtons, findsNWidgets(3));
+      expect(detailsButtons, findsNWidgets(2));
       final jobTwoRow = find.ancestor(
         of: find.text('Job Two'),
         matching: find.byType(StatusRailRow),

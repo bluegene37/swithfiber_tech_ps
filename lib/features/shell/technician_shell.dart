@@ -15,10 +15,12 @@ import '../../core/sync/lookups_sync_service.dart';
 import '../../core/sync/powersync_service.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/app_environment.dart';
 import '../auth/signals/auth_signals.dart';
 import '../auth/widgets/reauth_dialog.dart';
 import '../diagnostics/screens/sync_conflicts_screen.dart';
 import '../diagnostics/signals/sync_conflicts_signals.dart';
+import '../gps_tracking/services/gps_tracking_service.dart';
 import '../jobs/models/job_order_model.dart';
 import '../jobs/screens/job_order_detail_screen.dart';
 import '../jobs/screens/job_orders_screen.dart';
@@ -92,6 +94,7 @@ class _TechnicianShellState extends State<TechnicianShell>
   // Gene - Oct 3, 2026: Disposer for reactive launcher icon badge count updates.
   late final void Function() _disposeBadgeEffect;
   void Function()? _disposeReauthEffect;
+  void Function()? _disposeGpsContextEffect;
   StreamSubscription<SyncStatus>? _psStatusSub;
   StreamSubscription<int>? _attCountSub;
   // Gene - Dec, 6, 2026: track latest PowerSync status so the shell banner shows background initial download progress
@@ -180,6 +183,7 @@ class _TechnicianShellState extends State<TechnicianShell>
     // Gene - Nov, 11, 2026: Flush pending offline LCP NAP photo/GPS edits and refresh remote plant records automatically whenever network connectivity returns.
     _removeOnlineListener =
         NetworkConnectivityService.instance.addOnlineListener(() async {
+      unawaited(GpsTrackingService.instance.flushQueue());
       // Gene - Nov, 27, 2026: When PowerSync replicated mode is active, reconnect PowerSync & clear photo caches instead of legacy REST pulls/pushes.
       if (PowerSyncService.instance.isReplicatedMode) {
         unawaited(PowerSyncService.instance.connectIfConfigured());
@@ -312,6 +316,29 @@ class _TechnicianShellState extends State<TechnicianShell>
         });
       }
     });
+
+    _disposeGpsContextEffect = effect(() {
+      final user = widget.authSignals.currentUser.value;
+      final activeClocks = (widget.workClockSignals ??
+              widget.jobsSignals.workClocks)
+          .myActiveSessions
+          .value;
+      final teams = widget.teamsSignals?.myTeams.value ?? const [];
+      final envMode = AppEnvironment.instance.mode.value;
+      final primaryTeamId = teams.isNotEmpty
+          ? teams.first.id
+          : (user?.teams.isNotEmpty == true ? user!.teams.first.id : null);
+      unawaited(
+        GpsTrackingService.instance.updateTechnicianContext(
+          email: user?.email,
+          numericUserId: user?.effectiveNumericUserId,
+          teamId: primaryTeamId,
+          environmentMode: envMode,
+          activeClock: activeClocks.isNotEmpty ? activeClocks.first : null,
+        ),
+      );
+    });
+    unawaited(GpsTrackingService.instance.startForCurrentContext());
   }
 
   Future<void> _refreshPendingUploadsCount() async {
@@ -416,6 +443,7 @@ class _TechnicianShellState extends State<TechnicianShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _triggerBackgroundSync(force: true);
+      unawaited(GpsTrackingService.instance.onAppResumed());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
@@ -446,6 +474,7 @@ class _TechnicianShellState extends State<TechnicianShell>
     // Gene - Oct 3, 2026: Dispose launcher badge effect.
     _disposeBadgeEffect();
     _disposeReauthEffect?.call();
+    _disposeGpsContextEffect?.call();
     _psStatusSub?.cancel();
     _attCountSub?.cancel();
     _removeOnlineListener();

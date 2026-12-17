@@ -431,9 +431,9 @@ void main() {
     expect(find.text(todayLabel), findsOneWidget);
   });
 
-  // Gene - Nov, 28, 2026: Verifies all Rescheduled jobs (both status=Rescheduled and onsite=Reschedule) group at the bottom in both Date and Barangay views without overflow at 200% text scale.
+  // Gene - Dec 17, 2026: Verifies all Rescheduled jobs (status=Rescheduled and onsite=Reschedule) stay hidden in Date and Barangay views without overflow at 200% text scale.
   testWidgets(
-      'Rescheduled jobs group together at the bottom in Date and Barangay views',
+      'Rescheduled jobs (status and onsite) are hidden in Date and Barangay views at 200% text scale',
       (tester) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day, 9);
@@ -488,37 +488,22 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    void assertRescheduledAtBottom() {
-      final headerFinder =
-          find.byKey(const ValueKey('rescheduled_group_header'));
-      expect(headerFinder, findsOneWidget);
-      final headerY = tester.getTopLeft(headerFinder).dy;
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('job_row_1'))).dy,
-        lessThan(headerY),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('job_row_3'))).dy,
-        lessThan(headerY),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('job_row_2'))).dy,
-        greaterThan(headerY),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('job_row_4'))).dy,
-        greaterThan(headerY),
-      );
+    void assertOnlyScheduledVisible() {
+      expect(find.byKey(const ValueKey('rescheduled_group_header')), findsNothing);
+      expect(find.byKey(const ValueKey('job_row_2')), findsNothing);
+      expect(find.byKey(const ValueKey('job_row_4')), findsNothing);
+      expect(find.byKey(const ValueKey('job_row_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('job_row_3')), findsOneWidget);
     }
 
     // 1. Date view
-    assertRescheduledAtBottom();
+    assertOnlyScheduledVisible();
 
     // 2. Switch to Barangay view
     await tester.tap(find.text('Barangay'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    assertRescheduledAtBottom();
+    assertOnlyScheduledVisible();
 
     expect(overflows, isEmpty, reason: overflows.join('\n'));
   });

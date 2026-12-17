@@ -5,7 +5,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +20,6 @@ import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
-import 'package:swithfiber_tech_ps/core/widgets/status_rail_row.dart';
 import 'package:swithfiber_tech_ps/core/widgets/sticky_action_bar.dart';
 import 'package:swithfiber_tech_ps/features/auth/models/user_model.dart';
 import 'package:swithfiber_tech_ps/features/auth/services/auth_service.dart';
@@ -240,7 +238,7 @@ void main() {
 
   group('1. Rescheduled Job Order list and JobCard locks', () {
     testWidgets(
-        'Rescheduled and onsite-Reschedule JOs disable Navigate/Call/SMS/Details/Copy but allow expand',
+        'JobOrdersScreen hides Rescheduled and onsite-Reschedule JOs from active queue',
         (tester) async {
       final db = AppDatabase.forTesting();
       final repo = JobRepository(db.jobOrdersDao, api: _RecordingJobsApi());
@@ -294,58 +292,14 @@ void main() {
       await tester.pumpAndSettle();
 
       for (final id in [501, 502]) {
+        expect(find.byKey(ValueKey('job_row_$id')), findsNothing);
         expect(find.byKey(ValueKey('job_start_button_$id')), findsNothing);
-        for (final keyName in [
-          'job_action_navigate_$id',
-          'job_action_call_$id',
-          'job_action_sms_$id',
-          'job_action_details_$id',
-        ]) {
-          expect(
-            tester.widget<StatusRailAction>(find.byKey(ValueKey(keyName))).onTap,
-            isNull,
-            reason: '$keyName must be disabled for view-only JO $id',
-          );
-        }
-
-        expect(
-          tester
-              .widget<InkWell>(find.byKey(ValueKey('job_report_shortcut_$id')))
-              .onTap,
-          isNull,
-          reason: 'Trailing chevron must stay locked for JO $id',
-        );
-
-        // Expand card to verify plant info shows while address, phone, email, and Copy stay hidden.
-        await tester.ensureVisible(find.byKey(ValueKey('job_expand_toggle_$id')));
-        await tester.tap(find.byKey(ValueKey('job_expand_toggle_$id')));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(JobOrderDetailScreen), findsNothing);
-        /*
-        expect(find.text('09171110$id'), findsOneWidget);
-        expect(find.text('sub$id@example.com'), findsOneWidget);
-
-        final copyButton = tester
-            .widget<IconButton>(find.byKey(ValueKey('job_copy_contact_$id')));
-        expect(copyButton.onPressed, isNull,
-            reason: 'Copy contact button must be disabled on JO $id');
-        */
-        // Gene - Dec, 12, 2026: rescheduled JOs hide address, phone, email, and Copy button even when expanded
-        expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
-        expect(find.text('09171110$id'), findsNothing);
-        expect(find.text('sub$id@example.com'), findsNothing);
-        expect(find.byKey(ValueKey('job_copy_contact_$id')), findsNothing);
-        expect(find.byKey(ValueKey('job_contact_locked_$id')), findsOneWidget);
       }
 
-      // Tapping disabled Details and trailing chevron must not invoke navigation.
-      await tester.tap(find.byKey(const ValueKey('job_action_details_501')),
-          warnIfMissed: false);
-      await tester.tap(find.byKey(const ValueKey('job_report_shortcut_501')),
-          warnIfMissed: false);
-      await tester.pump();
-
+      expect(jobsSignals.filteredJobs.value, isEmpty);
+      expect(jobsSignals.rescheduledCount.value, 1);
+      expect(jobsSignals.siteExceptionCount.value, 2);
+      expect(jobsSignals.historyJobs.value, isEmpty);
       expect(openedDetails, isEmpty);
       expect(openedReports, isEmpty);
       expect(find.byType(JobOrderDetailScreen), findsNothing);
@@ -657,7 +611,7 @@ void main() {
 
   group('3. Map popups, Photo EXIF viewer, and RadiusConnectionCard', () {
     testWidgets(
-        'JobsMapView and ServiceOrdersMapView disable Open Ticket and Navigate on Rescheduled orders',
+        'JobsMapView and ServiceOrdersMapView hide Rescheduled order pins',
         (tester) async {
       final db = AppDatabase.forTesting();
       final repo = JobRepository(db.jobOrdersDao, api: _RecordingJobsApi());
@@ -717,21 +671,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.text('SF-2026-0520'));
-      await tester.pump();
-
-      expect(find.text('Rescheduled (locked)'), findsOneWidget);
-      // Gene - Dec, 12, 2026: JobsMapView popup hides street address on locked jobs
-      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
-      expect(find.textContaining('Address hidden'), findsOneWidget);
-      final joOpenBtn = tester.widget<CupertinoButton>(find.ancestor(
-        of: find.text('Rescheduled (locked)'),
-        matching: find.byType(CupertinoButton),
-      ));
-      expect(joOpenBtn.onPressed, isNull);
-      final joNavBtn = tester
-          .widget<IconButton>(find.byKey(const ValueKey('jobs_map_navigate_520')));
-      expect(joNavBtn.onPressed, isNull);
+      expect(find.text('SF-2026-0520'), findsNothing);
+      expect(jobsSignals.filteredJobs.value, isEmpty);
       expect(openedJob, isFalse);
 
       await tester.pumpWidget(MaterialApp(
@@ -746,20 +687,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.byKey(const ValueKey('repair_map_pin_521')));
-      await tester.pump();
-
-      expect(find.text('Rescheduled (locked)'), findsOneWidget);
-      // Gene - Dec, 12, 2026: ServiceOrdersMapView popup hides street address on locked tickets
-      expect(find.text('Lot 521, Fiber St'), findsNothing);
-      expect(find.byKey(const ValueKey('repairs_map_address_locked')),
-          findsOneWidget);
-      final soNavBtn = tester.widget<ButtonStyleButton>(
-          find.byKey(const ValueKey('repairs_map_navigate_button')));
-      final soOpenBtn = tester.widget<ButtonStyleButton>(
-          find.byKey(const ValueKey('repairs_map_open_button')));
-      expect(soNavBtn.onPressed, isNull);
-      expect(soOpenBtn.onPressed, isNull);
+      expect(find.byKey(const ValueKey('repair_map_pin_521')), findsNothing);
+      expect(soSignals.filteredOrders.value, isEmpty);
       expect(openedOrder, isFalse);
     });
 
