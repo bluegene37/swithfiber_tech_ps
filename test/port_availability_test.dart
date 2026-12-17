@@ -691,6 +691,21 @@ void main() {
       expect(sheetResult?.port, 'PORT 002');
     });
 
+    // Gene - Dec, 18, 2026: wait on real async SQLite queries instead of short fixed delays
+    Future<void> pumpUntil(
+      WidgetTester tester,
+      bool Function() condition, {
+      Duration timeout = const Duration(seconds: 6),
+      Duration pollInterval = const Duration(milliseconds: 25),
+    }) async {
+      final deadline = DateTime.now().add(timeout);
+      await tester.pump();
+      while (!condition() && DateTime.now().isBefore(deadline)) {
+        await tester.runAsync(() => Future<void>.delayed(pollInterval));
+        await tester.pump();
+      }
+    }
+
     testWidgets(
         'CreateReportScreen shows box availability, resets invalid port on NAP change, and blocks submitting occupied port',
         (tester) async {
@@ -761,9 +776,17 @@ void main() {
           ),
         ),
       );
+      /*
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 18, 2026: wait for initial port availability label to render
+      await pumpUntil(
+        tester,
+        () => find.text('6 of 8 ports available').evaluate().isNotEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -771,9 +794,19 @@ void main() {
 
       // Trying to submit while PORT 001 is occupied must block cleanly.
       await tester.tap(find.text('Save report'));
+      /*
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 18, 2026: wait for both checkPortAvailable and the unawaited refresh reset to finish
+      await pumpUntil(
+        tester,
+        () =>
+            rep.napPort.value.isEmpty &&
+            find.textContaining('already in use').evaluate().isNotEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -1010,8 +1043,16 @@ void main() {
       }
       expect(portPickerField, findsOneWidget);
       await tester.tap(portPickerField);
+      /*
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 18, 2026: wait for port picker sheet availability data
+      await pumpUntil(
+        tester,
+        () => find.text('In Use').evaluate().isNotEmpty,
       );
       await tester.pumpAndSettle();
 
@@ -1039,9 +1080,17 @@ void main() {
       failCheckAsOccupied = true;
       final completeBtn = find.text('Complete service order');
       await tester.tap(completeBtn);
+      /*
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pumpAndSettle();
+      */
+      // Gene - Dec, 18, 2026: wait for occupied-port snackbar before asserting
+      await pumpUntil(
+        tester,
+        () => find.textContaining('already in use').evaluate().isNotEmpty,
       );
       await tester.pumpAndSettle();
 
