@@ -543,6 +543,7 @@ class JobOrdersDao {
     int? planId,
     String? planName,
     String? connectionType,
+    String? usageType,
     String? visitBy,
     String? visitWith,
     String? boxReadingImage,
@@ -566,6 +567,7 @@ class JobOrdersDao {
         planId != null ||
         planName != null ||
         connectionType != null ||
+        usageType != null ||
         visitBy != null ||
         visitWith != null ||
         (modifiedBy != null && modifiedBy.trim().isNotEmpty)) {
@@ -618,6 +620,10 @@ class JobOrdersDao {
         rawMap['connectionType'] = connectionType;
         rawMap['connection_type'] = connectionType;
       }
+      if (usageType != null && usageType.trim().isNotEmpty) {
+        rawMap['usageType'] = usageType.trim();
+        rawMap['usage_type'] = usageType.trim();
+      }
       if (visitBy != null) {
         rawMap['visitBy'] = visitBy;
         rawMap['visit_by'] = visitBy;
@@ -663,6 +669,7 @@ class JobOrdersDao {
       if (planId != null) 'plan_id': planId,
       if (planName != null) 'plan_name': planName,
       if (connectionType != null) 'connection_type': connectionType,
+      if (usageType != null) 'usage_type': usageType,
       if (visitBy != null) 'visit_by': visitBy,
       if (visitWith != null) 'visit_with': visitWith,
       ...materialFields,
@@ -724,6 +731,7 @@ class JobOrdersDao {
       if (planId != null) 'plan_id': planId.toString(),
       if (planName != null) 'plan_name': planName,
       if (connectionType != null) 'connection_type': connectionType,
+      if (usageType != null) 'usage_type': usageType,
       if (visitBy != null) 'visit_by': visitBy,
       if (visitWith != null) 'visit_with': visitWith,
       ...materialFields,

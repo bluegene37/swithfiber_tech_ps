@@ -1048,9 +1048,11 @@ void main() {
       /*
       rep.routerSerial.value = 'ONT-QA-1001';
       */
-      // Gene - Dec, 14, 2026: set NAP before Save report since plant fields are required
+      // Gene - Dec, 18, 2026: set explicit LCP, NAP, and Port before Save report (no hardcoded defaults)
       rep
+        ..lcp.value = 'LCP 01'
         ..nap.value = 'NAP-01'
+        ..napPort.value = 'PORT 001'
         ..routerSerial.value = 'ONT-QA-1001';
       var reported = false;
 
@@ -1084,8 +1086,8 @@ void main() {
       // Gene - Dec, 14, 2026: reportPhotos has 3 slots after dropping Signed Contract
       expect(rep.attachedPhotoCount.value, 3);
       */
-      // Gene - Dec, 15, 2026: reportPhotos has 5 slots (4 required + optional Speed Test)
-      expect(rep.attachedPhotoCount.value, 5);
+      // Gene - Dec, 18, 2026: reportPhotos has 4 slots after removing Speed Test
+      expect(rep.attachedPhotoCount.value, 4);
       expect(rep.hasSignature.value, isTrue);
 
       // Save report -> triggers first in-flight multipart upload held by holdUpload.
@@ -1175,19 +1177,19 @@ void main() {
         'ClientSignature',
       ]) {
       */
-      // Gene - Dec, 15, 2026: verify PortLabelImage and SpeedtestImage upload alongside the 3 report photos
+      // Gene - Dec, 18, 2026: verify PortLabelImage and the 3 report photos upload while SpeedtestImage & SignedContractImage are omitted
       for (final wireKey in const [
         'SetupImage',
         'BoxReadingImage',
         'RouterReadingImage',
         'PortLabelImage',
-        'SpeedtestImage',
         'ClientSignature',
       ]) {
         expect(finalUpload.bytesLenByField[wireKey], greaterThan(0),
             reason:
                 '$wireKey must be present in final coalesced multipart upload');
       }
+      expect(finalUpload.bytesLenByField['SpeedtestImage'], isNull);
       expect(finalUpload.bytesLenByField['SignedContractImage'], isNull);
       expect(finalUpload.filenamesByField['ClientSignature'], endsWith('.png'));
       expect(finalUpload.fields['status'], 'Completed');
@@ -1254,13 +1256,13 @@ void main() {
       );
       expect(find.text('4 / 6'), findsOneWidget);
       */
-      // Gene - Dec, 15, 2026: expect 6 of 8 gallery slots (Setup, Box, Router, Port Label, Speed Test, Signature)
+      // Gene - Dec, 18, 2026: expect 5 of 8 gallery slots (Setup, Box, Router, Port Label, Signature; no Speed Test)
       await _pumpUntil(
         tester,
-        () => find.text('6 / 8').evaluate().isNotEmpty,
-        reason: 'Expected JobSitePhotosCard to render 6 / 8 photos',
+        () => find.text('5 / 8').evaluate().isNotEmpty,
+        reason: 'Expected JobSitePhotosCard to render 5 / 8 photos',
       );
-      expect(find.text('6 / 8'), findsOneWidget);
+      expect(find.text('5 / 8'), findsOneWidget);
 
       // Also verify HouseFront and PortLabelImage multipart serialization on DTO.
       final fullMediaDto = JobOrderDto(

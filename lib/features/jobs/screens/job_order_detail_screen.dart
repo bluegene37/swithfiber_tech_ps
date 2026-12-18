@@ -800,6 +800,10 @@ class JobOrderDetailScreen extends StatelessWidget {
       ('VLAN', job.vlanId != null && job.vlanId! > 0 ? '${job.vlanId}' : null),
       ('CONNECTION', job.connectionType.isNotEmpty ? job.connectionType : null),
       (
+        'USAGE',
+        job.usageType?.trim().isNotEmpty == true ? job.usageType!.trim() : null
+      ),
+      (
         'VISIT BY',
         job.visitBy != 'None' && job.visitBy.isNotEmpty ? job.visitBy : null
       ),

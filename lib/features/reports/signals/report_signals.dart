@@ -13,15 +13,20 @@ class ReportSignals {
   final opticalPower = signal<double>(-19.5);
   // Gene - Dec, 2, 2026: track whether an optical power reading came from the job or user input
   final opticalPowerRecorded = signal<bool>(false);
+  // Gene - Dec, 18, 2026: canonical Usage Type options matching Admin Portal
+  static const List<String> usageTypeOptions = [
+    'Regular Browsing',
+    'Business',
+    'Gaming',
+    'Streaming',
+  ];
+
   final routerSerial = signal<String>('');
   final routerModel = signal<String>('Huawei 5v5');
-  final napPort = signal<String>('PORT 001');
+  // Gene - Dec, 18, 2026: start with blank NAP Port and LCP Cabinet so field tech selects actual values
+  final napPort = signal<String>('');
   final nap = signal<String?>(null);
-/*
   final lcp = signal<String?>(null);
-*/
-  // Gene - Oct 12, 2026: Default LCP to Central Cabinet (LCP 01) if not explicitly set on job order.
-  final lcp = signal<String?>('LCP 01');
   // Gene - Oct 13, 2026: Added vlan signal with default value '1000' as requested.
   final vlan = signal<String>('1000');
   // Gene - Oct 13, 2026: Added plan signals to allow upgrading or changing subscription plan during on-site installation.
@@ -29,6 +34,8 @@ class ReportSignals {
   final planId = signal<int?>(null);
   // Gene - Oct 13, 2026: Added connectionType signal (default: Fiber, options: Fiber, Local, Antenna).
   final connectionType = signal<String>('Fiber');
+  // Gene - Dec, 18, 2026: added Usage Type signal for Job Order completion report
+  final usageType = signal<String?>(null);
   // Gene - Oct 13, 2026: Added visitBy and visitWith signals (defaults: 'None').
   final visitBy = signal<String>('None');
   final visitWith = signal<String>('None');
@@ -172,12 +179,13 @@ class ReportSignals {
     }
     */
     // Gene - Nov, 28, 2026: Prefer editable v13 port/lcp/vlan fields on JobOrderDto when pre-filling report form.
+    // Gene - Dec, 18, 2026: leave napPort blank unless job carries an explicit port value
     if (job.port != null && job.port!.trim().isNotEmpty) {
       napPort.value = job.port!.trim();
     } else if (job.portId != null && job.portId!.isNotEmpty) {
       napPort.value = job.portId!;
     } else {
-      napPort.value = 'PORT 001';
+      napPort.value = '';
     }
     if (job.nap != null && job.nap!.isNotEmpty) {
       nap.value = job.nap;
@@ -186,22 +194,13 @@ class ReportSignals {
     } else {
       nap.value = null;
     }
-/*
-    if (job.lcpId != null) {
-      lcp.value = 'LCP 0${job.lcpId}';
-    } else if (job.nap != null && job.nap!.isNotEmpty) {
-      lcp.value = 'LCP 01';
-    } else {
-      lcp.value = null;
-    }
-*/
-    // Gene - Oct 12, 2026: Pre-fill LCP from job order, defaulting to Central Cabinet (LCP 01) if unspecified.
+    // Gene - Dec, 18, 2026: leave lcp null unless job carries an explicit LCP value
     if (job.lcp != null && job.lcp!.trim().isNotEmpty) {
       lcp.value = job.lcp!.trim();
     } else if (job.lcpId != null && job.lcpId! > 0) {
       lcp.value = 'LCP 0${job.lcpId}';
     } else {
-      lcp.value = 'LCP 01';
+      lcp.value = null;
     }
     // Gene - Oct 13, 2026: Set vlan from job order if present, otherwise default to '1000'.
     if (job.vlan != null && job.vlan!.trim().isNotEmpty) {
@@ -216,6 +215,10 @@ class ReportSignals {
     planId.value = job.planId;
     // Gene - Oct 13, 2026: Pre-fill connectionType from job order.
     connectionType.value = job.connectionType;
+    usageType.value =
+        (job.usageType != null && job.usageType!.trim().isNotEmpty)
+            ? job.usageType!.trim()
+            : null;
     // Gene - Oct 13, 2026: Pre-fill visitBy and visitWith from job order.
     visitBy.value = job.visitBy;
     visitWith.value = job.visitWith;
@@ -282,6 +285,7 @@ class ReportSignals {
         planName: planName.value,
         // Gene - Oct 13, 2026: Pass selected connection type (Fiber, Local, Antenna).
         connectionType: connectionType.value,
+        usageType: usageType.value?.trim(),
         // Gene - Oct 13, 2026: Pass visitBy and visitWith for technician attendance tracking.
         visitBy: visitBy.value,
         visitWith: visitWith.value,
@@ -329,7 +333,8 @@ class ReportSignals {
     opticalPower.value = -19.5;
     routerSerial.value = '';
     routerModel.value = 'Huawei 5v5';
-    napPort.value = 'PORT 001';
+    napPort.value = '';
+    lcp.value = null;
     // Gene - Oct 13, 2026: Reset vlan to default '1000'.
     vlan.value = '1000';
     // Gene - Oct 13, 2026: Reset plan signals.
@@ -337,6 +342,7 @@ class ReportSignals {
     planId.value = null;
     // Gene - Oct 13, 2026: Reset connectionType, visitBy, and visitWith.
     connectionType.value = 'Fiber';
+    usageType.value = null;
     visitBy.value = 'None';
     visitWith.value = 'None';
     remarks.value = '';

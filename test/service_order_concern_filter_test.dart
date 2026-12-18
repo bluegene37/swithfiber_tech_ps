@@ -36,7 +36,9 @@ void main() {
   tearDown(() async {
     await db.close();
     if (tempDir.existsSync()) {
-      tempDir.deleteSync(recursive: true);
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
     }
   });
 
@@ -216,9 +218,10 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 200)));
       await tester.pumpAndSettle();
 
-      // Pullout remarks field exists
-      final remarksFinder = find.byKey(const ValueKey('pullout_remarks_field'));
-      // Gene - Dec, 13, 2026: scroll lazy ListView until pullout remarks field renders below WorkClockCard
+      // Pullout uses unified Technician / Pullout Remarks instead of a duplicate pullout_remarks_field
+      expect(find.byKey(const ValueKey('pullout_remarks_field')), findsNothing);
+      final remarksFinder =
+          find.byKey(const ValueKey('technician_remarks_field'));
       await tester.scrollUntilVisible(
         remarksFinder,
         250,
@@ -226,6 +229,7 @@ void main() {
       );
       await tester.pump();
       expect(remarksFinder, findsOneWidget);
+      expect(find.text('Technician / Pullout Remarks'), findsWidgets);
 
       // Enter remarks
       await tester.enterText(
@@ -260,6 +264,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(updatedInDb, isNotNull);
       expect(updatedInDb!.pulloutRemarks,
+          'Recovered ONU SN HWTC123 with 12V adapter.');
+      expect(updatedInDb!.visitRemarks,
           'Recovered ONU SN HWTC123 with 12V adapter.');
       expect(updatedInDb!.visitStatus, 'Done');
     });

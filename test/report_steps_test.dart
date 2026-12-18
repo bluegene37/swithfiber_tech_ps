@@ -81,6 +81,7 @@ void main() {
   Future<void> pumpReport(
     WidgetTester tester, {
     Future<String?> Function(ImageSource source)? pickImage,
+    String? port,
   }) async {
     tester.view.devicePixelRatio = 3.0;
     tester.view.physicalSize = const Size(402 * 3.0, 874 * 3.0);
@@ -94,6 +95,7 @@ void main() {
           ticketNumber: 'SF-1',
           customerName: 'Subscriber One',
           address: 'Lot 1',
+          port: port,
           status: 'Scheduled',
           // Gene - Nov, 26, 2026: Seed active Start timestamp so CreateReportScreen is unlocked.
           startTimeStamp: DateTime.utc(2026, 11, 26, 8, 0),
@@ -207,7 +209,7 @@ void main() {
   testWidgets(
       'NAP port starts collapsed to the current port and Change opens the '
       'tiles', (tester) async {
-    await pumpReport(tester);
+    await pumpReport(tester, port: 'PORT 001');
     final change = find.byKey(const ValueKey('nap_port_toggle'));
     await tester.scrollUntilVisible(change, 300, scrollable: scrollable());
     /*
@@ -392,8 +394,9 @@ void main() {
   });
   */
   // Gene - Dec, 15, 2026: check JO report includes Port Label (required) and Speed Test (optional) while keeping Signed Contract hidden
+  // Gene - Dec, 18, 2026: JO completion photos exclude Speed Test and Signed Contract (4 photos total)
   testWidgets(
-      'photo proofs include Port Label (required) and Speed Test (optional) while excluding Signed Contract',
+      'photo proofs include Port Label while excluding Speed Test and Signed Contract',
       (tester) async {
     expect(
       JobPhoto.reportPhotos,
@@ -402,7 +405,6 @@ void main() {
         JobPhoto.boxReading,
         JobPhoto.routerReading,
         JobPhoto.portLabel,
-        JobPhoto.speedtest,
       ],
     );
     expect(
@@ -438,10 +440,10 @@ void main() {
     expect(find.byKey(const ValueKey(JobPhoto.boxReading)), findsOneWidget);
     expect(find.byKey(const ValueKey(JobPhoto.routerReading)), findsOneWidget);
     expect(find.byKey(const ValueKey(JobPhoto.portLabel)), findsOneWidget);
-    expect(find.byKey(const ValueKey(JobPhoto.speedtest)), findsOneWidget);
+    expect(find.byKey(const ValueKey(JobPhoto.speedtest)), findsNothing);
     expect(find.byKey(const ValueKey(JobPhoto.signedContract)), findsNothing);
     expect(find.text('Signed Contract'), findsNothing);
-    expect(find.text('0 / 5'), findsOneWidget);
+    expect(find.text('0 / 4'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
           (w) => w is StepHeader && w.number == 3 && w.done),
@@ -458,22 +460,13 @@ void main() {
     }
 
     expect(report.attachedPhotoCount.value, 4);
-    expect(find.text('4 / 5'), findsOneWidget);
+    expect(find.text('4 / 4'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
           (w) => w is StepHeader && w.number == 3 && w.done),
       findsOneWidget,
     );
     expect(find.textContaining('of 4 photos'), findsNothing);
-
-    final speedTile = find.byKey(const ValueKey(JobPhoto.speedtest));
-    await tester.scrollUntilVisible(speedTile, 200, scrollable: scrollable());
-    await tester.tap(speedTile);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Take photo with GPS'));
-    await tester.pumpAndSettle();
-    expect(report.attachedPhotoCount.value, 5);
-    expect(find.text('5 / 5'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

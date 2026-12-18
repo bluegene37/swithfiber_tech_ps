@@ -1174,8 +1174,15 @@ void main() {
         findsNothing,
       );
 
-      // Pullout shows retrieve modem, pullout CPE SN, and pullout remarks while hiding Hardware Swap
+      // Pullout shows Retrieved Materials (model, modem S/N, optional CPE S/N), hides duplicate pullout_remarks_field, Connection Remarks, Consumed Materials, Hardware Swap, Speed Test, and House Front
       await selectRepairCategory('Pullout', scrollUp: true);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('technician_remarks_field')),
+        -250,
+        scrollable: scroller,
+      );
+      await tester.pump();
+      expect(find.text('Technician / Pullout Remarks'), findsWidgets);
       final pulloutModelField =
           find.byKey(const ValueKey('pullout_router_model_field'));
       await tester.scrollUntilVisible(
@@ -1185,13 +1192,22 @@ void main() {
       );
       await tester.pump();
       expect(pulloutModelField, findsOneWidget);
+      expect(find.text('Retrieved Materials'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('pullout_modem_sn_field')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('pullout_cpe_sn_field')),
         findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('pullout_remarks_field')),
-        findsOneWidget,
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_connection_remarks_field')),
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('service_order_hardware_swap_card')),
@@ -1199,6 +1215,31 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('router_model_field')),
+        findsNothing,
+      );
+      expect(find.text('Materials Consumed On-Site'), findsNothing);
+      final photosGrid =
+          find.byKey(const ValueKey('service_order_photos_grid'));
+      await tester.scrollUntilVisible(photosGrid, 250, scrollable: scroller);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('service_order_photo_tile_2')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_photo_tile_3')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_photo_tile_1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_photo_tile_4')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_photo_tile_house_front')),
         findsNothing,
       );
 

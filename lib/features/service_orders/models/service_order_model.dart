@@ -1135,7 +1135,18 @@ class ServiceOrderDto {
     ];
   }
   */
+  // Gene - Dec, 18, 2026: detect Pullout from repairCategory (ignoring blank/numeric ID) or concern
+  bool get isPulloutOrder {
+    final cat = repairCategory?.trim() ?? '';
+    final raw = (cat.isNotEmpty && !RegExp(r'^\d{10,}$').hasMatch(cat))
+        ? cat
+        : concern;
+    final clean = raw.trim().toLowerCase();
+    return clean.contains('pullout') || clean.contains('pull out');
+  }
+
   // Gene - Dec, 14, 2026: require Before Repair, After Repair, and Modem Setup; keep Speed Test and House Front optional
+  // Gene - Dec, 18, 2026: waive Connection Remarks for Pullout service orders
   List<String> missingCompletionFields({
     bool hasServerImage1 = false,
     bool hasServerImage2 = false,
@@ -1153,7 +1164,8 @@ class ServiceOrderDto {
     return <String>[
       if (repairCategory?.trim().isNotEmpty != true) 'Repair Category',
       if (visitRemarks?.trim().isNotEmpty != true) 'Technician Remarks',
-      if (connectionRemarks?.trim().isNotEmpty != true) 'Connection Remarks',
+      if (!isPulloutOrder && connectionRemarks?.trim().isNotEmpty != true)
+        'Connection Remarks',
       if (!hasImg2) 'Before Repair photo',
       if (!hasImg3) 'After Repair photo',
       if (!hasImg1) 'Modem Setup photo',

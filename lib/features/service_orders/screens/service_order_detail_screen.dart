@@ -432,7 +432,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     return null;
   }
   */
-  // Gene - Dec, 15, 2026: keep Repair Category empty when unset instead of copying Concern
+  // Gene - Dec, 18, 2026: keep Repair Category empty when unset, except auto-selecting Pullout when Concern indicates Pullout
   static String? _initialRepairCategory(ServiceOrderDto? order) {
     if (order == null) return null;
     final existing = order.repairCategory?.trim();
@@ -440,6 +440,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         existing.isNotEmpty &&
         !RegExp(r'^\d{10,}$').hasMatch(existing)) {
       return existing;
+    }
+    if (_isPulloutCategory(order.concern)) {
+      return 'Pullout';
     }
     return null;
   }
@@ -787,13 +790,16 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     final repo = _safeInventoryRepo();
     if (repo == null) return;
     try {
+      final isPullout = _isPulloutCategory(_repairCategory);
       final existing =
           await repo.getOrderMaterials('SERVICE_ORDER', order.id);
-      final drafts = await repo.buildConsumableDrafts(
-        materialsUsed: materials,
-        selectedSkusByLabel: _selectedSkusByLabel,
-        fallbackItems: _invConsumableItems,
-      );
+      final drafts = isPullout
+          ? <OrderMaterialDraft>[]
+          : await repo.buildConsumableDrafts(
+              materialsUsed: materials,
+              selectedSkusByLabel: _selectedSkusByLabel,
+              fallbackItems: _invConsumableItems,
+            );
       final allSerialized = await repo.getSerializedItems();
 
       Future<InvItemDto?> resolveSerialItem(
@@ -813,28 +819,32 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         return null;
       }
 
-      final newSn = _newSnController.text.trim();
-      if (newSn.isNotEmpty) {
-        final newItem = await resolveSerialItem(
-          newSn,
-          modelHint: _selectedRouterModel,
-        );
-        if (newItem != null) {
-          drafts.add(
-            OrderMaterialDraft(
-              itemId: newItem.id,
-              displayName: newItem.shortDisplayName,
-              quantityInput: 1,
-              inputUnit: 'PCS',
-              serialNumber: newSn,
-              actionType: 'INSTALLED',
-            ),
+      if (!isPullout) {
+        final newSn = _newSnController.text.trim();
+        if (newSn.isNotEmpty) {
+          final newItem = await resolveSerialItem(
+            newSn,
+            modelHint: _selectedRouterModel,
           );
+          if (newItem != null) {
+            drafts.add(
+              OrderMaterialDraft(
+                itemId: newItem.id,
+                displayName: newItem.shortDisplayName,
+                quantityInput: 1,
+                inputUnit: 'PCS',
+                serialNumber: newSn,
+                actionType: 'INSTALLED',
+              ),
+            );
+          }
         }
       }
 
-      if (!_isRetainCategory(_repairCategory)) {
-        final pulloutRemarks = _pulloutRemarksController.text.trim();
+      if (isPullout || _isChangeModemCategory(_repairCategory)) {
+        final pulloutRemarks = isPullout
+            ? _remarksController.text.trim()
+            : _pulloutRemarksController.text.trim();
         final seenPulloutSns = <String>{};
         for (final rawSn in [
           _pulloutSnController.text.trim(),
@@ -1556,6 +1566,11 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       pauseReason: WorkClockPauseReasons.completed,
     );
 
+    final isPullout = _isPulloutCategory(_repairCategory);
+    final resolvedMaterials = isPullout ? const <String, int>{} : materials;
+    final resolvedPulloutRemarks = isPullout
+        ? _remarksController.text.trim()
+        : _pulloutRemarksController.text.trim();
     final updated = order.copyWith(
       supportStatus: nextSupportStatus,
       /*
@@ -1570,7 +1585,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       repairCategory: _repairCategory?.trim().isNotEmpty == true
           ? _repairCategory!.trim()
           : order.repairCategory,
-      connectionRemarks: _connectionRemarksController.text.trim(),
+      connectionRemarks: isPullout
+          ? (order.connectionRemarks ?? '')
+          : _connectionRemarksController.text.trim(),
       newRouterModemSN: _newSnController.text.trim(),
       newLCP: _newLcp ?? order.newLCP,
       newNAP: _newNap ?? order.newNAP,
@@ -1581,7 +1598,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       pulloutRouterModel: _pulloutRouterModel ?? order.pulloutRouterModel,
       pulloutRouterModelSN: _pulloutSnController.text.trim(),
       pulloutCPESN: _pulloutCpeSnController.text.trim(),
-      pulloutRemarks: _pulloutRemarksController.text.trim(),
+      pulloutRemarks: resolvedPulloutRemarks,
       serviceCharge: parsedCharge,
       /*
       startTimestamp: resolvedStart,
@@ -1599,7 +1616,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       userEmail: (techEmail != null && techEmail.isNotEmpty)
           ? techEmail
           : order.userEmail,
-      materialsUsed: materials,
+      materialsUsed: resolvedMaterials,
       clientSignature: signature ??
           (_signatureCleared ? '' : (_draftSignature ?? order.clientSignature)),
       image1: _photo1 ?? order.image1,
@@ -1616,7 +1633,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     final success = await widget.signals.submitCompletion(updated);
     if (!mounted) return;
     if (success) {
-      await _persistServiceOrderMaterials(order, materials);
+      await _persistServiceOrderMaterials(order, resolvedMaterials);
       if (!mounted) return;
     }
     setState(() => _isSubmitting = false);
@@ -2471,15 +2488,17 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // 4. Materials Used (BOM)
-                  IgnorePointer(
-                    ignoring: !canEdit,
-                    child: Opacity(
-                      opacity: formOpacity,
-                      child: _buildMaterialsCounterCard(isDark),
+                  // 4. Materials Used (BOM) — hidden for Pullout service orders (only retrieved materials apply)
+                  if (!_isPulloutCategory(_repairCategory)) ...[
+                    IgnorePointer(
+                      ignoring: !canEdit,
+                      child: Opacity(
+                        opacity: formOpacity,
+                        child: _buildMaterialsCounterCard(isDark),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 16),
+                  ],
 
                   // 5. Field Repair Report (Status, Category, Crew, Charge, Pullout Model/CPE, Reassignment)
                   KeyedSubtree(
@@ -4492,20 +4511,29 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 prefixIcon: Icon(Icons.payments_outlined, size: 20),
               ),
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const ValueKey('service_order_connection_remarks_field'),
-              controller: _connectionRemarksController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Connection / Diagnostic Remarks',
-                hintText: 'e.g. Optical reading -19.2 dBm; LOS cleared',
-                prefixIcon: Icon(Icons.network_check_rounded, size: 20),
-              ),
-            ),
-            // Gene - Dec, 14, 2026: show retrieve modem, pullout CPE SN, and pullout remarks only for Pullout
-            if (_isPulloutCategory(_repairCategory)) ...[
+            if (!_isPulloutCategory(_repairCategory)) ...[
               const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('service_order_connection_remarks_field'),
+                controller: _connectionRemarksController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Connection / Diagnostic Remarks',
+                  hintText: 'e.g. Optical reading -19.2 dBm; LOS cleared',
+                  prefixIcon: Icon(Icons.network_check_rounded, size: 20),
+                ),
+              ),
+            ],
+            // Gene - Dec, 18, 2026: show Retrieved Materials (model, modem S/N with scanner, optional CPE S/N) for Pullout; remarks use unified Technician / Pullout Remarks card
+            if (_isPulloutCategory(_repairCategory)) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Retrieved Materials',
+                style: context.text.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
               PickerField(
                 key: const ValueKey('pullout_router_model_field'),
                 label: 'Pullout Modem Model (Old)',
@@ -4526,6 +4554,27 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                key: const ValueKey('pullout_modem_sn_field'),
+                controller: _pulloutSnController,
+                style: const TextStyle(fontFamily: 'JetBrains Mono'),
+                decoration: InputDecoration(
+                  labelText: 'Pullout Modem Serial Number (Old)',
+                  prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
+                  suffixIcon: IconButton(
+                    key: const ValueKey('scan_pullout_serial_button'),
+                    tooltip: 'Scan Old Modem Serial',
+                    icon: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      color: AppTheme.primary,
+                      size: 22,
+                    ),
+                    onPressed: () => _handleScanSerial(_pulloutSnController),
+                  ),
+                  hintText: 'e.g. HWTC991823 or ZTE88301',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
                 key: const ValueKey('pullout_cpe_sn_field'),
                 controller: _pulloutCpeSnController,
                 style: const TextStyle(fontFamily: 'JetBrains Mono'),
@@ -4543,17 +4592,6 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     onPressed: () => _handleScanSerial(_pulloutCpeSnController),
                   ),
                   hintText: 'If different from router S/N',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const ValueKey('pullout_remarks_field'),
-                controller: _pulloutRemarksController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Pullout Remarks / Retrieved Hardware Status',
-                  hintText:
-                      'e.g. Modem recovered with power supply; optical patch cord intact',
                 ),
               ),
             ],
@@ -5030,7 +5068,28 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   */
 
   // Gene - Dec, 14, 2026: separate Technician Remarks into its own card so swap fields can be gated
+  // Gene - Dec, 18, 2026: unify Pullout remarks into Technician / Pullout Remarks
   Widget _buildTechnicianRemarksCard(bool isDark) {
+    final isPullout = _isPulloutCategory(_repairCategory);
+    final quickPhrases = isPullout
+        ? const [
+            'Modem recovered with power supply',
+            'Optical patch cord retrieved',
+            'Drop cable disconnected',
+            'CPE serial verified',
+            'No power adapter retrieved',
+          ]
+        : const [
+            'Re-spliced drop cable',
+            'Replaced patch cord',
+            'Replaced SC/APC connector',
+            'Replaced faulty ONT',
+            'Relocated router',
+            'Transferred NAP port',
+            'Rebooted / reconfigured ONT',
+            'Optical reading restored normal',
+          ];
+
     return Card(
       key: const ValueKey('service_order_technician_remarks_card'),
       child: Padding(
@@ -5044,7 +5103,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     size: 20, color: AppTheme.primary),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Technician Remarks',
+                  child: Text(
+                      isPullout
+                          ? 'Technician / Pullout Remarks'
+                          : 'Technician Remarks',
                       style: context.text.titleMedium),
                 ),
               ],
@@ -5054,10 +5116,13 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               key: const ValueKey('technician_remarks_field'),
               controller: _remarksController,
               maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Technician Remarks / Work Performed',
-                hintText:
-                    'e.g. Replaced faulty ONU, re-spliced fast connector on Port 4',
+              decoration: InputDecoration(
+                labelText: isPullout
+                    ? 'Technician / Pullout Remarks'
+                    : 'Technician Remarks / Work Performed',
+                hintText: isPullout
+                    ? 'e.g. Modem recovered with power supply; drop cable disconnected'
+                    : 'e.g. Replaced faulty ONU, re-spliced fast connector on Port 4',
               ),
             ),
             const SizedBox(height: 10),
@@ -5065,16 +5130,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final phrase in const [
-                  'Re-spliced drop cable',
-                  'Replaced patch cord',
-                  'Replaced SC/APC connector',
-                  'Replaced faulty ONT',
-                  'Relocated router',
-                  'Transferred NAP port',
-                  'Rebooted / reconfigured ONT',
-                  'Optical reading restored normal',
-                ])
+                for (final phrase in quickPhrases)
                   ActionChip(
                     label: Text(phrase),
                     onPressed: () => _appendQuickRemark(phrase),
@@ -5827,6 +5883,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
 
   Widget _buildPhotosCard(bool isDark) {
     final order = _findOrder();
+    final isPullout = _isPulloutCategory(_repairCategory);
     final pickFn =
         widget.pickImage ?? ImageCaptureService.instance.pickAsDataUrl;
 
@@ -5850,22 +5907,11 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 4),
-            /*
+            // Gene - Dec, 18, 2026: Pullout shows only Before, After, and Modem photos
             Text(
-              'Capture photos of the repaired hardware, drop line, repair proof, and residence.',
-              style: context.text.labelSmall,
-            ),
-            */
-            /*
-            // Gene - Dec, 14, 2026: update photo card subtitle for optional Speed Test slot
-            Text(
-              'Capture photos of the repaired hardware, repair proof, residence, and optional speed test.',
-              style: context.text.labelSmall,
-            ),
-            */
-            // Gene - Dec, 14, 2026: update photo card subtitle for before/after repair, modem setup, and speed test
-            Text(
-              'Capture before/after repair, modem setup, and optional speed test or house front.',
+              isPullout
+                  ? 'Capture before, after, and retrieved modem photos.'
+                  : 'Capture before/after repair, modem setup, and optional speed test or house front.',
               style: context.text.labelSmall,
             ),
             const SizedBox(height: 12),
@@ -5954,12 +6000,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 ),
               ],
               */
-              // Gene - Dec, 14, 2026: show Before Repair, After Repair, Modem Setup, Speed Test, and House Front tiles
+              // Gene - Dec, 18, 2026: show Before, After, and Modem (3 tiles) for Pullout; full 5 tiles for other categories
               children: [
                 PhotoCaptureTile(
                   key: const ValueKey('service_order_photo_tile_2'),
-                  label: 'Before Repair',
-                  hint: 'Issue before fix',
+                  label: isPullout ? 'Before' : 'Before Repair',
+                  hint: isPullout ? 'Before pullout' : 'Issue before fix',
                   icon: Icons.build_circle_outlined,
                   value: _effectivePhotoValue(
                       _photo2, order?.image2, _serverImages?.image2),
@@ -5971,8 +6017,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 ),
                 PhotoCaptureTile(
                   key: const ValueKey('service_order_photo_tile_3'),
-                  label: 'After Repair',
-                  hint: 'Completed fix',
+                  label: isPullout ? 'After' : 'After Repair',
+                  hint: isPullout ? 'After pullout' : 'Completed fix',
                   icon: Icons.verified_rounded,
                   value: _effectivePhotoValue(
                       _photo3, order?.image3, _serverImages?.image3),
@@ -5984,8 +6030,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 ),
                 PhotoCaptureTile(
                   key: const ValueKey('service_order_photo_tile_1'),
-                  label: 'Modem Setup',
-                  hint: 'Modem lights',
+                  label: isPullout ? 'Modem' : 'Modem Setup',
+                  hint: isPullout ? 'Retrieved modem' : 'Modem lights',
                   icon: Icons.router_rounded,
                   value: _effectivePhotoValue(
                       _photo1, order?.image1, _serverImages?.image1),
@@ -5995,34 +6041,36 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     _markDirtyAndSave();
                   },
                 ),
-                PhotoCaptureTile(
-                  key: const ValueKey('service_order_photo_tile_4'),
-                  label: 'Speed Test',
-                  hint: 'After repair (opt)',
-                  icon: Icons.speed_rounded,
-                  value: _effectivePhotoValue(
-                      _photo4, order?.image4, _serverImages?.image4),
-                  pick: pickFn,
-                  onChanged: (v) {
-                    setState(() => _photo4 = v);
-                    _markDirtyAndSave();
-                  },
-                ),
-                PhotoCaptureTile(
-                  key: const ValueKey('service_order_photo_tile_house_front'),
-                  label: 'House Front',
-                  hint: 'Facade (optional)',
-                  icon: Icons.home_rounded,
-                  value: _effectivePhotoValue(
-                      _houseFrontPhoto,
-                      order?.houseFrontPicture,
-                      _serverImages?.houseFrontPicture),
-                  pick: pickFn,
-                  onChanged: (v) {
-                    setState(() => _houseFrontPhoto = v);
-                    _markDirtyAndSave();
-                  },
-                ),
+                if (!isPullout) ...[
+                  PhotoCaptureTile(
+                    key: const ValueKey('service_order_photo_tile_4'),
+                    label: 'Speed Test',
+                    hint: 'After repair (opt)',
+                    icon: Icons.speed_rounded,
+                    value: _effectivePhotoValue(
+                        _photo4, order?.image4, _serverImages?.image4),
+                    pick: pickFn,
+                    onChanged: (v) {
+                      setState(() => _photo4 = v);
+                      _markDirtyAndSave();
+                    },
+                  ),
+                  PhotoCaptureTile(
+                    key: const ValueKey('service_order_photo_tile_house_front'),
+                    label: 'House Front',
+                    hint: 'Facade (optional)',
+                    icon: Icons.home_rounded,
+                    value: _effectivePhotoValue(
+                        _houseFrontPhoto,
+                        order?.houseFrontPicture,
+                        _serverImages?.houseFrontPicture),
+                    pick: pickFn,
+                    onChanged: (v) {
+                      setState(() => _houseFrontPhoto = v);
+                      _markDirtyAndSave();
+                    },
+                  ),
+                ],
               ],
             ),
           ],

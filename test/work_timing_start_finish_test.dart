@@ -721,8 +721,9 @@ void main() {
           findsOneWidget);
       expect(find.text('Save repair report'), findsNothing);
       expect(find.text('Complete service order'), findsNothing);
-      final remarksFinder = find.byKey(const ValueKey('pullout_remarks_field'));
-      // Gene - Dec, 13, 2026: scroll lazy ListView until pullout remarks card is materialized below WorkClockCard
+      final remarksFinder =
+          find.byKey(const ValueKey('technician_remarks_field'));
+      // Gene - Dec, 18, 2026: Pullout orders use unified technician_remarks_field
       await tester.scrollUntilVisible(
         remarksFinder,
         250,

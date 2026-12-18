@@ -703,6 +703,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       'planId': rep.planId.value,
       'planName': rep.planName.value,
       'connectionType': rep.connectionType.value,
+      'usageType': rep.usageType.value,
       'visitBy': rep.visitBy.value,
       'visitWith': rep.visitWith.value,
       'remarks': _remarksController.text,
@@ -753,6 +754,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       final conn = draft['connectionType'] as String?;
       if (conn != null && conn.isNotEmpty) {
         rep.connectionType.value = conn;
+      }
+      final usage = draft['usageType'] as String?;
+      if (usage != null && usage.trim().isNotEmpty) {
+        rep.usageType.value = usage.trim();
       }
       final vBy = draft['visitBy'] as String?;
       if (vBy != null && vBy.isNotEmpty) {
@@ -3008,6 +3013,40 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                       rep.connectionType.value = val;
                       _markDirtyAndSave();
                     }
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            // Gene - Dec, 18, 2026: Usage Type selector (Regular Browsing, Business, Gaming, Streaming)
+            SignalBuilder(
+              builder: (context) {
+                final currentUsage = rep.usageType.value?.trim();
+                final hasCurrent =
+                    currentUsage != null && currentUsage.isNotEmpty;
+                final items = hasCurrent &&
+                        !ReportSignals.usageTypeOptions.contains(currentUsage)
+                    ? [currentUsage, ...ReportSignals.usageTypeOptions]
+                    : ReportSignals.usageTypeOptions;
+
+                return DropdownButtonFormField<String>(
+                  key: const ValueKey('usage_type_dropdown_field'),
+                  initialValue: hasCurrent ? currentUsage : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Usage Type',
+                    hintText: 'Select usage type...',
+                    prefixIcon: Icon(Icons.category_outlined, size: 20),
+                  ),
+                  items: items
+                      .map((u) => DropdownMenuItem(
+                            value: u,
+                            child: Text(u),
+                          ))
+                      .toList(),
+                  onChanged: (val) {
+                    rep.usageType.value = val;
+                    _markDirtyAndSave();
                   },
                 );
               },

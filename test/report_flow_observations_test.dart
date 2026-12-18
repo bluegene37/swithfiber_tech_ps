@@ -476,8 +476,8 @@ void main() {
         ..routerSerial.value = 'SN-12'
         ..setSignature(_pngSignature);
 
-      // Default PORT 001 was assigned before async check ran.
-      expect(rep.napPort.value, 'PORT 001');
+      // Gene - Dec, 18, 2026: NAP port stays blank on open (no PORT 001 default); used port 01 still shows disabled.
+      expect(rep.napPort.value, '');
 
       await tester.pumpWidget(
         MaterialApp(

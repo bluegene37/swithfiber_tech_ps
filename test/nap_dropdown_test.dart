@@ -190,6 +190,7 @@ void main() {
       await db.jobOrdersDao.insertAllJobs([_job(1)]);
       reportSignals = ReportSignals()
         ..setJobOrder(_job(1))
+        ..lcp.value = 'LCP 01'
         ..setSignature(_signature);
     });
 

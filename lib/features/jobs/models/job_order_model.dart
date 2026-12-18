@@ -252,13 +252,12 @@ enum JobPhoto {
     JobPhoto.routerReading,
   ];
   */
-  // Gene - Dec, 15, 2026: show Port Label (required) and Speed Test (optional) on JO reports
+  // Gene - Dec, 18, 2026: remove Speed Test from active JO completion photos (retaining enum constant for read-only history)
   static const List<JobPhoto> reportPhotos = [
     JobPhoto.setup,
     JobPhoto.boxReading,
     JobPhoto.routerReading,
     JobPhoto.portLabel,
-    JobPhoto.speedtest,
   ];
 
   // Gene - Dec, 15, 2026: Speed Test is optional on JO completion while the other 4 photos are required
@@ -330,6 +329,8 @@ class JobOrderDto {
   final String? _username;
   // Gene - Oct 13, 2026: Added _connectionType backing field for connection type (Fiber, Local, Antenna).
   final String? _connectionType;
+  // Gene - Dec, 18, 2026: Added _usageType backing field for subscriber Usage Type.
+  final String? _usageType;
   // Gene - Oct 13, 2026: Added _visitBy and _visitWith backing fields for technician visit attribution.
   final String? _visitBy;
   final String? _visitWith;
@@ -458,6 +459,8 @@ class JobOrderDto {
     String? username,
     // Gene - Oct 13, 2026: Added optional connectionType parameter (Fiber, Local, Antenna).
     String? connectionType,
+    // Gene - Dec, 18, 2026: Added optional usageType parameter.
+    String? usageType,
     // Gene - Oct 13, 2026: Added optional visitBy and visitWith parameters for technician visit attribution.
     String? visitBy,
     String? visitWith,
@@ -514,6 +517,7 @@ class JobOrderDto {
         _secondContactNumber = secondContactNumber,
         _username = username,
         _connectionType = connectionType,
+        _usageType = usageType,
         _visitBy = visitBy,
         _visitWith = visitWith,
         _addressCoordinates = addressCoordinates,
@@ -679,6 +683,7 @@ class JobOrderDto {
         secondContactNumber: _secondContactNumber,
         username: _username,
         connectionType: _connectionType,
+        usageType: _usageType,
         visitBy: _visitBy,
         visitWith: _visitWith,
         addressCoordinates: _addressCoordinates,
@@ -1035,6 +1040,19 @@ class JobOrderDto {
     return 'Fiber';
   }
 
+  // Gene - Dec, 18, 2026: Added usageType getter.
+  String? get usageType {
+    if (_usageType != null && _usageType.trim().isNotEmpty) {
+      return _usageType.trim();
+    }
+    final raw =
+        _rawText('usageType') ?? _rawText('UsageType') ?? _rawText('usage_type');
+    if (raw != null && raw.trim().isNotEmpty) {
+      return raw.trim();
+    }
+    return null;
+  }
+
   // Gene - Oct 13, 2026: Added visitBy getter (default: 'None').
   String get visitBy {
     if (_visitBy != null && _visitBy.trim().isNotEmpty) {
@@ -1257,6 +1275,11 @@ class JobOrderDto {
         json['ConnectionType']?.toString() ??
         json['connection_type']?.toString();
     final cleanConnType = _cleanValue(rawConnType);
+    // Gene - Dec, 18, 2026: Parsed usageType from payload.
+    final rawUsageType = json['usageType']?.toString() ??
+        json['UsageType']?.toString() ??
+        json['usage_type']?.toString();
+    final cleanUsageType = _cleanValue(rawUsageType);
     // Gene - Oct 13, 2026: Parsed visitBy and visitWith from payload.
     final rawVisitBy = json['visitBy']?.toString() ??
         json['VisitBy']?.toString() ??
@@ -1316,6 +1339,7 @@ class JobOrderDto {
       username: cleanUsername,
       // Gene - Oct 13, 2026: Passed connectionType parameter to fromJson.
       connectionType: cleanConnType,
+      usageType: cleanUsageType,
       // Gene - Oct 13, 2026: Passed visitBy and visitWith parameters to fromJson.
       visitBy: cleanVisitBy,
       visitWith: cleanVisitWith,
@@ -1517,6 +1541,25 @@ class JobOrderDto {
       return null;
     }();
 
+    final String? rowUsageType = () {
+      final direct = rowText(row['usage_type'])?.trim();
+      if (direct != null && direct.isNotEmpty) return direct;
+      if (rawJson != null && rawJson.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawJson);
+          if (decoded is Map<String, dynamic>) {
+            final val = decoded['usageType'] ??
+                decoded['UsageType'] ??
+                decoded['usage_type'];
+            if (val != null && val.toString().trim().isNotEmpty) {
+              return val.toString().trim();
+            }
+          }
+        } catch (_) {}
+      }
+      return null;
+    }();
+
     // Gene - Oct 13, 2026: Extract visitBy and visitWith from rawJson for JobOrderDto.fromRow.
     final String? rowVisitBy = () {
       final direct = rowText(row['visit_by'])?.trim();
@@ -1595,6 +1638,7 @@ class JobOrderDto {
       username: rowText(row['username']),
       // Gene - Oct 13, 2026: Passed connectionType, visitBy, and visitWith extracted from rawJson.
       connectionType: rowConnectionType,
+      usageType: rowUsageType,
       visitBy: rowVisitBy,
       visitWith: rowVisitWith,
       // Gene - Oct 13, 2026: Passed addressCoordinates parsed from table row.
@@ -1714,6 +1758,7 @@ class JobOrderDto {
     String? rawJsonWithMaterials = rawJson;
     if (materialsUsed.isNotEmpty ||
         _connectionType != null ||
+        _usageType != null ||
         _visitBy != null ||
         _visitWith != null) {
       Map<String, dynamic> rawMap = {};
@@ -1726,6 +1771,10 @@ class JobOrderDto {
       if (_connectionType != null) {
         rawMap['connectionType'] = _connectionType;
         rawMap['connection_type'] = _connectionType;
+      }
+      if (_usageType != null) {
+        rawMap['usageType'] = _usageType;
+        rawMap['usage_type'] = _usageType;
       }
       if (_visitBy != null) {
         rawMap['visitBy'] = _visitBy;
@@ -1818,6 +1867,10 @@ class JobOrderDto {
       'second_contact_number': secondContactNumber,
       'username': username,
       'connection_type': _connectionType ?? _rawText('connectionType'),
+      'usage_type': _usageType ??
+          _rawText('usageType') ??
+          _rawText('UsageType') ??
+          _rawText('usage_type'),
       'visit_by': _visitBy ?? _rawText('visitBy'),
       'visit_with': _visitWith ?? _rawText('visitWith'),
       'visit_with_other': visitWithOther,
@@ -2009,6 +2062,10 @@ class JobOrderDto {
               server._connectionType.trim().isNotEmpty)
           ? server._connectionType
           : _connectionType,
+      usageType:
+          (server._usageType != null && server._usageType.trim().isNotEmpty)
+              ? server._usageType
+              : _usageType,
       visitBy: (server._visitBy != null && server._visitBy.trim().isNotEmpty)
           ? server._visitBy
           : _visitBy,
@@ -2398,6 +2455,7 @@ class JobOrderDto {
       if (houseFront != null) 'houseFront': houseFront,
       // Gene - Oct 13, 2026: Include connectionType, visitBy, and visitWith in technician edits for server PUT sync.
       if (connectionType.isNotEmpty) 'connectionType': connectionType,
+      if (usageType != null && usageType!.isNotEmpty) 'usageType': usageType!,
       if (visitBy.isNotEmpty) 'visitBy': visitBy,
       if (visitWith.isNotEmpty) 'visitWith': visitWith,
       /*
@@ -2821,6 +2879,7 @@ class JobOrderDto {
       secondContactNumber: _secondContactNumber,
       username: _username,
       connectionType: _connectionType,
+      usageType: _usageType,
       visitBy: _visitBy,
       visitWith: _visitWith,
       addressCoordinates: _addressCoordinates,
