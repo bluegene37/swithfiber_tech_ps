@@ -292,7 +292,20 @@ void main() {
 
       // Seed a location record
       await repository.seedSampleLocations();
+      /*
       await Future.delayed(const Duration(milliseconds: 50));
+      */
+      // Gene - Dec, 18, 2026: wait for location 1 from the DB stream instead of sleeping 50ms
+      final deadline = DateTime.now().add(const Duration(seconds: 6));
+      while (!signals.allLocations.value.any((l) => l.id == 1) &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(
+        signals.allLocations.value.any((l) => l.id == 1),
+        isTrue,
+        reason: 'Timed out waiting for location 1 in LcpNapSignals',
+      );
     });
 
     tearDown(() async {
@@ -623,11 +636,27 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Delete Enclosure Exterior?'), findsOneWidget);
+      /*
       await tester.runAsync(() async {
         await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
         await Future<void>.delayed(const Duration(milliseconds: 250));
       });
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      */
+      // Gene - Dec, 18, 2026: poll for async delete and SQLite update instead of a fixed 250ms delay
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      });
+      await tester.pump();
+      final deleteDeadline = DateTime.now().add(const Duration(seconds: 6));
+      while (find.text('0 of 3 photos').evaluate().isEmpty &&
+          DateTime.now().isBefore(deleteDeadline)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('0 of 3 photos'), findsOneWidget);
