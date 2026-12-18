@@ -89,12 +89,14 @@ void main() {
     });
 
     test(
-        'ReportSignals leaves LCP and NAP Port blank by default and supports usageType',
+        'ReportSignals leaves LCP, NAP Port, and ONT model blank by default and supports usageType',
         () async {
       final rep = ReportSignals();
       expect(rep.lcp.value, isNull);
       expect(rep.napPort.value, '');
+      expect(rep.routerModel.value, '');
       expect(rep.usageType.value, isNull);
+      expect(rep.missingRequiredFields(), contains('Approved ONT Model'));
       expect(JobPhoto.reportPhotos, [
         JobPhoto.setup,
         JobPhoto.boxReading,
@@ -113,14 +115,19 @@ void main() {
       rep.setJobOrder(blankJo);
       expect(rep.lcp.value, isNull);
       expect(rep.napPort.value, '');
+      expect(rep.routerModel.value, '');
       expect(rep.usageType.value, isNull);
+      expect(rep.missingRequiredFields(), contains('Approved ONT Model'));
 
       rep.lcp.value = 'LCP 02';
       rep.napPort.value = 'PORT 003';
+      rep.routerModel.value = 'ZTE F670L';
       rep.usageType.value = 'Gaming';
+      expect(rep.missingRequiredFields(), isNot(contains('Approved ONT Model')));
       rep.reset();
       expect(rep.lcp.value, isNull);
       expect(rep.napPort.value, '');
+      expect(rep.routerModel.value, '');
       expect(rep.usageType.value, isNull);
     });
 

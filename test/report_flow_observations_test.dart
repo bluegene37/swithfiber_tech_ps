@@ -607,6 +607,7 @@ void main() {
                 // Gene - Dec, 15, 2026: attach 4 required photos (including Port Label) so Save report completes
                 final rep = ReportSignals()
                   ..setJobOrder(job)
+                  ..routerModel.value = 'Huawei 5v5'
                   ..routerSerial.value = 'HWTC21'
                   ..setPhoto(JobPhoto.setup, _pngSignature)
                   ..setPhoto(JobPhoto.boxReading, _pngSignature)

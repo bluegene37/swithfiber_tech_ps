@@ -22,7 +22,8 @@ class ReportSignals {
   ];
 
   final routerSerial = signal<String>('');
-  final routerModel = signal<String>('Huawei 5v5');
+  // Gene - Dec, 18, 2026: start with blank ONT model so field tech selects actual modem model
+  final routerModel = signal<String>('');
   // Gene - Dec, 18, 2026: start with blank NAP Port and LCP Cabinet so field tech selects actual values
   final napPort = signal<String>('');
   final nap = signal<String?>(null);
@@ -166,10 +167,10 @@ class ReportSignals {
     opticalPowerRecorded.value = job.opticalPower != null;
     opticalPower.value = job.opticalPower ?? -19.5;
     routerSerial.value = job.modemRouterSN ?? '';
-    if (job.routerModel != null && job.routerModel!.isNotEmpty) {
-      routerModel.value = job.routerModel!;
+    if (job.routerModel != null && job.routerModel!.trim().isNotEmpty) {
+      routerModel.value = job.routerModel!.trim();
     } else {
-      routerModel.value = 'Huawei 5v5';
+      routerModel.value = '';
     }
     /*
     if (job.portId != null && job.portId!.isNotEmpty) {
@@ -332,7 +333,7 @@ class ReportSignals {
     opticalPowerRecorded.value = false;
     opticalPower.value = -19.5;
     routerSerial.value = '';
-    routerModel.value = 'Huawei 5v5';
+    routerModel.value = '';
     napPort.value = '';
     lcp.value = null;
     // Gene - Oct 13, 2026: Reset vlan to default '1000'.

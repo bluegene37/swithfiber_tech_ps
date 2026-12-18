@@ -105,7 +105,7 @@ void main() {
       */
       // Gene - Oct 13, 2026: Assert ONT model is rendered as a PickerField and not a dropdown, while VLAN dropdown exists separately.
       expect(find.byKey(const ValueKey('router_model_field')), findsOneWidget);
-      expect(report.routerModel.value, 'Huawei 5v5');
+      expect(report.routerModel.value, '');
 
       await tester.tap(field);
       await tester.pumpAndSettle();

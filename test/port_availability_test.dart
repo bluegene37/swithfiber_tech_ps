@@ -756,6 +756,7 @@ void main() {
       // Gene - Dec, 15, 2026: attach required 4 photos (including Port Label) so Save report reaches occupied-port check
       final rep = ReportSignals()
         ..setJobOrder(job)
+        ..routerModel.value = 'Huawei 5v5'
         ..routerSerial.value = 'SN-501'
         ..setPhoto(JobPhoto.setup, validPngDataUrl)
         ..setPhoto(JobPhoto.boxReading, validPngDataUrl)

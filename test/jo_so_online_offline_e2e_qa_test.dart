@@ -1048,11 +1048,12 @@ void main() {
       /*
       rep.routerSerial.value = 'ONT-QA-1001';
       */
-      // Gene - Dec, 18, 2026: set explicit LCP, NAP, and Port before Save report (no hardcoded defaults)
+      // Gene - Dec, 18, 2026: set explicit LCP, NAP, Port, and routerModel before Save report (no hardcoded defaults)
       rep
         ..lcp.value = 'LCP 01'
         ..nap.value = 'NAP-01'
         ..napPort.value = 'PORT 001'
+        ..routerModel.value = 'Huawei 5v5'
         ..routerSerial.value = 'ONT-QA-1001';
       var reported = false;
 

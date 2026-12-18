@@ -156,11 +156,12 @@ void main() {
     report.setSignature('data:image/png;base64,abc');
     report.routerSerial.value = 'SN-12345';
     */
-    // Gene - Dec, 18, 2026: fill LCP, NAP, NAP Port, and 3 required report photos before completing job
+    // Gene - Dec, 18, 2026: fill LCP, NAP, NAP Port, routerModel, and 3 required report photos before completing job
     report
       ..lcp.value = 'LCP 01'
       ..nap.value = 'NAP-01'
       ..napPort.value = 'PORT 001'
+      ..routerModel.value = 'Huawei 5v5'
       ..routerSerial.value = 'SN-12345'
       ..setPhoto(JobPhoto.setup, 'data:image/png;base64,abc')
       ..setPhoto(JobPhoto.boxReading, 'data:image/png;base64,abc')
