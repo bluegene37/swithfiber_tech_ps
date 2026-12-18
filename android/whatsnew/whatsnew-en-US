@@ -1,4 +1,4 @@
-Closed testing update (v1.0.7+95):
-- Cleared hardcoded Huawei 5v5 ONT model default on Job Orders so technicians pick the installed modem.
-- Preserved legacy pullout remarks when prefilling Technician / Pullout Remarks.
-- Improved TestFlight tag build stability.
+Closed testing update (v1.0.8+96):
+- Show the subscriber Application Front of House photo in expanded JO and SO cards when missing on the order.
+- Support Google Drive links and remote JO lookup for Service Orders whose original install is not on the device.
+- Includes the blank JO ONT model default from v1.0.7.

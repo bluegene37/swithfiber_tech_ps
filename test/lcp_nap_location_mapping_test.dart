@@ -449,6 +449,29 @@ void main() {
       await db.close();
     });
 
+    // Gene - Dec, 18, 2026: poll LcpNapSignals instead of sleeping 80-100ms after DB inserts
+    Future<void> waitForLocations(
+      WidgetTester tester,
+      Iterable<int> ids,
+    ) async {
+      final targetIds = ids.toSet();
+      final deadline = DateTime.now().add(const Duration(seconds: 6));
+      bool allPresent() => targetIds.every(
+            (id) => signals.allLocations.value.any((l) => l.id == id),
+          );
+      while (!allPresent() && DateTime.now().isBefore(deadline)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      expect(
+        allPresent(),
+        isTrue,
+        reason: 'Timed out waiting for locations $targetIds in LcpNapSignals',
+      );
+    }
+
     testWidgets(
         'renders Map This Site button when site is unmapped and opens picker sheet',
         (tester) async {
@@ -464,8 +487,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(unmappedLoc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [99]);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -534,8 +560,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(mappedLoc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [77]);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -682,8 +711,11 @@ void main() {
           nap: 'NAP 001',
           lcpNap: 'BIN LCP 042 NAP 001',
         ));
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [1, 2]);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -743,8 +775,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(loc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [501]);
 
       // 1. LcpNapListScreen floating bottom-right pill
       await tester.pumpWidget(
@@ -939,8 +974,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(mappedLoc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [202]);
 
       final fakeLocationService =
           _FakeLocationService(fakePosition: samplePosition);
@@ -1056,8 +1094,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(loc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [203]);
 
       final fakeLocationService =
           _FakeLocationService(fakePosition: samplePosition);
@@ -1121,8 +1162,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(loc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 80));
+        */
       });
+      await waitForLocations(tester, const [210]);
 
       var poppedTrue = false;
       await tester.pumpWidget(
@@ -1277,8 +1321,11 @@ void main() {
       );
       await tester.runAsync(() async {
         await dao.insertOrUpdateLocation(unphotographedLoc);
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 100));
+        */
       });
+      await waitForLocations(tester, const [211]);
 
       await tester.pumpWidget(
         MaterialApp(

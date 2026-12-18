@@ -6,6 +6,14 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-18
+
+### Added
+- **Application Front of House Photo Fallback.** Expanded JO and SO list cards now pull the subscriber's Front of House photo from their linked Application when missing on the order, supporting both canonical `applicationid` and short numeric IDs, Google Drive direct links, remote JO lookup for SOs, and offline disk caching.
+
+### Fixed
+- **Safe Best-Effort Photo Reads & CI Stability.** Skipped clearing active session tokens if a fallback Application lookup returns `401`, and replaced fixed async SQLite delays after inserts in `test/lcp_nap_location_mapping_test.dart` with polling so CI builds do not flake on slow runners.
+
 ## [1.0.7] - 2026-12-18
 
 ### Changed

@@ -18,7 +18,9 @@ publish_to: 'none'
 # version: 1.0.5+93
 # Gene - Dec, 18, 2026: bump to 1.0.7+95 for TestFlight and Closed Testing
 # version: 1.0.6+94
-version: 1.0.7+95
+# Gene - Dec, 18, 2026: bump to 1.0.8+96 for TestFlight and Closed Testing
+# version: 1.0.7+95
+version: 1.0.8+96
 
 environment:
   sdk: ^3.5.0
