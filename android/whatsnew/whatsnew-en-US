@@ -1,4 +1,4 @@
-Closed testing update (v1.0.5+93):
-- Added My Van Stock inventory screen and SKU material deduction on JO/SO completion reports.
-- Added Materials Transfer Form (MTF) digital signature receipt sign-off with PowerSync v17 sync.
-- Added live technician GPS tracking and improved Rescheduled queue handling.
+Closed testing update (v1.0.6+94):
+- Updated Pullout Service Orders to use Retrieved Materials only, unified Technician / Pullout Remarks, and 3 photos (Before, After, Modem).
+- Removed default LCP/NAP Port values on Job Orders and removed Speed Test photo requirement.
+- Added Job Order Usage Type selection and sync.

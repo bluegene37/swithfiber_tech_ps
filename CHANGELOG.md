@@ -6,6 +6,12 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-18
+
+### Changed
+- **Service Order Pullout Workflow & Unified Remarks.** Auto-selects `Pullout` Repair Category from Concern when unset, replaces Consumed Materials with Retrieved Materials (`Pullout Modem Model`, scannable `Pullout Modem Serial Number`, optional `Pullout CPE Serial Number`), restricts Pullout proof photos to `Before`, `After`, and `Modem`, and merges Pullout/Technician remarks into a single `'Technician / Pullout Remarks'` field (waiving `Connection Remarks` on Pullout).
+- **Job Order Plant Defaults, Photos & Usage Type.** Leaves LCP Cabinet and NAP Port blank by default so technicians select actual plant values, removes the redundant `Speed Test` photo slot from Job Order completion reports, and adds the `Usage Type` selector (`Regular Browsing`, `Business`, `Gaming`, `Streaming`) with draft persistence and detail display.
+
 ## [1.0.5] - 2026-12-17
 
 ### Added
