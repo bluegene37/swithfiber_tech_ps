@@ -6,6 +6,11 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.4+97] - 2026-12-18
+
+### Changed
+- **Keep Test Version on `1.0.4`.** Cancelled the `1.0.8` tag run and returned `pubspec.yaml` to `1.0.4+97` (bumping only the build number) so TestFlight stays in active testing without triggering a new Beta App Review before production. Carries forward all code and test fixes from `1.0.5` through `1.0.8`.
+
 ## [1.0.8] - 2026-12-18
 
 ### Added
