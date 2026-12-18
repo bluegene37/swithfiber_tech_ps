@@ -55,6 +55,23 @@ class OrderReferencePhotosStrip extends StatelessWidget {
             .hasMatch(trimmed);
   }
 
+  static final RegExp _googleDriveIdPattern = RegExp(
+    r'(?:drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:[^#\s]*&)?id=)|lh3\.googleusercontent\.com/d/)([a-zA-Z0-9_-]+)',
+    caseSensitive: false,
+  );
+
+  // Gene - Dec, 18, 2026: turn Google Drive view links into direct image URLs
+  static String normalizeDirectImageUrl(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return '';
+    final match = _googleDriveIdPattern.firstMatch(trimmed);
+    final id = match?.group(1);
+    if (id != null && id.isNotEmpty) {
+      return 'https://lh3.googleusercontent.com/d/$id';
+    }
+    return trimmed;
+  }
+
   static bool isLocallyRenderableOrHttp(String? value) {
     final clean = value?.trim() ?? '';
     if (clean.isEmpty) return false;
@@ -79,8 +96,14 @@ class OrderReferencePhotosStrip extends StatelessWidget {
     if (bytes != null && bytes.isNotEmpty) {
       return _ResolvedRefPhoto(bytes: bytes);
     }
+    /*
     if (clean.startsWith('http://') || clean.startsWith('https://')) {
       return _ResolvedRefPhoto(httpUrl: clean);
+    }
+    */
+    // Gene - Dec, 18, 2026: convert Google Drive viewer URLs before building network images
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return _ResolvedRefPhoto(httpUrl: normalizeDirectImageUrl(clean));
     }
     if (isRawImagePath(clean)) {
       return const _ResolvedRefPhoto(isServerPathOnly: true);

@@ -8,6 +8,8 @@ import 'package:intl/intl.dart';
 import 'package:signals_flutter/signals_flutter.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+// Gene - Dec, 18, 2026: load Application house front photo fallback when JO lacks one
+import '../../../core/services/application_photo_service.dart';
 // Gene - Nov, 28, 2026: Import PowerSyncService so _syncNow triggers live PowerSync reconnect in replicated mode.
 import '../../../core/sync/powersync_service.dart';
 import '../../../core/widgets/adaptive_dialogs.dart';
@@ -1875,6 +1877,8 @@ class _JobRowState extends State<_JobRow> {
   bool _isExpanded = false;
   // Gene - Dec, 14, 2026: lazily load server reference photos when JO dropdown expands
   JobOrderImagesDto? _serverImages;
+  // Gene - Dec, 18, 2026: cache Application Front of House fallback separately from editable JO proofs
+  ApplicationHouseFrontPhoto? _applicationHouseFront;
   bool _loadingImages = false;
   bool _imagesLoaded = false;
 
@@ -1892,8 +1896,10 @@ class _JobRowState extends State<_JobRow> {
   Future<void> _loadReferenceImages() async {
     final signals = widget.jobsSignals;
     if (signals == null || _loadingImages) return;
+    final job = widget.job;
     if (mounted) setState(() => _loadingImages = true);
     try {
+      /*
       final fetched = await signals.getJobOrderImages(widget.job.id);
       if (mounted) {
         setState(() {
@@ -1901,8 +1907,35 @@ class _JobRowState extends State<_JobRow> {
           _imagesLoaded = true;
         });
       }
+      */
+      // Gene - Dec, 18, 2026: fall back to the linked Application house front photo when GetJobOrderImage has none
+      JobOrderImagesDto? fetched;
+      try {
+        fetched = await signals.getJobOrderImages(job.id);
+      } catch (_) {}
+      var hasServerHouseBytes = false;
+      try {
+        hasServerHouseBytes = fetched?.houseFront?.bytes?.isNotEmpty == true;
+      } catch (_) {}
+      final hasHouse =
+          OrderReferencePhotosStrip.isLocallyRenderableOrHttp(job.houseFront) ||
+              hasServerHouseBytes;
+      ApplicationHouseFrontPhoto? appHouse;
+      if (!hasHouse) {
+        appHouse = await ApplicationPhotoService.instance.fetchForJobOrder(
+          jobId: job.id,
+          applicationId: job.applicationId,
+        );
+      }
+      if (mounted && widget.job.id == job.id) {
+        setState(() {
+          _serverImages = fetched;
+          _applicationHouseFront = appHouse;
+          _imagesLoaded = true;
+        });
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && widget.job.id == job.id) {
         setState(() => _imagesLoaded = true);
       }
     } finally {
@@ -1918,6 +1951,8 @@ class _JobRowState extends State<_JobRow> {
     if (oldWidget.job.id != widget.job.id ||
         oldWidget.job.updatedAt != widget.job.updatedAt) {
       _serverImages = null;
+      // Gene - Dec, 18, 2026: reset cached Application fallback when JO row updates
+      _applicationHouseFront = null;
       _imagesLoaded = false;
       if (_isExpanded && _needsRemoteReferenceImages(widget.job)) {
         unawaited(_loadReferenceImages());
@@ -2250,8 +2285,18 @@ class _JobRowState extends State<_JobRow> {
                   houseFrontCardKey: ValueKey('job_house_front_photo_${job.id}'),
                   landmarkValue: job.installationLandmarkImage,
                   landmarkBytes: _serverImages?.installationLandmark?.bytes,
+                  /*
                   houseFrontValue: job.houseFront,
                   houseFrontBytes: _serverImages?.houseFront?.bytes,
+                  */
+                  // Gene - Dec, 18, 2026: fall back to Application Front of House URL or bytes when JO has none
+                  houseFrontValue:
+                      OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                              job.houseFront)
+                          ? job.houseFront
+                          : (_applicationHouseFront?.url ?? job.houseFront),
+                  houseFrontBytes: _serverImages?.houseFront?.bytes ??
+                      _applicationHouseFront?.bytes,
                   isLoading: _loadingImages,
                   allowExternalNavigation: !isActionLocked,
                 ),

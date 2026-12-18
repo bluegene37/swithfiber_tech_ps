@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
+import 'package:swithfiber_tech_ps/core/network/network_exceptions.dart';
+import 'package:swithfiber_tech_ps/core/services/application_photo_service.dart';
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/photo_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart';
@@ -123,9 +126,11 @@ void main() {
     DraftStorageService.instance.resetForTesting(baseDir: tempDir);
     PhotoStorageService.instance.setDirectoryForTesting(tempDir);
     RemotePhotoCacheService.instance.setCacheDirectoryForTesting(tempDir);
+    ApplicationPhotoService.instance.resetForTesting();
   });
 
   tearDown(() {
+    ApplicationPhotoService.instance.resetForTesting();
     PhotoStorageService.instance.setDirectoryForTesting(null);
     RemotePhotoCacheService.instance.setCacheDirectoryForTesting(null);
     DraftStorageService.instance.resetForTesting();
@@ -660,5 +665,734 @@ void main() {
         }
       }
     });
+
+    // Gene - Dec, 18, 2026: cover Application Front of House fallback for JO and SO dropdowns
+    Future<void> waitForCondition(
+      WidgetTester tester,
+      bool Function() ready, {
+      String reason = 'Timed out waiting for async update',
+    }) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 6));
+      while (!ready() && DateTime.now().isBefore(deadline)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      expect(ready(), isTrue, reason: reason);
+    }
+
+    testWidgets(
+        '5. Unstarted JO without houseFront fetches Application house front image while address stays locked',
+        (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(430, 960);
+      addTearDown(tester.view.reset);
+
+      final calls = <(String, Map<String, dynamic>?)>[];
+      ApplicationPhotoService.instance.setJsonGetterForTesting(
+        (path, {queryParameters}) async {
+          calls.add((path, queryParameters));
+          if (path ==
+              '/Applications/202601010000000000001/GetApplicationImages') {
+            return {
+              'houseFrontPictureFile': {
+                'fileContents': _pngBase64,
+                'contentType': 'image/png',
+                'fileDownloadName': 'hf.png',
+              },
+            };
+          }
+          return null;
+        },
+      );
+
+      final db = AppDatabase.forTesting();
+      final jobApi = _StubJobOrdersApi();
+      final jobsSignals =
+          JobsSignals(JobRepository(db.jobOrdersDao, api: jobApi))
+            ..setTechnicianEmail('tech@example.com');
+      final soSignals = ServiceOrdersSignals(
+        api: _StubServiceOrdersApi(),
+        dao: db.serviceOrdersDao,
+        isReplicatedMode: () => false,
+      )..setTechnicianEmail('tech@example.com');
+
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        soSignals.dispose();
+        await jobsSignals.dispose();
+        await db.close();
+      });
+
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(
+          JobOrderDto(
+            id: 720,
+            ticketNumber: 'JO-720',
+            customerName: 'Subscriber App Fallback JO',
+            address: '720 Hidden Rd',
+            barangay: 'San Roque',
+            status: 'Scheduled',
+            onsiteStatus: 'Scheduled',
+            assignedEmail: 'tech@example.com',
+            applicationId: '202601010000000000001',
+          ),
+        );
+      });
+      await waitForCondition(
+        tester,
+        () => jobsSignals.allJobs.value.any((j) => j.id == 720),
+        reason: 'Timed out waiting for JO 720',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: JobOrdersScreen(
+            jobsSignals: jobsSignals,
+            serviceOrdersSignals: soSignals,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('job_expand_toggle_720')));
+      await waitForCondition(
+        tester,
+        () => find
+            .byKey(const ValueKey('job_house_front_photo_720'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'Timed out waiting for job_house_front_photo_720',
+      );
+      await tester.pumpAndSettle();
+
+      expect(jobApi.fetchImagesCalls, [720]);
+      expect(
+        calls.map((c) => c.$1),
+        ['/Applications/202601010000000000001/GetApplicationImages'],
+      );
+      expect(
+        find.byKey(const ValueKey('job_contact_locked_720')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('job_house_front_photo_720')),
+        findsOneWidget,
+      );
+      expect(find.text('Front of House'), findsOneWidget);
+      expect(find.text('Stored on server'), findsNothing);
+    });
+
+    testWidgets(
+        '6. Unstarted JO with short numeric applicationId resolves canonical applicationid before GetApplicationImages',
+        (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(430, 960);
+      addTearDown(tester.view.reset);
+
+      final paths = <String>[];
+      ApplicationPhotoService.instance.setJsonGetterForTesting(
+        (path, {queryParameters}) async {
+          paths.add(path);
+          if (path == '/v2/Applications/16988') {
+            return {
+              'id': 16988,
+              'applicationid': '202601010000000000002',
+            };
+          }
+          if (path ==
+              '/Applications/202601010000000000002/GetApplicationImages') {
+            return {
+              'houseFrontPictureFile': {
+                'fileContents': _pngBase64,
+                'contentType': 'image/png',
+              },
+            };
+          }
+          return null;
+        },
+      );
+
+      final db = AppDatabase.forTesting();
+      final jobApi = _StubJobOrdersApi();
+      final jobsSignals =
+          JobsSignals(JobRepository(db.jobOrdersDao, api: jobApi))
+            ..setTechnicianEmail('tech@example.com');
+      final soSignals = ServiceOrdersSignals(
+        api: _StubServiceOrdersApi(),
+        dao: db.serviceOrdersDao,
+        isReplicatedMode: () => false,
+      )..setTechnicianEmail('tech@example.com');
+
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        soSignals.dispose();
+        await jobsSignals.dispose();
+        await db.close();
+      });
+
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(
+          JobOrderDto(
+            id: 721,
+            ticketNumber: 'JO-721',
+            customerName: 'Subscriber Numeric AppId',
+            address: '721 Numeric St',
+            status: 'Scheduled',
+            onsiteStatus: 'Scheduled',
+            assignedEmail: 'tech@example.com',
+            applicationId: '16988',
+          ),
+        );
+      });
+      await waitForCondition(
+        tester,
+        () => jobsSignals.allJobs.value.any((j) => j.id == 721),
+        reason: 'Timed out waiting for JO 721',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: JobOrdersScreen(
+            jobsSignals: jobsSignals,
+            serviceOrdersSignals: soSignals,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('job_expand_toggle_721')));
+      await waitForCondition(
+        tester,
+        () => find
+            .byKey(const ValueKey('job_house_front_photo_721'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'Timed out waiting for job_house_front_photo_721',
+      );
+      await tester.pumpAndSettle();
+
+      expect(paths, isNot(contains('/Applications/16988/GetApplicationImages')));
+      expect(
+        paths,
+        [
+          '/v2/Applications/16988',
+          '/Applications/202601010000000000002/GetApplicationImages',
+        ],
+      );
+      expect(
+        find.byKey(const ValueKey('job_house_front_photo_721')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        '7. Unstarted JO with raw disk houseFront falls back to normalized Google Drive URL from Application',
+        (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(430, 960);
+      addTearDown(tester.view.reset);
+
+      ApplicationPhotoService.instance.setJsonGetterForTesting(
+        (path, {queryParameters}) async {
+          if (path ==
+              '/Applications/202601010000000000003/GetApplicationImages') {
+            return <String, dynamic>{};
+          }
+          if (path == '/v2/Applications/202601010000000000003') {
+            return {
+              'applicationid': '202601010000000000003',
+              'houseFrontPicture':
+                  'https://drive.google.com/file/d/abc123XYZ/view?usp=sharing',
+            };
+          }
+          return null;
+        },
+      );
+
+      final db = AppDatabase.forTesting();
+      final jobApi = _StubJobOrdersApi();
+      final jobsSignals =
+          JobsSignals(JobRepository(db.jobOrdersDao, api: jobApi))
+            ..setTechnicianEmail('tech@example.com');
+      final soSignals = ServiceOrdersSignals(
+        api: _StubServiceOrdersApi(),
+        dao: db.serviceOrdersDao,
+        isReplicatedMode: () => false,
+      )..setTechnicianEmail('tech@example.com');
+
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        soSignals.dispose();
+        await jobsSignals.dispose();
+        await db.close();
+      });
+
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(
+          JobOrderDto(
+            id: 722,
+            ticketNumber: 'JO-722',
+            customerName: 'Subscriber Drive Link',
+            address: '722 Cloud Rd',
+            status: 'Scheduled',
+            onsiteStatus: 'Scheduled',
+            assignedEmail: 'tech@example.com',
+            applicationId: '202601010000000000003',
+            houseFront: r'D:\uploads\722\house.jpg',
+          ),
+        );
+      });
+      await waitForCondition(
+        tester,
+        () => jobsSignals.allJobs.value.any((j) => j.id == 722),
+        reason: 'Timed out waiting for JO 722',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: JobOrdersScreen(
+            jobsSignals: jobsSignals,
+            serviceOrdersSignals: soSignals,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('job_expand_toggle_722')));
+      await waitForCondition(
+        tester,
+        () => find
+            .descendant(
+              of: find.byKey(const ValueKey('job_house_front_photo_722')),
+              matching: find.byType(Image),
+            )
+            .evaluate()
+            .isNotEmpty,
+        reason: 'Timed out waiting for NetworkImage on job_house_front_photo_722',
+      );
+
+      final image = tester.widget<Image>(
+        find.descendant(
+          of: find.byKey(const ValueKey('job_house_front_photo_722')),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(
+        image.image,
+        const NetworkImage('https://lh3.googleusercontent.com/d/abc123XYZ'),
+      );
+      expect(find.text('Stored on server'), findsNothing);
+    });
+
+    testWidgets(
+        '8. SO with locally matched JO lacking houseFront fetches Application photo via matchingJob.applicationId and caches it',
+        (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(430, 1000);
+      addTearDown(tester.view.reset);
+
+      var getImageCalls = 0;
+      ApplicationPhotoService.instance.setJsonGetterForTesting(
+        (path, {queryParameters}) async {
+          if (path ==
+              '/Applications/202601010000000000004/GetApplicationImages') {
+            getImageCalls++;
+            return {
+              'houseFrontPictureFile': {
+                'fileContents': _pngBase64,
+                'contentType': 'image/png',
+              },
+            };
+          }
+          return null;
+        },
+      );
+
+      final db = AppDatabase.forTesting();
+      final jobsSignals = JobsSignals(
+        JobRepository(db.jobOrdersDao, api: _StubJobOrdersApi()),
+      )..setTechnicianEmail('tech@example.com');
+      final soSignals = ServiceOrdersSignals(
+        api: _StubServiceOrdersApi(),
+        dao: db.serviceOrdersDao,
+        isReplicatedMode: () => false,
+      )..setTechnicianEmail('tech@example.com');
+
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        soSignals.dispose();
+        await jobsSignals.dispose();
+        await db.close();
+      });
+
+      await tester.runAsync(() async {
+        await db.jobOrdersDao.insertOrUpdateJob(
+          JobOrderDto(
+            id: 730,
+            ticketNumber: 'ACC-730',
+            customerName: 'Subscriber Matched JO',
+            address: '730 Match Ave',
+            status: 'Completed',
+            assignedEmail: 'tech@example.com',
+            applicationId: '202601010000000000004',
+          ),
+        );
+        await db.serviceOrdersDao.insertOrUpdateOrder(
+          const ServiceOrderDto(
+            id: 830,
+            accountNumber: 'ACC-730',
+            fullName: 'Subscriber Matched JO',
+            contactNumber: '09170000830',
+            emailAddress: 'so830@example.com',
+            address: '730 Match Ave',
+            concern: 'Slow Speed',
+            supportStatus: 'Open',
+            visitStatus: 'Scheduled',
+            assignedEmail: 'tech@example.com',
+          ),
+        );
+      });
+      await waitForCondition(
+        tester,
+        () =>
+            jobsSignals.allJobs.value.any((j) => j.id == 730) &&
+            soSignals.allOrders.value.any((o) => o.id == 830),
+        reason: 'Timed out waiting for JO 730 and SO 830',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrdersScreen(
+            signals: soSignals,
+            jobsSignals: jobsSignals,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester
+          .tap(find.byKey(const ValueKey('service_order_expand_toggle_830')));
+      await waitForCondition(
+        tester,
+        () => find
+            .byKey(const ValueKey('service_order_house_front_photo_830'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'Timed out waiting for service_order_house_front_photo_830',
+      );
+      await tester.pumpAndSettle();
+
+      expect(getImageCalls, 1);
+      expect(
+        find.byKey(const ValueKey('service_order_house_front_photo_830')),
+        findsOneWidget,
+      );
+      expect(find.text('Front of House'), findsOneWidget);
+
+      final cached = await ApplicationPhotoService.instance
+          .fetchByApplicationId('202601010000000000004');
+      expect(cached?.hasPhoto, isTrue);
+      expect(getImageCalls, 1);
+    });
+
+    testWidgets(
+        '9. SO without local JO resolves remote JO by accountNo and exact username before fetching Application photo',
+        (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(430, 1100);
+      addTearDown(tester.view.reset);
+
+      final calledPaths = <String>[];
+      ApplicationPhotoService.instance.setJsonGetterForTesting(
+        (path, {queryParameters}) async {
+          calledPaths.add(path);
+          if (path == '/v2/JobOrders' &&
+              queryParameters?['accountNo'] == 'ACC-831') {
+            return {
+              'items': [
+                {
+                  'id': 910,
+                  'accountNo': 'ACC-831',
+                  'applicationId': '202601010000000000005',
+                  'status': 'Activated',
+                },
+              ],
+            };
+          }
+          if (path == '/v2/JobOrders' &&
+              queryParameters?['accountNo'] == 'ACC-832-MISSING') {
+            return {'items': <dynamic>[]};
+          }
+          if (path == '/v2/JobOrders' &&
+              queryParameters?['search'] == 'juan.cruz') {
+            return {
+              'items': [
+                {
+                  'id': 911,
+                  'accountNo': 'ACC-OTHER',
+                  'username': 'juan.cruz2',
+                  'applicationId': '202601010000000009999',
+                },
+                {
+                  'id': 912,
+                  'accountNo': 'ACC-912',
+                  'username': 'juan.cruz',
+                  'applicationId': '202601010000000000006',
+                  'status': 'Activated',
+                },
+              ],
+            };
+          }
+          if (path ==
+                  '/Applications/202601010000000000005/GetApplicationImages' ||
+              path ==
+                  '/Applications/202601010000000000006/GetApplicationImages') {
+            return {
+              'houseFrontPictureFile': {
+                'fileContents': _pngBase64,
+                'contentType': 'image/png',
+              },
+            };
+          }
+          return null;
+        },
+      );
+
+      final db = AppDatabase.forTesting();
+      final jobsSignals = JobsSignals(
+        JobRepository(db.jobOrdersDao, api: _StubJobOrdersApi()),
+      )..setTechnicianEmail('tech@example.com');
+      final soSignals = ServiceOrdersSignals(
+        api: _StubServiceOrdersApi(),
+        dao: db.serviceOrdersDao,
+        isReplicatedMode: () => false,
+      )..setTechnicianEmail('tech@example.com');
+
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        soSignals.dispose();
+        await jobsSignals.dispose();
+        await db.close();
+      });
+
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertAllOrders([
+          const ServiceOrderDto(
+            id: 831,
+            accountNumber: 'ACC-831',
+            fullName: 'Subscriber Remote Acct',
+            contactNumber: '09170000831',
+            emailAddress: 'so831@example.com',
+            address: '831 Remote Rd',
+            concern: 'LOS',
+            supportStatus: 'Open',
+            visitStatus: 'Scheduled',
+            assignedEmail: 'tech@example.com',
+          ),
+          const ServiceOrderDto(
+            id: 832,
+            accountNumber: 'ACC-832-MISSING',
+            fullName: 'Subscriber Remote User',
+            contactNumber: '09170000832',
+            emailAddress: 'so832@example.com',
+            address: '832 Remote Rd',
+            username: 'juan.cruz',
+            concern: 'Intermittent',
+            supportStatus: 'Open',
+            visitStatus: 'Scheduled',
+            assignedEmail: 'tech@example.com',
+          ),
+        ]);
+      });
+      await waitForCondition(
+        tester,
+        () =>
+            soSignals.allOrders.value.any((o) => o.id == 831) &&
+            soSignals.allOrders.value.any((o) => o.id == 832),
+        reason: 'Timed out waiting for SO 831 and 832',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrdersScreen(
+            signals: soSignals,
+            jobsSignals: jobsSignals,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester
+          .tap(find.byKey(const ValueKey('service_order_expand_toggle_831')));
+      await waitForCondition(
+        tester,
+        () => find
+            .byKey(const ValueKey('service_order_house_front_photo_831'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'Timed out waiting for service_order_house_front_photo_831',
+      );
+
+      final toggle832 =
+          find.byKey(const ValueKey('service_order_expand_toggle_832'));
+      await _bringIntoCenter(tester, toggle832);
+      await tester.tap(toggle832);
+      await waitForCondition(
+        tester,
+        () => find
+            .byKey(const ValueKey('service_order_house_front_photo_832'))
+            .evaluate()
+            .isNotEmpty,
+        reason: 'Timed out waiting for service_order_house_front_photo_832',
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        calledPaths,
+        isNot(contains(
+            '/Applications/202601010000000009999/GetApplicationImages')),
+      );
+      expect(
+        calledPaths,
+        contains('/Applications/202601010000000000006/GetApplicationImages'),
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_house_front_photo_831')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('service_order_house_front_photo_832')),
+        findsOneWidget,
+      );
+      expect(find.text('Front of House'), findsNWidgets(2));
+    });
   });
+
+  group('ApplicationPhotoService caching and ApiClient 401 guard', () {
+    test('transient 503 is not negative-cached while 404 is cached until invalidateAll',
+        () async {
+      var calls503 = 0;
+      var calls404 = 0;
+      ApplicationPhotoService.instance.setJsonGetterForTesting(
+        (path, {queryParameters}) async {
+          if (path ==
+              '/Applications/202601010000000000007/GetApplicationImages') {
+            calls503++;
+            if (calls503 == 1) {
+              throw ApiException(message: 'Unavailable', statusCode: 503);
+            }
+            return {
+              'houseFrontPictureFile': {
+                'fileContents': _pngBase64,
+                'contentType': 'image/png',
+              },
+            };
+          }
+          if (path.contains('202601010000000000008')) {
+            if (path.endsWith('/GetApplicationImages')) {
+              calls404++;
+            }
+            throw ApiException(message: 'Not found', statusCode: 404);
+          }
+          return null;
+        },
+      );
+
+      final firstTransient = await ApplicationPhotoService.instance
+          .fetchByApplicationId('202601010000000000007');
+      expect(firstTransient, isNull);
+      expect(calls503, 1);
+
+      final secondTransient = await ApplicationPhotoService.instance
+          .fetchByApplicationId('202601010000000000007');
+      expect(secondTransient?.hasPhoto, isTrue);
+      expect(calls503, 2);
+
+      final first404 = await ApplicationPhotoService.instance
+          .fetchByApplicationId('202601010000000000008');
+      expect(first404, isNull);
+      expect(calls404, 1);
+
+      final second404 = await ApplicationPhotoService.instance
+          .fetchByApplicationId('202601010000000000008');
+      expect(second404, isNull);
+      expect(calls404, 1);
+
+      await RemotePhotoCacheService.instance.invalidateAll();
+      final third404 = await ApplicationPhotoService.instance
+          .fetchByApplicationId('202601010000000000008');
+      expect(third404, isNull);
+      expect(calls404, 2);
+    });
+
+    test('suppressUnauthorizedOption prevents 401 from triggering onUnauthorized',
+        () async {
+      final api = ApiClient.instance;
+      final prevAdapter = api.dio.httpClientAdapter;
+      final prevOnUnauthorized = api.onUnauthorized;
+      final prevOnRefreshToken = api.onRefreshToken;
+      addTearDown(() {
+        ApiClient.blockNetworkForTesting = true;
+        api.dio.httpClientAdapter = prevAdapter;
+        api.onUnauthorized = prevOnUnauthorized;
+        api.onRefreshToken = prevOnRefreshToken;
+      });
+
+      ApiClient.blockNetworkForTesting = false;
+      api.onRefreshToken = null;
+      api.dio.httpClientAdapter = _Status401Adapter();
+
+      var unauthorizedCount = 0;
+      api.onUnauthorized = () => unauthorizedCount++;
+
+      await expectLater(
+        () => api.get(
+          '/Applications/1/GetApplicationImages',
+          options: Options(
+            extra: const {ApiClient.suppressUnauthorizedOption: true},
+          ),
+        ),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(unauthorizedCount, 0);
+
+      await expectLater(
+        () => api.get('/Applications/1/GetApplicationImages'),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(unauthorizedCount, 1);
+    });
+  });
+}
+
+class _Status401Adapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromString(
+      '{"message":"Unauthorized"}',
+      401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

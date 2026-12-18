@@ -9,6 +9,8 @@ import 'package:signals_flutter/signals_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/map_navigation_service.dart';
+// Gene - Dec, 18, 2026: resolve Application Front of House fallback for expanded SO cards
+import '../../../core/services/application_photo_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 // Gene - Dec, 14, 2026: import confirm dialog for Failed confirmation on SO card
@@ -632,6 +634,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
   // Gene - Dec, 14, 2026: lazily load SO and matching JO reference photos on dropdown expand
   ServiceOrderImagesDto? _serverImages;
   JobOrderImagesDto? _matchingJobImages;
+  // Gene - Dec, 18, 2026: cache Application Front of House fallback separately from editable SO proofs
+  ApplicationHouseFrontPhoto? _applicationHouseFront;
   bool _loadingImages = false;
   bool _imagesLoaded = false;
 
@@ -707,7 +711,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
             (matchingJob.installationLandmarkImage != null &&
                 !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
                     matchingJob.installationLandmarkImage)));
-
+    /*
     if (!needSoFetch && !needJobFetch) {
       if (mounted) {
         setState(() => _imagesLoaded = true);
@@ -747,6 +751,93 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
         setState(() => _loadingImages = false);
       }
     }
+    */
+    // Gene - Dec, 18, 2026: also look up the linked Application photo when SO and JO lack a renderable house front
+    final hasLocalHouse =
+        OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawHouse) ||
+            OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                matchingJob?.houseFront);
+    final rawOrderAppId =
+        ApplicationPhotoService.extractApplicationIdFromRawJson(order.rawJson);
+    final canFetchApplication = !widget.signals.isOrderNotAssigned(order.id) &&
+        !hasLocalHouse &&
+        (matchingJob != null ||
+            rawOrderAppId != null ||
+            order.accountNumber.trim().isNotEmpty ||
+            order.radiusUsername.trim().isNotEmpty);
+
+    if (!needSoFetch && !needJobFetch && !canFetchApplication) {
+      if (mounted) {
+        setState(() => _imagesLoaded = true);
+      }
+      return;
+    }
+
+    if (mounted) setState(() => _loadingImages = true);
+    try {
+      ServiceOrderImagesDto? soImages;
+      if (needSoFetch) {
+        try {
+          soImages = await widget.signals.getServiceOrderImages(order.id);
+        } catch (_) {}
+      }
+      var hasSoHouseBytes = false;
+      try {
+        hasSoHouseBytes =
+            soImages?.houseFrontPicture?.bytes?.isNotEmpty == true;
+      } catch (_) {}
+      var hasSoLandmarkBytes = false;
+      try {
+        hasSoLandmarkBytes = soImages?.landmarkImage?.bytes?.isNotEmpty == true;
+      } catch (_) {}
+
+      JobOrderImagesDto? joImages;
+      final stillMissingLandmark = !hasSoLandmarkBytes &&
+          !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawLandmark);
+      final stillMissingHouse = !hasSoHouseBytes &&
+          !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawHouse);
+      if (needJobFetch && (stillMissingLandmark || stillMissingHouse)) {
+        try {
+          joImages =
+              await widget.jobsSignals!.getJobOrderImages(matchingJob.id);
+        } catch (_) {}
+      }
+      var hasJoHouseBytes = false;
+      try {
+        hasJoHouseBytes = joImages?.houseFront?.bytes?.isNotEmpty == true;
+      } catch (_) {}
+
+      final stillMissingHouseAfterJo = !hasSoHouseBytes &&
+          !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(rawHouse) &&
+          !hasJoHouseBytes &&
+          !OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+              matchingJob?.houseFront);
+      ApplicationHouseFrontPhoto? appHouse;
+      if (stillMissingHouseAfterJo && canFetchApplication) {
+        appHouse = await ApplicationPhotoService.instance.fetchForServiceOrder(
+          applicationId: rawOrderAppId ?? matchingJob?.applicationId,
+          matchingJobId: matchingJob?.id,
+          accountNumber: order.accountNumber,
+          username: order.radiusUsername,
+        );
+      }
+      if (mounted && _currentOrder().id == order.id) {
+        setState(() {
+          if (soImages != null) _serverImages = soImages;
+          if (joImages != null) _matchingJobImages = joImages;
+          if (appHouse != null) _applicationHouseFront = appHouse;
+          _imagesLoaded = true;
+        });
+      }
+    } catch (_) {
+      if (mounted && _currentOrder().id == order.id) {
+        setState(() => _imagesLoaded = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loadingImages = false);
+      }
+    }
   }
 
   @override
@@ -756,6 +847,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
         oldWidget.order.updatedAt != widget.order.updatedAt) {
       _serverImages = null;
       _matchingJobImages = null;
+      // Gene - Dec, 18, 2026: clear cached Application fallback when SO card updates
+      _applicationHouseFront = null;
       _imagesLoaded = false;
       if (_isExpanded) {
         unawaited(_loadReferenceImages(_currentOrder()));
@@ -1362,6 +1455,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                       order.landmarkImage ?? matchingJob?.installationLandmarkImage;
                   final landmarkBytes = _serverImages?.landmarkImage?.bytes ??
                       _matchingJobImages?.installationLandmark?.bytes;
+                  /*
                   final houseFrontValue =
                       (order.houseFrontPicture?.trim().isNotEmpty == true)
                           ? order.houseFrontPicture
@@ -1369,6 +1463,25 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                   final houseFrontBytes =
                       _serverImages?.houseFrontPicture?.bytes ??
                           _matchingJobImages?.houseFront?.bytes;
+                  */
+                  // Gene - Dec, 18, 2026: prefer own or matched JO photo, then fall back to Application house front
+                  final rawOwnOrJobHouse =
+                      (order.houseFrontPicture?.trim().isNotEmpty == true)
+                          ? order.houseFrontPicture
+                          : matchingJob?.houseFront;
+                  final houseFrontValue =
+                      OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                              order.houseFrontPicture)
+                          ? order.houseFrontPicture
+                          : OrderReferencePhotosStrip.isLocallyRenderableOrHttp(
+                                  matchingJob?.houseFront)
+                              ? matchingJob?.houseFront
+                              : (_applicationHouseFront?.url ??
+                                  rawOwnOrJobHouse);
+                  final houseFrontBytes =
+                      _serverImages?.houseFrontPicture?.bytes ??
+                          _matchingJobImages?.houseFront?.bytes ??
+                          _applicationHouseFront?.bytes;
                   return OrderReferencePhotosStrip(
                     key: ValueKey('service_order_reference_photos_${order.id}'),
                     landmarkCardKey:

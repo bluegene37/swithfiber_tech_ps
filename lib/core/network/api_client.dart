@@ -25,6 +25,8 @@ class ApiClient {
   /// Set to `true` in a request's `Options.extra` to send it with no
   /// `Authorization` header at all, exactly like a bare curl.
   static const String skipAuthOption = 'skipAuth';
+  // Gene - Dec, 18, 2026: let best-effort reads skip session token clearing on 401
+  static const String suppressUnauthorizedOption = 'suppressUnauthorized';
 
   /// When set, every request through the helpers below fails at once with
   /// an [ApiException] and never reaches Dio. `test/flutter_test_config.dart`
@@ -207,9 +209,16 @@ class ApiClient {
             await _storage.clearCredentials();
             onUnauthorized?.call();
             */
+            /*
             // Gene - Nov, 28, 2026: Preserve user_session and local SQLite/ps_crud on 401; clear only tokens and prompt in-place re-authentication.
             await _storage.clearTokensOnly(markReauthPending: true);
             onUnauthorized?.call();
+            */
+            // Gene - Dec, 18, 2026: keep current session intact when a best-effort fallback read gets 401
+            if (error.requestOptions.extra[suppressUnauthorizedOption] != true) {
+              await _storage.clearTokensOnly(markReauthPending: true);
+              onUnauthorized?.call();
+            }
           }
 
           // Convert to domain-friendly ApiException

@@ -21,6 +21,8 @@ import '../../work_clocks/repositories/work_clock_repository.dart';
 import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/photo_storage_service.dart';
 import '../../../core/services/remote_photo_cache_service.dart';
+// Gene - Dec, 18, 2026: clear cached Application photos on full JO image cache clear
+import '../../../core/services/application_photo_service.dart';
 // Gene - Nov, 27, 2026: Added PowerSyncService import to detect replicated PowerSync mode.
 import '../../../core/sync/powersync_service.dart';
 /*
@@ -138,10 +140,19 @@ class JobRepository {
 
   /// Clear in-memory and disk photo caches (useful for tests, uploads, or manual refresh).
   void clearImagesCache([int? id]) {
+    /*
     if (id != null) {
       _imagesCache.remove(id);
     } else {
       _imagesCache.clear();
+    }
+    */
+    // Gene - Dec, 18, 2026: reset cached Application house front photos on full cache clear
+    if (id != null) {
+      _imagesCache.remove(id);
+    } else {
+      _imagesCache.clear();
+      ApplicationPhotoService.instance.clearCache();
     }
     unawaited(RemotePhotoCacheService.instance.invalidate('job_orders', id));
   }
