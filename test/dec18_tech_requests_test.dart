@@ -55,13 +55,32 @@ const _samplePng =
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('Items 5, 6, 7 - Job Order LCP/Port defaults, Speedtest removal, Usage Type', () {
+  // Gene - Dec, 18, 2026: poll async DB streams instead of sleeping for fixed durations
+  Future<void> waitUntil(
+    WidgetTester tester,
+    bool Function() condition, {
+    String? reason,
+  }) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 6));
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(condition(), isTrue, reason: reason);
+  }
+
+  group(
+      'Items 5, 6, 7 - Job Order LCP/Port defaults, Speedtest removal, Usage Type',
+      () {
     late AppDatabase db;
     late JobsSignals jobsSignals;
 
     setUp(() {
       db = AppDatabase.forTesting();
-      jobsSignals = JobsSignals(JobRepository(db.jobOrdersDao, api: _SilentJoApi()));
+      jobsSignals =
+          JobsSignals(JobRepository(db.jobOrdersDao, api: _SilentJoApi()));
     });
 
     tearDown(() async {
@@ -69,7 +88,9 @@ void main() {
       await db.close();
     });
 
-    test('ReportSignals leaves LCP and NAP Port blank by default and supports usageType', () async {
+    test(
+        'ReportSignals leaves LCP and NAP Port blank by default and supports usageType',
+        () async {
       final rep = ReportSignals();
       expect(rep.lcp.value, isNull);
       expect(rep.napPort.value, '');
@@ -103,7 +124,8 @@ void main() {
       expect(rep.usageType.value, isNull);
     });
 
-    test('usageType round-trips through JobOrderDto and JobOrdersDao', () async {
+    test('usageType round-trips through JobOrderDto and JobOrdersDao',
+        () async {
       final fromJson = JobOrderDto.fromJson({
         'id': 601,
         'ticketNumber': 'JO-601',
@@ -131,7 +153,9 @@ void main() {
       expect(reloaded.toRow()['usage_type'], 'Streaming');
     });
 
-    testWidgets('CreateReportScreen exposes Usage Type picker and JobOrderDetailScreen displays USAGE', (tester) async {
+    testWidgets(
+        'CreateReportScreen exposes Usage Type picker and JobOrderDetailScreen displays USAGE',
+        (tester) async {
       tester.view.physicalSize = const Size(900, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -147,8 +171,16 @@ void main() {
       );
       await tester.runAsync(() async {
         await db.jobOrdersDao.insertAllJobs([job]);
+        // Gene - Dec, 18, 2026: wait on stream update instead of fixed 80ms sleep
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 80));
+        */
       });
+      await waitUntil(
+        tester,
+        () => jobsSignals.allJobs.value.any((j) => j.id == 701),
+        reason: 'Timed out waiting for job 701',
+      );
       await tester.pump();
 
       final rep = ReportSignals()..setJobOrder(job);
@@ -164,7 +196,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final usageFinder = find.byKey(const ValueKey('usage_type_dropdown_field'));
+      final usageFinder =
+          find.byKey(const ValueKey('usage_type_dropdown_field'));
       await tester.scrollUntilVisible(
         usageFinder,
         250,
@@ -219,7 +252,9 @@ void main() {
       await db.close();
     });
 
-    test('ServiceOrderDto.missingCompletionFields waives Connection Remarks for Pullout concern/category', () {
+    test(
+        'ServiceOrderDto.missingCompletionFields waives Connection Remarks for Pullout concern/category',
+        () {
       const pulloutByConcern = ServiceOrderDto(
         id: 801,
         accountNumber: 'ACCT-801',
@@ -240,7 +275,9 @@ void main() {
       expect(pulloutByConcern.missingCompletionFields(), isEmpty);
     });
 
-    testWidgets('Pullout SO auto-selects Pullout from concern, hides Consumed Materials, shows Retrieved Materials & 3 photos, and mirrors Technician / Pullout Remarks', (tester) async {
+    testWidgets(
+        'Pullout SO auto-selects Pullout from concern, hides Consumed Materials, shows Retrieved Materials & 3 photos, and mirrors Technician / Pullout Remarks',
+        (tester) async {
       tester.view.physicalSize = const Size(900, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -262,8 +299,16 @@ void main() {
       );
       await tester.runAsync(() async {
         await db.serviceOrdersDao.insertOrUpdateOrder(order, synced: true);
+        // Gene - Dec, 18, 2026: wait on stream update instead of fixed 50ms sleep
+        /*
         await Future<void>.delayed(const Duration(milliseconds: 50));
+        */
       });
+      await waitUntil(
+        tester,
+        () => signals.allOrders.value.any((o) => o.id == 901),
+        reason: 'Timed out waiting for service order 901',
+      );
       await tester.pump();
 
       await tester.pumpWidget(
@@ -279,7 +324,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Materials Consumed On-Site'), findsNothing);
-      expect(find.byKey(const ValueKey('service_order_connection_remarks_field')), findsNothing);
+      expect(
+          find.byKey(const ValueKey('service_order_connection_remarks_field')),
+          findsNothing);
       expect(find.byKey(const ValueKey('pullout_remarks_field')), findsNothing);
       expect(find.text('Technician / Pullout Remarks'), findsWidgets);
 
@@ -291,25 +338,89 @@ void main() {
       );
       await tester.pump();
       expect(retrievedHeader, findsOneWidget);
-      expect(find.byKey(const ValueKey('pullout_router_model_field')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pullout_modem_sn_field')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pullout_cpe_sn_field')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pullout_router_model_field')),
+          findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('pullout_modem_sn_field')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('pullout_cpe_sn_field')), findsOneWidget);
 
-      final photosGrid = find.byKey(const ValueKey('service_order_photos_grid'));
+      final photosGrid =
+          find.byKey(const ValueKey('service_order_photos_grid'));
       await tester.scrollUntilVisible(
         photosGrid,
         250,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pump();
-      expect(find.byKey(const ValueKey('service_order_photo_tile_2')), findsOneWidget);
-      expect(find.byKey(const ValueKey('service_order_photo_tile_3')), findsOneWidget);
-      expect(find.byKey(const ValueKey('service_order_photo_tile_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('service_order_photo_tile_2')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('service_order_photo_tile_3')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('service_order_photo_tile_1')),
+          findsOneWidget);
       expect(find.text('Before'), findsOneWidget);
       expect(find.text('After'), findsOneWidget);
       expect(find.text('Modem'), findsOneWidget);
-      expect(find.byKey(const ValueKey('service_order_photo_tile_4')), findsNothing);
-      expect(find.byKey(const ValueKey('service_order_photo_tile_house_front')), findsNothing);
+      expect(find.byKey(const ValueKey('service_order_photo_tile_4')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('service_order_photo_tile_house_front')),
+          findsNothing);
+    });
+
+    // Gene - Dec, 18, 2026: check legacy pulloutRemarks prefills Technician / Pullout Remarks when visitRemarks is blank
+    testWidgets(
+        'Pullout SO prefills Technician / Pullout Remarks from existing pulloutRemarks when visitRemarks is empty',
+        (tester) async {
+      tester.view.physicalSize = const Size(900, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final order = ServiceOrderDto(
+        id: 902,
+        accountNumber: 'ACCT-902',
+        fullName: 'Legacy Pullout Sub',
+        contactNumber: '09171234567',
+        emailAddress: 'legacy@example.com',
+        address: 'Binangonan',
+        concern: 'Pullout',
+        repairCategory: 'Pullout',
+        visitRemarks: '',
+        pulloutRemarks: 'Recovered legacy ONU',
+        startTimestamp: DateTime.utc(2026, 12, 18, 8, 0),
+      );
+      await tester.runAsync(() async {
+        await db.serviceOrdersDao.insertOrUpdateOrder(order, synced: true);
+      });
+      await waitUntil(
+        tester,
+        () => signals.allOrders.value.any((o) => o.id == 902),
+        reason: 'Timed out waiting for service order 902',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: ServiceOrderDetailScreen(
+            orderId: 902,
+            signals: signals,
+            initialOrder: order,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final remarksFinder =
+          find.byKey(const ValueKey('technician_remarks_field'));
+      await tester.scrollUntilVisible(
+        remarksFinder,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+
+      final field = tester.widget<TextFormField>(remarksFinder);
+      expect(field.controller?.text, 'Recovered legacy ONU');
     });
   });
 }

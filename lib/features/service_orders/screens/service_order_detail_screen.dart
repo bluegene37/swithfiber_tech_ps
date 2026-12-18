@@ -454,7 +454,18 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     /*
     _reportStartedAt = order?.startTimestamp ?? DateTime.now();
     */
+    // Gene - Dec, 18, 2026: fall back to pulloutRemarks on Pullout orders when visitRemarks is blank
+    /*
     _remarksController = TextEditingController(text: order?.visitRemarks ?? '');
+    */
+    final initialCategory = _initialRepairCategory(order);
+    final initialVisitRemarks = order?.visitRemarks ?? '';
+    final seededRemarks = initialVisitRemarks.trim().isEmpty &&
+            _isPulloutCategory(initialCategory) &&
+            (order?.pulloutRemarks?.trim().isNotEmpty == true)
+        ? order!.pulloutRemarks!
+        : initialVisitRemarks;
+    _remarksController = TextEditingController(text: seededRemarks);
     _newSnController =
         TextEditingController(text: order?.newRouterModemSN ?? '');
     _pulloutSnController = TextEditingController(
@@ -1089,6 +1100,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
           */
           _plantReassignmentExpanded = _showsPlantReassignment(_repairCategory);
         }
+        // Gene - Dec, 18, 2026: copy pulloutRemarks into remarks when restoring a Pullout draft with blank remarks
+        if (_isPulloutCategory(_repairCategory) &&
+            _remarksController.text.trim().isEmpty &&
+            _pulloutRemarksController.text.trim().isNotEmpty) {
+          _remarksController.text = _pulloutRemarksController.text;
+        }
         if (draft.containsKey('visitBy')) {
           _visitBy = draft['visitBy'] as String?;
         }
@@ -1162,6 +1179,12 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         _newVlanController.text = order?.newVLAN ?? '';
         _visitStatus = _normalizeVisitStatus(order?.visitStatus);
         _repairCategory = _initialRepairCategory(order);
+        // Gene - Dec, 18, 2026: keep pulloutRemarks fallback when discarding a Pullout draft
+        if (_isPulloutCategory(_repairCategory) &&
+            _remarksController.text.trim().isEmpty &&
+            (order?.pulloutRemarks?.trim().isNotEmpty == true)) {
+          _remarksController.text = order!.pulloutRemarks!;
+        }
         /*
         // Gene - Dec, 14, 2026: sync Plant / Plan Reassignment expanded state when discarding draft
         _plantReassignmentExpanded = _isTransferLcpNapCategory(_repairCategory);
@@ -4443,6 +4466,17 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     _plantReassignmentExpanded =
                         _showsPlantReassignment(picked);
                   });
+                  // Gene - Dec, 18, 2026: seed remarks from pulloutRemarks when switching to Pullout with blank remarks
+                  if (_isPulloutCategory(picked) &&
+                      _remarksController.text.trim().isEmpty &&
+                      _pulloutRemarksController.text.trim().isNotEmpty) {
+                    _isApplyingProgrammaticText = true;
+                    try {
+                      _remarksController.text = _pulloutRemarksController.text;
+                    } finally {
+                      _isApplyingProgrammaticText = false;
+                    }
+                  }
                   if (_plantReassignmentExpanded) {
                     unawaited(_portService.refreshUsedPorts());
                     unawaited(

@@ -12,14 +12,17 @@ name: Deploy to Apple TestFlight
 #     paths-ignore:
 #       - "**.md"
 #       - ".gitignore"
+# Gene - Dec, 18, 2026: run TestFlight workflow via workflow_dispatch only; tag pushes use release.yml
+# on:
+#   push:
+#     tags:
+#       - "v*"
+#       - "ios-v*"
+#     paths-ignore:
+#       - "**.md"
+#       - ".gitignore"
+#   workflow_dispatch:
 on:
-  push:
-    tags:
-      - "v*"
-      - "ios-v*"
-    paths-ignore:
-      - "**.md"
-      - ".gitignore"
   workflow_dispatch:
     inputs:
       auto_increment_build:
@@ -33,7 +36,9 @@ on:
         default: '1.0.4'
         type: string
       build_number:
-        description: 'Override build number (integer). Leave blank to auto-increment.'
+        # Gene - Dec, 18, 2026: remind standalone callers to stay above release.yml build numbers
+        # description: 'Override build number (integer). Leave blank to auto-increment.'
+        description: 'Override build number (integer). Use a value above release.yml for standalone 1.0.4 runs, or leave blank.'
         required: false
         default: ''
         type: string

@@ -18,6 +18,23 @@ void main() {
   late AppDatabase db;
   late JobsSignals jobsSignals;
 
+  // Gene - Dec, 18, 2026: wait for the async DB stream before rendering JobOrderDetailScreen
+  Future<void> waitForJob(WidgetTester tester, int jobId) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 6));
+    while (!jobsSignals.allJobs.value.any((j) => j.id == jobId) &&
+        DateTime.now().isBefore(deadline)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(
+      jobsSignals.allJobs.value.any((j) => j.id == jobId),
+      isTrue,
+      reason: 'Timed out waiting for job $jobId in JobsSignals',
+    );
+  }
+
   Future<void> pumpDetail(
     WidgetTester tester, {
     required JobOrderDto job,
@@ -27,8 +44,11 @@ void main() {
       db = AppDatabase.forTesting();
       jobsSignals = JobsSignals(JobRepository(db.jobOrdersDao));
       await db.jobOrdersDao.insertOrUpdateJob(job);
+      /*
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      */
     });
+    await waitForJob(tester, job.id);
 
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.lightTheme,
@@ -40,6 +60,14 @@ void main() {
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    final uiDeadline = DateTime.now().add(const Duration(seconds: 6));
+    while (find.text(job.customerName).evaluate().isEmpty &&
+        DateTime.now().isBefore(uiDeadline)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
   }
 
   tearDown(() async {
@@ -78,7 +106,8 @@ void main() {
       );
   */
   // Gene - Dec, 14, 2026: include required plant, router model, and 3 photos in base fixture
-  JobOrderDto job({String? signature, String? serial, DateTime? endTimeStamp}) =>
+  JobOrderDto job(
+          {String? signature, String? serial, DateTime? endTimeStamp}) =>
       JobOrderDto(
         id: 42,
         ticketNumber: 'SF-2026-0042',
@@ -167,7 +196,8 @@ void main() {
 
     expect(find.text('Complete job'), findsOneWidget);
     expect(ctaButton(tester, 'Complete job').onPressed, isNotNull,
-        reason: 'a filed report must unlock Complete job after timing finishes');
+        reason:
+            'a filed report must unlock Complete job after timing finishes');
     expect(find.textContaining('Report filed'), findsOneWidget);
   });
 
@@ -183,8 +213,11 @@ void main() {
       db = AppDatabase.forTesting();
       jobsSignals = JobsSignals(JobRepository(db.jobOrdersDao));
       await db.jobOrdersDao.insertOrUpdateJob(target);
+      /*
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      */
     });
+    await waitForJob(tester, target.id);
 
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.lightTheme,

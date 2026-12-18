@@ -1,4 +1,5 @@
 Closed testing update (v1.0.6+94):
-- Updated Pullout Service Orders to use Retrieved Materials only, unified Technician / Pullout Remarks, and 3 photos (Before, After, Modem).
-- Removed default LCP/NAP Port values on Job Orders and removed Speed Test photo requirement.
-- Added Job Order Usage Type selection and sync.
+- Added My Van Stock inventory, SKU material deduction on reports, and MTF signature receipt.
+- Added on-duty GPS tracking and updated Rescheduled queue handling.
+- Updated Pullout service orders: Retrieved Materials only, one remarks box, and 3 photos (Before, After, Modem).
+- Kept Job Order LCP/NAP port blank by default, removed the Speed Test photo slot, and added Usage Type.
