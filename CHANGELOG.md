@@ -6,6 +6,12 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-18
+
+### Changed
+- **Job Order Blank ONT Model Default.** Cleared the hardcoded `Huawei 5v5` default ONT model in Job Order completion reports so technicians explicitly choose the installed modem model (VLAN `1000` kept pending confirmation).
+- **Pullout Remarks Preservation & CI Stability.** Preserves legacy `pulloutRemarks` when prefilling Technician / Pullout Remarks and avoids duplicate TestFlight runs on tags.
+
 ## [1.0.6] - 2026-12-18
 
 ### Changed
