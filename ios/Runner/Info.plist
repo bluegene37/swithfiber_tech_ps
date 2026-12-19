@@ -79,8 +79,11 @@
 		<key>TraceletFullAccuracy</key>
 		<string>Precise location is needed to compute job distances, stamp installation photos, and track on-duty dispatch routes accurately.</string>
 	</dict>
+	<!-- Gene - Dec, 19, 2026: omit CoreMotion usage key since motion/driving/crash features are disabled -->
+	<!--
 	<key>NSMotionUsageDescription</key>
 	<string>Motion activity helps detect when you are moving or parked so GPS tracking saves battery during on-duty shifts.</string>
+	-->
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Attach existing photos to a job order's completion report.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -92,3 +92,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Gene - Dec, 19, 2026: add Play Services Location so tracelet uses fused GPS and hardware geofencing
+dependencies {
+    implementation("com.google.android.gms:play-services-location:21.4.0")
+}

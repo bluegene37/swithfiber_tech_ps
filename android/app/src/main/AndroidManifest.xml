@@ -26,6 +26,8 @@
     <!-- Gene - Dec, 19, 2026: strip unused exact-alarm and battery-exemption permissions from tracelet-sdk for Play compliance -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>
+    <!-- Gene - Dec, 19, 2026: strip unused ACTIVITY_RECOGNITION since driving/transport/crash detection is off -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" tools:node="remove"/>
     <!-- Gene - Dec, 10, 2026: mark camera and GPS optional so Play does not filter out tester devices -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>

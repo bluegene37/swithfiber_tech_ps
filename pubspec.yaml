@@ -83,6 +83,8 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
+  # Gene - Dec, 19, 2026: debug-only diagnostic overlay for field GPS testing (excluded from release)
+  tracelet_doctor: ^3.8.10
 
 # Gene - Oct, 09, 2026: Enlarge app launcher icon to fill ~78% of the square canvas across iOS and Android.
 # # App icons. Android already ships a hand-made adaptive icon under

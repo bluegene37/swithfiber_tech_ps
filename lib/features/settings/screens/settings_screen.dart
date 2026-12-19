@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:powersync/powersync.dart' show SyncStatus;
 import 'package:signals_flutter/signals_flutter.dart';
@@ -34,6 +35,8 @@ import '../../gps_tracking/models/gps_models.dart';
 import '../../gps_tracking/services/gps_tracking_service.dart';
 // Gene - Dec, 19, 2026: allow accepting GPS disclosure from Settings
 import '../../gps_tracking/widgets/gps_disclosure_dialog.dart';
+// Gene - Dec, 19, 2026: debug-only Tracelet Doctor launcher
+import '../../gps_tracking/widgets/tracelet_doctor_launcher.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/services/map_tiles.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
@@ -1122,6 +1125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final onDuty = gps.isOnDuty.value;
               final pending = gps.pendingCount.value;
               final gpsError = gps.lastError.value?.trim() ?? '';
+              final oemWarning = gps.oemBatteryWarning.value;
               final activeClock = (widget.workClockSignals ??
                       widget.jobsSignals.workClocks)
                   .myActiveSessions
@@ -1251,6 +1255,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       indent: 14,
                       color: isDark ? AppTheme.borderDark : AppTheme.borderLight,
                     ),
+                  // Gene - Dec, 19, 2026: guide Android users on aggressive OEMs to whitelist background GPS
+                  if (oemWarning != null)
+                    _buildIosSettingRow(
+                      rowKey: const ValueKey('settings_gps_oem_battery_row'),
+                      icon: Icons.battery_saver_rounded,
+                      iconBg: AppTheme.warning,
+                      title: 'Background Battery Whitelist',
+                      subtitle: oemWarning,
+                      isDark: isDark,
+                      showDivider: true,
+                      onTap: () => unawaited(gps.openOemPowerManager()),
+                      trailing: Icon(
+                        CupertinoIcons.chevron_forward,
+                        size: 24,
+                        color: AppTheme.secondaryInkOf(context),
+                      ),
+                    ),
                   _buildIosSettingRow(
                     rowKey: const ValueKey('settings_gps_queue_row'),
                     icon: CupertinoIcons.arrow_up_circle_fill,
@@ -1258,7 +1279,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'GPS Telemetry Queue',
                     subtitle: queueSubtitle,
                     isDark: isDark,
-                    showDivider: false,
+                    // Gene - Dec, 19, 2026: show divider before debug-only Tracelet Doctor row
+                    // showDivider: false,
+                    showDivider: kDebugMode,
                     onTap: _handleFlushGps,
                     trailing: Icon(
                       CupertinoIcons.arrow_2_circlepath,
@@ -1266,6 +1289,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       color: AppTheme.secondaryInkOf(context),
                     ),
                   ),
+                  if (kDebugMode)
+                    _buildIosSettingRow(
+                      rowKey: const ValueKey('settings_gps_doctor_debug_row'),
+                      icon: Icons.health_and_safety_outlined,
+                      iconBg: AppTheme.info,
+                      title: 'Tracelet Doctor (Debug)',
+                      subtitle:
+                          'Inspect permissions, OEM health, sensors & live state',
+                      isDark: isDark,
+                      showDivider: false,
+                      onTap: () => openTraceletDoctorIfDebug(context),
+                      trailing: Icon(
+                        CupertinoIcons.chevron_forward,
+                        size: 24,
+                        color: AppTheme.secondaryInkOf(context),
+                      ),
+                    ),
                 ],
               );
             },

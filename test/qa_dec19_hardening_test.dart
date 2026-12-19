@@ -103,6 +103,7 @@ void main() {
     AuthSignals.instance.currentUser.value = null;
     GpsTrackingService.instance.status.value = GpsTrackingStatus.pausedOffDuty;
     GpsTrackingService.instance.lastError.value = null;
+    GpsTrackingService.instance.oemBatteryWarning.value = null;
   });
 
   group('GPS 401 refresh, disclosure, status, stream recovery & isolation', () {
@@ -901,6 +902,157 @@ void main() {
         find.textContaining('Allow all the time'),
         findsOneWidget,
       );
+    });
+
+    // Gene - Dec, 19, 2026: test OEM battery warning, structured geofence headless event, and Doctor row
+    test('refreshOemBatteryHealth flags aggressive unexempt OEM and clears when exempt',
+        () async {
+      final service = GpsTrackingService.forTesting(
+        store: GpsQueueStore.forTesting(),
+        apiClient: GpsApiClient(
+          dio: Dio()..httpClientAdapter = _FakeAdapter((_) async => _json({})),
+          baseUrlResolver: () => 'https://staging-api.switchfiber.ph/api',
+        ),
+      );
+      addTearDown(service.dispose);
+
+      await service.refreshOemBatteryHealth(
+        settingsHealthLoader: () async => {
+          'manufacturer': 'Xiaomi',
+          'isAggressiveOem': true,
+        },
+        batteryOptExemptLoader: () async => false,
+      );
+      expect(service.oemBatteryWarning.value, contains('Xiaomi'));
+
+      await service.refreshOemBatteryHealth(
+        settingsHealthLoader: () async => {
+          'manufacturer': 'Xiaomi',
+          'isAggressiveOem': true,
+        },
+        batteryOptExemptLoader: () async => true,
+      );
+      expect(service.oemBatteryWarning.value, isNull);
+    });
+
+    test('handleHeadlessEvent processes structured geofence ENTER with extras',
+        () async {
+      FlutterSecureStorage.setMockInitialValues({
+        AppConstants.keyLastSyncedUserEmail: 'tech@switchfiber.ph',
+        AppConstants.keyPowerSyncNumericUserId: '7',
+        AppConstants.keyAppEnvironmentMode: 'staging',
+        AppConstants.keyGpsTrackingOnDuty: 'true',
+        AppConstants.keyGpsContextSnapshot: jsonEncode({
+          'teamId': 4,
+          'maxAccuracyMeters': 80,
+          'hasActiveClock': false,
+        }),
+      });
+      final storage = SecureStorageService.instance;
+      final store = GpsQueueStore.forTesting();
+      addTearDown(store.close);
+      final uploadedPayloads = <Map<String, dynamic>>[];
+      final api = GpsApiClient(
+        dio: Dio()
+          ..httpClientAdapter = _FakeAdapter((req) async {
+            if (req.uri.path.endsWith('/v2/gps/config')) {
+              return _json(GpsTrackingConfig.defaults.toJson());
+            }
+            uploadedPayloads
+                .add(Map<String, dynamic>.from(jsonDecode(req.body) as Map));
+            return _json({
+              'accepted': 1,
+              'skippedDuplicates': 0,
+              'rejected': 0,
+              'liveUpdated': true,
+              'serverTimeUtc': DateTime.now().toUtc().toIso8601String(),
+              'recommendedIntervalSeconds': 20,
+              'rejectionReasons': <String>[],
+            });
+          }),
+        baseUrlResolver: () => 'https://staging-api.switchfiber.ph/api',
+      );
+
+      final handled = await GpsTrackingService.handleHeadlessEvent(
+        const tl.HeadlessEvent(
+          name: 'geofence',
+          event: {
+            'geofence': {
+              'identifier': 'jo-888',
+              'action': 'ENTER',
+              'extras': {
+                'entityType': 'JOB_ORDER',
+                'entityId': 888,
+              },
+            },
+            'uuid': 'geo-1',
+            'timestamp': '2026-12-19T13:00:00.000Z',
+            'is_moving': false,
+            'odometer': 0.0,
+            'coords': {
+              'latitude': 14.469586,
+              'longitude': 121.195615,
+              'accuracy': 15.0,
+            },
+            'battery': {'level': 0.72, 'is_charging': false},
+          },
+        ),
+        storage: storage,
+        store: store,
+        apiClient: api,
+        restoreApiEnvironment: false,
+      );
+
+      expect(handled, isTrue);
+      expect(uploadedPayloads, hasLength(1));
+      final ping = Map<String, dynamic>.from(
+        (uploadedPayloads.single['pings'] as List).single as Map,
+      );
+      expect(ping['activityState'], GpsActivityState.onSite);
+      expect(ping['entityType'], 'JOB_ORDER');
+      expect(ping['entityId'], 888);
+    });
+
+    testWidgets(
+        'SettingsScreen shows OEM battery warning row and debug Tracelet Doctor row',
+        (tester) async {
+      final db = AppDatabase.forTesting();
+      final jobs = JobsSignals(JobRepository(db.jobOrdersDao));
+      addTearDown(() async {
+        await jobs.dispose();
+        await db.close();
+      });
+
+      GpsTrackingService.instance.oemBatteryWarning.value =
+          'Xiaomi battery saver may stop background GPS · Tap to whitelist';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: SettingsScreen(
+            authSignals: AuthSignals.forTesting(),
+            jobsSignals: jobs,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final oemRow = find.byKey(const ValueKey('settings_gps_oem_battery_row'));
+      await tester.scrollUntilVisible(
+        oemRow,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(oemRow, findsOneWidget);
+
+      final doctorRow =
+          find.byKey(const ValueKey('settings_gps_doctor_debug_row'));
+      await tester.scrollUntilVisible(
+        doctorRow,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(doctorRow, findsOneWidget);
     });
   });
 }

@@ -34,6 +34,25 @@ class GpsStreamSettings {
   });
 }
 
+// Gene - Dec, 19, 2026: app-owned circular geofence transition snapshot
+class GpsGeofenceTransition {
+  final String identifier;
+  final String action;
+  final double latitude;
+  final double longitude;
+  final DateTime occurredAtUtc;
+  final Map<String, Object?> extras;
+
+  const GpsGeofenceTransition({
+    required this.identifier,
+    required this.action,
+    required this.latitude,
+    required this.longitude,
+    required this.occurredAtUtc,
+    this.extras = const <String, Object?>{},
+  });
+}
+
 // Gene - Dec, 19, 2026: separate device GPS off from app permission denial
 enum _LocationAccessState {
   granted,
@@ -85,6 +104,9 @@ class GpsTrackingService {
   final lastUploadAtUtc = signal<DateTime?>(null);
   final lastActivityState = signal<String>(GpsActivityState.idle);
   final lastError = signal<String?>(null);
+  // Gene - Dec, 19, 2026: surface aggressive OEM battery warning and latest circular geofence transition
+  final oemBatteryWarning = signal<String?>(null);
+  final lastGeofenceEvent = signal<GpsGeofenceTransition?>(null);
 
   // Active technician context
   String _actorEmail = '';
@@ -107,6 +129,8 @@ class GpsTrackingService {
   StreamSubscription<tl.Location>? _traceletLocationSub;
   StreamSubscription<tl.HeartbeatEvent>? _traceletHeartbeatSub;
   StreamSubscription<tl.ProviderChangeEvent>? _traceletProviderSub;
+  StreamSubscription<tl.Location>? _traceletMotionSub;
+  StreamSubscription<tl.GeofenceEvent>? _traceletGeofenceSub;
   int? _activeStreamDistanceFilter;
   int? _activeStreamIntervalSec;
   int? _activeStreamHeartbeatSec;
@@ -474,6 +498,7 @@ class GpsTrackingService {
     if (_disposed || !_hasActor || _isNoopTestSingleton) return;
     await refreshConfig();
     await _syncPipelineState();
+    unawaited(refreshOemBatteryHealth());
     await flushQueue();
   }
 
@@ -496,6 +521,8 @@ class GpsTrackingService {
     _lastAcceptedPosition = null;
     _lastRecordedPosition = null;
     _lastRecordedAtUtc = null;
+    oemBatteryWarning.value = null;
+    lastGeofenceEvent.value = null;
     pendingCount.value = 0;
     status.value = GpsTrackingStatus.pausedOffDuty;
   }
@@ -995,13 +1022,32 @@ class GpsTrackingService {
       return false;
     }
 
-    if (event.name != 'location' && event.name != 'heartbeat') {
+    // Gene - Dec, 19, 2026: handle location, heartbeat, and circular geofence headless events
+    if (event.name != 'location' &&
+        event.name != 'heartbeat' &&
+        event.name != 'geofence') {
       return false;
     }
 
     tl.Location loc;
+    tl.GeofenceAction? geofenceAction;
     try {
-      if (event.name == 'heartbeat' && event.event['location'] is Map) {
+      if (event.name == 'geofence') {
+        final geoEvent = tl.GeofenceEvent.fromMap(event.event);
+        geofenceAction = geoEvent.action;
+        loc = geoEvent.location;
+        final extraType = geoEvent.extras['entityType']?.toString().trim();
+        if (extraType != null && extraType.isNotEmpty) {
+          entityType = extraType;
+        }
+        final rawExtraId = geoEvent.extras['entityId'];
+        final parsedExtraId = rawExtraId is num
+            ? rawExtraId.toInt()
+            : int.tryParse('${rawExtraId ?? ''}');
+        if (parsedExtraId != null && parsedExtraId > 0) {
+          entityId = parsedExtraId;
+        }
+      } else if (event.name == 'heartbeat' && event.event['location'] is Map) {
         loc = tl.HeartbeatEvent.fromMap(event.event).location;
       } else {
         loc = tl.Location.fromMap(event.event);
@@ -1021,10 +1067,16 @@ class GpsTrackingService {
     final scope = '${envMode.storageValue}:$identity';
 
     final speedKmh = _speedKmhOfPos(pos);
-    final isMoving = loc.isMoving || speedKmh >= 3.0;
-    final activityState = isMoving
-        ? GpsActivityState.moving
-        : (hasActiveClock ? GpsActivityState.onSite : GpsActivityState.idle);
+    final isMoving = geofenceAction != null
+        ? geofenceAction == tl.GeofenceAction.exit
+        : (loc.isMoving || speedKmh >= 3.0);
+    final activityState = geofenceAction != null
+        ? (geofenceAction == tl.GeofenceAction.exit
+            ? GpsActivityState.moving
+            : GpsActivityState.onSite)
+        : (isMoving
+            ? GpsActivityState.moving
+            : (hasActiveClock ? GpsActivityState.onSite : GpsActivityState.idle));
     final batteryPct = loc.battery.level >= 0
         ? (loc.battery.level * 100).round().clamp(0, 100)
         : null;
@@ -1263,6 +1315,7 @@ class GpsTrackingService {
             await tl.Tracelet.start();
             _traceletRunning = true;
           }
+          unawaited(refreshOemBatteryHealth());
         } catch (err) {
           lastError.value = err.toString();
           status.value = GpsTrackingStatus.error;
@@ -1305,6 +1358,125 @@ class GpsTrackingService {
         unawaited(_syncPipelineState());
       }
     });
+    // Gene - Dec, 19, 2026: track motion and circular geofence enter/exit/dwell events
+    _traceletMotionSub ??= tl.Tracelet.onMotionChange((loc) {
+      lastActivityState.value = loc.isMoving
+          ? GpsActivityState.moving
+          : (_activeClock != null
+              ? GpsActivityState.onSite
+              : GpsActivityState.idle);
+      unawaited(handlePosition(GeoPosition.fromTraceletLocation(loc)));
+    });
+    _traceletGeofenceSub ??= tl.Tracelet.onGeofence((event) {
+      final c = event.location.coords;
+      lastGeofenceEvent.value = GpsGeofenceTransition(
+        identifier: event.identifier,
+        action: event.action.name,
+        latitude: c.latitude,
+        longitude: c.longitude,
+        occurredAtUtc:
+            DateTime.tryParse(event.location.timestamp)?.toUtc() ??
+                _clock().toUtc(),
+        extras: event.extras,
+      );
+      unawaited(handlePosition(GeoPosition.fromTraceletLocation(event.location)));
+    });
+  }
+
+  /// Registers a circular geofence around a job site, warehouse, or LCP/NAP.
+  Future<bool> addCircularGeofence({
+    required String identifier,
+    required double latitude,
+    required double longitude,
+    double radiusMeters = 150.0,
+    bool notifyOnEntry = true,
+    bool notifyOnExit = true,
+    bool notifyOnDwell = true,
+    int loiteringDelayMs = 60000,
+    Map<String, Object?> extras = const <String, Object?>{},
+  }) async {
+    if (_disposed || _isNoopTestSingleton || !_enablePlatformTracking) {
+      return false;
+    }
+    try {
+      return await tl.Tracelet.addGeofence(
+        tl.Geofence(
+          identifier: identifier,
+          latitude: latitude,
+          longitude: longitude,
+          radius: radiusMeters,
+          notifyOnEntry: notifyOnEntry,
+          notifyOnExit: notifyOnExit,
+          notifyOnDwell: notifyOnDwell,
+          loiteringDelay: loiteringDelayMs,
+          extras: extras,
+        ),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Removes a single circular geofence by identifier.
+  Future<bool> removeCircularGeofence(String identifier) async {
+    if (_disposed || _isNoopTestSingleton || !_enablePlatformTracking) {
+      return false;
+    }
+    try {
+      return await tl.Tracelet.removeGeofence(identifier);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Removes all registered circular geofences.
+  Future<bool> clearCircularGeofences() async {
+    if (_disposed || _isNoopTestSingleton || !_enablePlatformTracking) {
+      return false;
+    }
+    try {
+      return await tl.Tracelet.removeGeofences();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Gene - Dec, 19, 2026: check OEM battery killer health on Android so Settings can guide whitelisting
+  Future<void> refreshOemBatteryHealth({
+    Future<Map<String, Object?>> Function()? settingsHealthLoader,
+    Future<bool> Function()? batteryOptExemptLoader,
+  }) async {
+    if (_disposed) return;
+    if (settingsHealthLoader == null &&
+        (_isNoopTestSingleton || kIsWeb || !Platform.isAndroid)) {
+      return;
+    }
+    try {
+      final health =
+          await (settingsHealthLoader ?? tl.Tracelet.getSettingsHealth)();
+      final exempt = await (batteryOptExemptLoader ??
+          tl.Tracelet.isIgnoringBatteryOptimizations)();
+      final isAggressive = health['isAggressiveOem'] == true;
+      final manufacturer = (health['manufacturer'] ?? '').toString().trim();
+      if (isAggressive && !exempt) {
+        final label = manufacturer.isNotEmpty ? manufacturer : 'Device';
+        oemBatteryWarning.value =
+            '$label battery saver may stop background GPS · Tap to whitelist';
+      } else {
+        oemBatteryWarning.value = null;
+      }
+    } catch (_) {}
+  }
+
+  /// Opens the OEM power-manager screen, falling back to Android battery settings.
+  Future<bool> openOemPowerManager() async {
+    try {
+      final opened = await tl.Tracelet.showPowerManager();
+      if (opened) return true;
+      return await tl.Tracelet.openBatterySettings();
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _stopCollection() async {
@@ -1316,6 +1488,10 @@ class GpsTrackingService {
     _traceletHeartbeatSub = null;
     await _traceletProviderSub?.cancel();
     _traceletProviderSub = null;
+    await _traceletMotionSub?.cancel();
+    _traceletMotionSub = null;
+    await _traceletGeofenceSub?.cancel();
+    _traceletGeofenceSub = null;
     _activeStreamDistanceFilter = null;
     _activeStreamIntervalSec = null;
     _activeStreamHeartbeatSec = null;
@@ -1373,6 +1549,7 @@ class GpsTrackingService {
   }
   */
   // Gene - Dec, 19, 2026: configure tracelet with server policy, Android FGS notification, and iOS background session
+  /*
   tl.Config _buildTraceletConfig() {
     final cfg = config.value;
     final distanceFilter = (cfg.minDistanceMeters ~/ 3).clamp(5, 50);
@@ -1419,6 +1596,84 @@ class GpsTrackingService {
       http: const tl.HttpConfig(autoSync: false),
       persistence: const tl.PersistenceConfig(persistMode: tl.PersistMode.none),
       logger: const tl.LoggerConfig(debug: false, logLevel: tl.LogLevel.off),
+    );
+  }
+  */
+  // Gene - Dec, 19, 2026: base config on balanced() profile with field-shift tuning and minimal permissions
+  tl.Config _buildTraceletConfig() {
+    final cfg = config.value;
+    final distanceFilter = (cfg.minDistanceMeters ~/ 3).clamp(5, 50);
+    final intervalSec = cfg.movingIntervalSeconds.clamp(5, 300);
+    final hbSec = cfg.stationaryHeartbeatSeconds.clamp(30, 3600);
+    final base = tl.Config.balanced();
+    return base.copyWith(
+      geo: base.geo.copyWith(
+        // Street-level dispatch accuracy while respecting a ~2%/hr shift battery target.
+        desiredAccuracy: tl.DesiredAccuracy.high,
+        distanceFilter: distanceFilter.toDouble(),
+        stationaryRadius: 50.0,
+        locationTimeout: 15,
+        batteryBudgetPerHour: 2.0,
+        resolveAddress: false,
+        filter: tl.LocationFilter(
+          trackingAccuracyThreshold: cfg.maxAccuracyMeters,
+          // Cap implied jumps around ~162 km/h for urban/suburban vans and motorcycles.
+          maxImpliedSpeed: 45,
+          // Flag mock GPS in payloads (isMocked) for audit rather than dropping fixes.
+          rejectMockLocations: false,
+          mockDetectionLevel: tl.MockDetectionLevel.basic.index,
+          useKalmanFilter: true,
+        ),
+      ),
+      app: tl.AppConfig(
+        // Keep tracking after swipe-away and reboot while technician stays On Duty.
+        stopOnTerminate: false,
+        startOnBoot: true,
+        heartbeatInterval: hbSec,
+      ),
+      // Disable OS activity recognition so ACTIVITY_RECOGNITION and NSMotion stay unused.
+      motion: const tl.MotionConfig(
+        disableMotionActivityUpdates: true,
+        stopTimeout: 5,
+      ),
+      // Circular site/warehouse/NAP geofences using balanced power checks.
+      geofence: const tl.GeofenceConfig(
+        geofenceInitialTriggerEntry: true,
+        geofenceProximityRadius: 1000,
+        geofenceModeHighAccuracy: false,
+      ),
+      android: tl.AndroidConfig(
+        locationUpdateInterval: intervalSec * 1000,
+        fastestLocationUpdateInterval: (intervalSec ~/ 2).clamp(5, 150) * 1000,
+        releaseWakelockWhenStationary: true,
+        foregroundService: const tl.ForegroundServiceConfig(
+          enabled: true,
+          channelId: 'switchfiber_gps_tracking',
+          channelName: 'Field GPS Tracking',
+          notificationTitle: 'SF Tech Tracking Active',
+          notificationText:
+              'Live GPS location is active while you are on duty.',
+          notificationOngoing: true,
+          notificationOnlyAlertOnce: true,
+          showNotificationOnPauseOnly: false,
+        ),
+      ),
+      ios: const tl.IosConfig(
+        activityType: tl.LocationActivityType.otherNavigation,
+        pausesLocationUpdatesAutomatically: false,
+        // Use the blue status indicator / Dynamic Island instead of a Live Activity widget.
+        showsBackgroundLocationIndicator: true,
+        locationAuthorizationRequest: tl.LocationAuthorizationRequest.always,
+        preventSuspend: false,
+        useBackgroundActivitySession: true,
+      ),
+      // Sync stays on SwitchReadApi via GpsQueueStore + GpsApiClient.
+      http: const tl.HttpConfig(autoSync: false),
+      persistence: const tl.PersistenceConfig(persistMode: tl.PersistMode.none),
+      logger: tl.LoggerConfig(
+        debug: kDebugMode,
+        logLevel: kDebugMode ? tl.LogLevel.info : tl.LogLevel.off,
+      ),
     );
   }
 
