@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/services/location_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
@@ -28,20 +29,20 @@ class _OfflineTileProvider extends TileProvider {
 }
 
 class _TestLocationService extends LocationService {
-  final Position? fixed;
+  final GeoPosition? fixed;
   _TestLocationService(this.fixed);
 
   @override
-  Position? get lastKnownPosition => fixed;
+  GeoPosition? get lastKnownPosition => fixed;
 
   @override
-  Future<Position?> getCurrentPosition({
+  Future<GeoPosition?> getCurrentPosition({
     Duration timeout = const Duration(seconds: 4),
   }) async =>
       fixed;
 }
 
-Position _pos(double lat, double lng) => Position(
+GeoPosition _pos(double lat, double lng) => GeoPosition(
       latitude: lat,
       longitude: lng,
       timestamp: DateTime(2026, 11, 23),

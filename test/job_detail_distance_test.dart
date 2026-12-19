@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/services/location_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
@@ -14,11 +15,11 @@ class _CountingLocationService extends LocationService {
   int calls = 0;
 
   @override
-  Future<Position?> getCurrentPosition({
+  Future<GeoPosition?> getCurrentPosition({
     Duration timeout = const Duration(seconds: 4),
   }) async {
     calls++;
-    return Position(
+    return GeoPosition(
       latitude: 14.470000,
       longitude: 121.196000,
       timestamp: DateTime.utc(2026, 1, 1),

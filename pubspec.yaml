@@ -62,7 +62,9 @@ dependencies:
   url_launcher: ^6.3.2
   image_picker: ^1.2.3
   mobile_scanner: ^7.4.0
-  geolocator: ^14.0.3
+  # Gene - Dec, 19, 2026: replace geolocator with tracelet for native background technician tracking
+  # geolocator: ^14.0.3
+  tracelet: ^3.8.10
   exif: ^3.3.0
   geocoding: ^5.0.0
   audioplayers: ^6.8.1

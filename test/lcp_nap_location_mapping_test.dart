@@ -9,7 +9,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocoding/geocoding.dart' as geo;
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/daos/lcp_nap_dao.dart';
@@ -72,11 +73,11 @@ class _RecordingAdapter implements HttpClientAdapter {
 }
 
 class _FakeLocationService extends LocationService {
-  final Position? fakePosition;
+  final GeoPosition? fakePosition;
   _FakeLocationService({this.fakePosition});
 
   @override
-  Future<Position?> getCurrentPosition({
+  Future<GeoPosition?> getCurrentPosition({
     Duration timeout = const Duration(seconds: 4),
   }) async {
     return fakePosition;
@@ -86,7 +87,7 @@ class _FakeLocationService extends LocationService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final samplePosition = Position(
+  final samplePosition = GeoPosition(
     latitude: 14.586200,
     longitude: 121.061800,
     timestamp: DateTime.now(),

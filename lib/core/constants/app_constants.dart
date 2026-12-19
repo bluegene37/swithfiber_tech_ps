@@ -85,6 +85,8 @@ class AppConstants {
   static const String keyGpsTrackingOnDuty = 'gps_tracking_on_duty';
   // Gene - Dec, 19, 2026: store Play prominent location disclosure acceptance and optional build defines
   static const String keyGpsDisclosureAccepted = 'gps_disclosure_accepted';
+  // Gene - Dec, 19, 2026: cache active team/clock context so headless GPS callbacks tag pings accurately
+  static const String keyGpsContextSnapshot = 'gps_context_snapshot';
   static const String defaultAppEnvMode =
       String.fromEnvironment('DEFAULT_APP_ENV', defaultValue: 'staging');
   static const String appBuildNumber =

@@ -1,4 +1,53 @@
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: replace geolocator with tracelet and an app-owned GeoPosition model
+// import 'package:geolocator/geolocator.dart';
+import 'package:tracelet/tracelet.dart' as tl;
+
+/// App-owned location fix value object so UI, services, and tests do not
+/// depend directly on a location plugin's model type.
+class GeoPosition {
+  final double latitude;
+  final double longitude;
+  final DateTime timestamp;
+  final double accuracy;
+  final double altitude;
+  final double altitudeAccuracy;
+  final double heading;
+  final double headingAccuracy;
+  final double speed;
+  final double speedAccuracy;
+  final bool isMocked;
+
+  GeoPosition({
+    required this.latitude,
+    required this.longitude,
+    DateTime? timestamp,
+    this.accuracy = 0.0,
+    this.altitude = 0.0,
+    this.altitudeAccuracy = 0.0,
+    this.heading = 0.0,
+    this.headingAccuracy = 0.0,
+    this.speed = 0.0,
+    this.speedAccuracy = 0.0,
+    this.isMocked = false,
+  }) : timestamp = (timestamp ?? DateTime.now().toUtc()).toUtc();
+
+  factory GeoPosition.fromTraceletLocation(tl.Location loc) {
+    final c = loc.coords;
+    return GeoPosition(
+      latitude: c.latitude,
+      longitude: c.longitude,
+      timestamp: DateTime.tryParse(loc.timestamp)?.toUtc() ?? DateTime.now().toUtc(),
+      accuracy: c.accuracy,
+      altitude: c.altitude,
+      altitudeAccuracy: c.altitudeAccuracy,
+      heading: c.heading,
+      headingAccuracy: c.headingAccuracy,
+      speed: c.speed,
+      speedAccuracy: c.speedAccuracy,
+      isMocked: loc.isMock,
+    );
+  }
+}
 
 /// Service to query technician device GPS location and format coordinates.
 class LocationService {
@@ -11,6 +60,7 @@ class LocationService {
   static const double fallbackLng = 121.195615;
 
   /// Check whether location services are enabled and permissions are granted.
+  /*
   Future<bool> checkPermission() async {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -72,6 +122,82 @@ class LocationService {
     required double endLng,
   }) {
     return Geolocator.distanceBetween(startLat, startLng, endLat, endLng);
+  }
+  */
+  // Gene - Dec, 19, 2026: query location access, fixes, and distances through tracelet
+  Future<bool> checkPermission() async {
+    try {
+      final provider = await tl.Tracelet.getProviderState();
+      if (!provider.enabled) return false;
+
+      var auth = await tl.Tracelet.getLocationAuthorization();
+      if (auth == tl.AuthorizationStatus.notDetermined ||
+          auth == tl.AuthorizationStatus.denied) {
+        auth = await tl.Tracelet.requestLocationAuthorization();
+      }
+
+      return auth == tl.AuthorizationStatus.whenInUse ||
+          auth == tl.AuthorizationStatus.always;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  GeoPosition? _lastKnownPosition;
+  GeoPosition? get lastKnownPosition => _lastKnownPosition;
+
+  /// Keeps the cached position fresh when background tracking receives a fix.
+  void recordExternalPosition(GeoPosition position) {
+    _lastKnownPosition = position;
+  }
+
+  /// Get the current position, falling back to the last known position or null.
+  Future<GeoPosition?> getCurrentPosition({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    try {
+      final hasPerm = await checkPermission();
+      if (!hasPerm) {
+        final loc = await tl.Tracelet.getLastKnownLocation(persist: false);
+        if (loc != null) {
+          final pos = GeoPosition.fromTraceletLocation(loc);
+          _lastKnownPosition = pos;
+          return pos;
+        }
+        return _lastKnownPosition;
+      }
+
+      final loc = await tl.Tracelet.getCurrentPosition(
+        desiredAccuracy: tl.DesiredAccuracy.high,
+        timeout: timeout.inSeconds.clamp(1, 30),
+        persist: false,
+      );
+      final pos = GeoPosition.fromTraceletLocation(loc);
+      _lastKnownPosition = pos;
+      return pos;
+    } catch (_) {
+      try {
+        final loc = await tl.Tracelet.getLastKnownLocation(persist: false);
+        if (loc != null) {
+          final pos = GeoPosition.fromTraceletLocation(loc);
+          _lastKnownPosition = pos;
+          return pos;
+        }
+        return _lastKnownPosition;
+      } catch (_) {
+        return _lastKnownPosition;
+      }
+    }
+  }
+
+  /// Calculate distance in meters between two lat/lng pairs.
+  double distanceBetween({
+    required double startLat,
+    required double startLng,
+    required double endLat,
+    required double endLng,
+  }) {
+    return tl.GeoUtils.haversine(startLat, startLng, endLat, endLng);
   }
 
   /// Format distance for human-friendly display (e.g. "85 m" or "1.4 km").

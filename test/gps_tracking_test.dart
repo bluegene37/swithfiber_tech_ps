@@ -7,12 +7,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:path/path.dart' as p;
 import 'package:powersync/powersync.dart' hide Column;
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
+import 'package:swithfiber_tech_ps/core/services/location_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_schema.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/core/utils/app_environment.dart';
@@ -90,7 +92,7 @@ ResponseBody _jsonResponse(dynamic body, {int statusCode = 200}) =>
       },
     );
 
-Position _pos({
+GeoPosition _pos({
   required double lat,
   required double lng,
   double accuracy = 8.0,
@@ -99,7 +101,7 @@ Position _pos({
   bool isMocked = false,
   DateTime? timestamp,
 }) =>
-    Position(
+    GeoPosition(
       latitude: lat,
       longitude: lng,
       timestamp: timestamp ?? DateTime.utc(2026, 12, 17, 6, 0, 0),

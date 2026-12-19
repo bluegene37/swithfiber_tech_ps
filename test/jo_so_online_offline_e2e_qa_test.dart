@@ -9,7 +9,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
@@ -99,14 +100,14 @@ Future<void> _waitUntil(
 }
 
 class _FixedLocationService extends LocationService {
-  final Position _pos;
+  final GeoPosition _pos;
   _FixedLocationService(this._pos);
 
   @override
-  Position? get lastKnownPosition => _pos;
+  GeoPosition? get lastKnownPosition => _pos;
 
   @override
-  Future<Position?> getCurrentPosition({
+  Future<GeoPosition?> getCurrentPosition({
     Duration timeout = const Duration(seconds: 4),
   }) async =>
       _pos;
@@ -851,7 +852,7 @@ void main() {
     origApiAdapter = ApiClient.instance.dio.httpClientAdapter;
     origLocation = LocationService.instance;
     LocationService.instance = _FixedLocationService(
-      Position(
+      GeoPosition(
         latitude: 14.4705,
         longitude: 121.1955,
         timestamp: DateTime(2026, 11, 30),

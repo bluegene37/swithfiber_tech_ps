@@ -2,7 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 // Gene - Dec, 13, 2026: import WorkClock v2 models for SO reschedule assertions
 import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
@@ -88,20 +89,20 @@ class _RecordingServiceOrdersApi extends ServiceOrdersApi {
 }
 
 class _FixedLocationService extends LocationService {
-  final Position? fixed;
+  final GeoPosition? fixed;
   _FixedLocationService(this.fixed);
 
   @override
-  Position? get lastKnownPosition => fixed;
+  GeoPosition? get lastKnownPosition => fixed;
 
   @override
-  Future<Position?> getCurrentPosition({
+  Future<GeoPosition?> getCurrentPosition({
     Duration timeout = const Duration(seconds: 4),
   }) async =>
       fixed;
 }
 
-Position _testPos(double lat, double lng) => Position(
+GeoPosition _testPos(double lat, double lng) => GeoPosition(
       latitude: lat,
       longitude: lng,
       timestamp: DateTime(2026, 11, 29),

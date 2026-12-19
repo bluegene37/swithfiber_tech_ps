@@ -2,7 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/models/work_clock_session.dart';
 import 'package:swithfiber_tech_ps/core/services/draft_storage_service.dart';
@@ -74,20 +75,20 @@ class _RecordingServiceOrdersApi extends ServiceOrdersApi {
 }
 
 class _FixedLocationService extends LocationService {
-  final Position? fixed;
+  final GeoPosition? fixed;
   _FixedLocationService(this.fixed);
 
   @override
-  Position? get lastKnownPosition => fixed;
+  GeoPosition? get lastKnownPosition => fixed;
 
   @override
-  Future<Position?> getCurrentPosition({
+  Future<GeoPosition?> getCurrentPosition({
     Duration timeout = const Duration(seconds: 4),
   }) async =>
       fixed;
 }
 
-Position _testPos() => Position(
+GeoPosition _testPos() => GeoPosition(
       latitude: 14.4700,
       longitude: 121.1950,
       timestamp: DateTime(2026, 12, 14),

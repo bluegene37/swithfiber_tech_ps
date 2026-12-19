@@ -4,7 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition instead of geolocator Position
+// import 'package:geolocator/geolocator.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/database/daos/lcp_nap_dao.dart';
 import 'package:swithfiber_tech_ps/core/network/network_exceptions.dart';
@@ -110,10 +111,10 @@ final _sigDataUrl = DataUrl.encode(
 );
 
 class _TestLocationService extends LocationService {
-  final Position? fixed;
+  final GeoPosition? fixed;
   _TestLocationService(this.fixed);
   @override
-  Position? get lastKnownPosition => fixed;
+  GeoPosition? get lastKnownPosition => fixed;
 }
 
 void main() {
@@ -546,7 +547,7 @@ void main() {
     testWidgets(
         'LcpNapListScreen Nearby free ports filter excludes full NAPs and sorts nearest first',
         (tester) async {
-      LocationService.instance = _TestLocationService(Position(
+      LocationService.instance = _TestLocationService(GeoPosition(
         latitude: 14.5000,
         longitude: 121.1800,
         timestamp: DateTime(2026, 11, 23),

@@ -63,10 +63,24 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and report live technician dispatch location while on duty.</string>
 	<!-- Gene - Oct 14, 2026: Added NSLocationAlwaysAndWhenInUseUsageDescription and NSLocationAlwaysUsageDescription to satisfy Apple App Store validation ITMS-90683 from geolocator APIs -->
+	<!-- Gene - Dec, 19, 2026: clarify background tracking when app is closed and add CoreMotion + temporary full accuracy keys for tracelet -->
+	<!--
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and keep live field technician GPS tracking active during on-duty shifts.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and keep live field technician GPS tracking active during on-duty shifts.</string>
+	-->
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and keep live dispatch GPS tracking active during on-duty shifts even when the app is closed or in the background.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>Show the distance to each job, put the nearest job first, stamp report photos with the site location, and keep live dispatch GPS tracking active during on-duty shifts even when the app is closed or in the background.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>TraceletFullAccuracy</key>
+		<string>Precise location is needed to compute job distances, stamp installation photos, and track on-duty dispatch routes accurately.</string>
+	</dict>
+	<key>NSMotionUsageDescription</key>
+	<string>Motion activity helps detect when you are moving or parked so GPS tracking saves battery during on-duty shifts.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Attach existing photos to a job order's completion report.</string>
 	<key>UIApplicationSceneManifest</key>

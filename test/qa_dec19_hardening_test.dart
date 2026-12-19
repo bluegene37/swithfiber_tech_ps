@@ -7,11 +7,16 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geolocator/geolocator.dart';
+// Gene - Dec, 19, 2026: use app-owned GeoPosition and tracelet models
+// import 'package:geolocator/geolocator.dart';
+import 'package:swithfiber_tech_ps/core/constants/app_constants.dart';
 import 'package:swithfiber_tech_ps/core/database/app_database.dart';
 import 'package:swithfiber_tech_ps/core/network/api_client.dart';
+import 'package:swithfiber_tech_ps/core/services/location_service.dart';
+import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/theme/app_theme.dart';
 import 'package:swithfiber_tech_ps/core/utils/app_environment.dart';
+import 'package:tracelet/tracelet.dart' as tl;
 import 'package:swithfiber_tech_ps/features/auth/models/user_model.dart';
 import 'package:swithfiber_tech_ps/features/auth/signals/auth_signals.dart';
 import 'package:swithfiber_tech_ps/features/gps_tracking/models/gps_models.dart';
@@ -161,7 +166,7 @@ void main() {
         },
         positionStreamFactory: (_) {
           streamStarts++;
-          return const Stream<Position>.empty();
+          return const Stream<GeoPosition>.empty();
         },
         requireDisclosure: true,
       );
@@ -227,7 +232,7 @@ void main() {
       final store = GpsQueueStore.forTesting();
       var cfgInterval = 20;
       var cfgMinDist = 35;
-      final controllers = <StreamController<Position>>[];
+      final controllers = <StreamController<GeoPosition>>[];
       final service = GpsTrackingService.forTesting(
         store: store,
         apiClient: GpsApiClient(
@@ -257,7 +262,7 @@ void main() {
         ),
         permissionChecker: () async => true,
         positionStreamFactory: (_) {
-          final c = StreamController<Position>.broadcast();
+          final c = StreamController<GeoPosition>.broadcast();
           controllers.add(c);
           return c.stream;
         },
@@ -658,6 +663,244 @@ void main() {
       await tester.pump();
       expect(find.text('Stock (0)'), findsOneWidget);
       expect(find.text('MTF (0)'), findsOneWidget);
+    });
+  });
+
+  // Gene - Dec, 19, 2026: tracelet migration, headless task, and Play background disclosure tests
+  group('Tracelet migration & headless background tracking', () {
+    test('GeoPosition.fromTraceletLocation maps fix fields accurately', () {
+      final loc = tl.Location(
+        coords: const tl.Coords(
+          latitude: 14.469586,
+          longitude: 121.195615,
+          accuracy: 9.5,
+          altitude: 42.0,
+          altitudeAccuracy: 3.0,
+          heading: 135.0,
+          headingAccuracy: 4.0,
+          speed: 8.5,
+          speedAccuracy: 0.5,
+        ),
+        timestamp: '2026-12-19T12:00:00.000Z',
+        isMoving: true,
+        uuid: 'loc-1',
+        odometer: 120.0,
+        isMock: true,
+        battery: const tl.LocationBattery(level: 0.78, isCharging: true),
+      );
+
+      final pos = GeoPosition.fromTraceletLocation(loc);
+      expect(pos.latitude, 14.469586);
+      expect(pos.longitude, 121.195615);
+      expect(pos.accuracy, 9.5);
+      expect(pos.altitude, 42.0);
+      expect(pos.altitudeAccuracy, 3.0);
+      expect(pos.heading, 135.0);
+      expect(pos.headingAccuracy, 4.0);
+      expect(pos.speed, 8.5);
+      expect(pos.speedAccuracy, 0.5);
+      expect(pos.isMocked, isTrue);
+      expect(pos.timestamp, DateTime.utc(2026, 12, 19, 12, 0, 0));
+    });
+
+    test('LocationService.distanceBetween computes haversine distance', () {
+      final dist = LocationService().distanceBetween(
+        startLat: 14.469586,
+        startLng: 121.195615,
+        endLat: 14.479586,
+        endLng: 121.195615,
+      );
+      expect(dist, inInclusiveRange(1100, 1125));
+    });
+
+    test('handleHeadlessEvent enqueues and uploads location with snapshot meta',
+        () async {
+      FlutterSecureStorage.setMockInitialValues({
+        AppConstants.keyLastSyncedUserEmail: 'tech@switchfiber.ph',
+        AppConstants.keyPowerSyncNumericUserId: '7',
+        AppConstants.keyAppEnvironmentMode: 'staging',
+        AppConstants.keyGpsTrackingOnDuty: 'true',
+        AppConstants.keyGpsContextSnapshot: jsonEncode({
+          'teamId': 4,
+          'workClockSessionId': 99,
+          'entityType': 'JOB_ORDER',
+          'entityId': 512,
+          'maxAccuracyMeters': 80,
+          'hasActiveClock': true,
+        }),
+      });
+      final storage = SecureStorageService.instance;
+      final store = GpsQueueStore.forTesting();
+      addTearDown(store.close);
+      final uploadedPayloads = <Map<String, dynamic>>[];
+      final api = GpsApiClient(
+        dio: Dio()
+          ..httpClientAdapter = _FakeAdapter((req) async {
+            if (req.uri.path.endsWith('/v2/gps/config')) {
+              return _json(GpsTrackingConfig.defaults.toJson());
+            }
+            uploadedPayloads
+                .add(Map<String, dynamic>.from(jsonDecode(req.body) as Map));
+            return _json({
+              'accepted': 1,
+              'skippedDuplicates': 0,
+              'rejected': 0,
+              'liveUpdated': true,
+              'serverTimeUtc': DateTime.now().toUtc().toIso8601String(),
+              'recommendedIntervalSeconds': 20,
+              'rejectionReasons': <String>[],
+            });
+          }),
+        baseUrlResolver: () => 'https://staging-api.switchfiber.ph/api',
+      );
+
+      final handled = await GpsTrackingService.handleHeadlessEvent(
+        const tl.HeadlessEvent(
+          name: 'location',
+          event: {
+            'uuid': 'headless-1',
+            'timestamp': '2026-12-19T12:30:00.000Z',
+            'is_moving': true,
+            'odometer': 50.0,
+            'is_mock': false,
+            'coords': {
+              'latitude': 14.469586,
+              'longitude': 121.195615,
+              'accuracy': 12.0,
+              'speed': 5.0,
+              'heading': 90.0,
+            },
+            'battery': {
+              'level': 0.64,
+              'is_charging': true,
+            },
+          },
+        ),
+        storage: storage,
+        store: store,
+        apiClient: api,
+        restoreApiEnvironment: false,
+      );
+
+      expect(handled, isTrue);
+      expect(uploadedPayloads, hasLength(1));
+      final pings = uploadedPayloads.single['pings'] as List;
+      expect(pings, hasLength(1));
+      final ping = Map<String, dynamic>.from(pings.single as Map);
+      expect(ping['teamId'], 4);
+      expect(ping['workClockSessionId'], 99);
+      expect(ping['entityType'], 'JOB_ORDER');
+      expect(ping['entityId'], 512);
+      expect(ping['batteryPct'], 64);
+      expect(ping['isCharging'], isTrue);
+      expect(ping['activityState'], GpsActivityState.moving);
+    });
+
+    test('handleHeadlessEvent stops tracker when off duty without work clock',
+        () async {
+      FlutterSecureStorage.setMockInitialValues({
+        AppConstants.keyLastSyncedUserEmail: 'tech@switchfiber.ph',
+        AppConstants.keyPowerSyncNumericUserId: '7',
+        AppConstants.keyGpsTrackingOnDuty: 'false',
+        AppConstants.keyGpsContextSnapshot: jsonEncode({
+          'hasActiveClock': false,
+        }),
+      });
+      final storage = SecureStorageService.instance;
+      final store = GpsQueueStore.forTesting();
+      addTearDown(store.close);
+      var stopCalls = 0;
+
+      final handled = await GpsTrackingService.handleHeadlessEvent(
+        const tl.HeadlessEvent(
+          name: 'location',
+          event: {
+            'uuid': 'headless-off',
+            'timestamp': '2026-12-19T12:31:00.000Z',
+            'is_moving': false,
+            'odometer': 0.0,
+            'coords': {
+              'latitude': 14.469586,
+              'longitude': 121.195615,
+              'accuracy': 10.0,
+            },
+          },
+        ),
+        storage: storage,
+        store: store,
+        stopNativeTracker: () async {
+          stopCalls++;
+        },
+        restoreApiEnvironment: false,
+      );
+
+      expect(handled, isFalse);
+      expect(stopCalls, 1);
+      expect(
+        await store.countPending(accountScope: 'staging:tech@switchfiber.ph'),
+        0,
+      );
+    });
+
+    test('handleHeadlessEvent drops fixes failing the max accuracy noise gate',
+        () async {
+      FlutterSecureStorage.setMockInitialValues({
+        AppConstants.keyLastSyncedUserEmail: 'tech@switchfiber.ph',
+        AppConstants.keyPowerSyncNumericUserId: '7',
+        AppConstants.keyGpsTrackingOnDuty: 'true',
+        AppConstants.keyGpsContextSnapshot: jsonEncode({
+          'maxAccuracyMeters': 40,
+          'hasActiveClock': false,
+        }),
+      });
+      final storage = SecureStorageService.instance;
+      final store = GpsQueueStore.forTesting();
+      addTearDown(store.close);
+
+      final handled = await GpsTrackingService.handleHeadlessEvent(
+        const tl.HeadlessEvent(
+          name: 'location',
+          event: {
+            'uuid': 'headless-noisy',
+            'timestamp': '2026-12-19T12:32:00.000Z',
+            'is_moving': false,
+            'odometer': 0.0,
+            'coords': {
+              'latitude': 14.469586,
+              'longitude': 121.195615,
+              'accuracy': 120.0,
+            },
+          },
+        ),
+        storage: storage,
+        store: store,
+        restoreApiEnvironment: false,
+      );
+
+      expect(handled, isFalse);
+      expect(
+        await store.countPending(accountScope: 'staging:tech@switchfiber.ph'),
+        0,
+      );
+    });
+
+    testWidgets('GpsDisclosureDialog states closed-app background tracking',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Scaffold(body: GpsDisclosureDialog()),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('even when the app is closed or not in use'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Allow all the time'),
+        findsOneWidget,
+      );
     });
   });
 }

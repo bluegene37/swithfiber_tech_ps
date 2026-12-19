@@ -1,4 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Gene - Dec, 19, 2026: add tools namespace so unused tracelet-sdk permissions can be removed -->
+<!-- <manifest xmlns:android="http://schemas.android.com/apk/res/android"> -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- The app talks to the Switch Fiber API and downloads map tiles. Without
          this permission a release build has no network at all: the debug and
          profile manifests add it only for the Flutter tooling. -->
@@ -20,6 +23,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Gene - Dec, 19, 2026: strip unused exact-alarm and battery-exemption permissions from tracelet-sdk for Play compliance -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>
     <!-- Gene - Dec, 10, 2026: mark camera and GPS optional so Play does not filter out tester devices -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>

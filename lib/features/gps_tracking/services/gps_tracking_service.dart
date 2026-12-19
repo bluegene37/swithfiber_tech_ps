@@ -1,20 +1,38 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:flutter/widgets.dart';
+// Gene - Dec, 19, 2026: replace geolocator with tracelet for background technician tracking
+// import 'package:geolocator/geolocator.dart';
 import 'package:signals_flutter/signals_flutter.dart';
+import 'package:tracelet/tracelet.dart' as tl;
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/database/models/work_clock_session.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/utils/app_environment.dart';
+import '../../auth/services/auth_service.dart';
 import '../models/gps_models.dart';
 import '../storage/gps_queue_store.dart';
 // Gene - Dec, 19, 2026: request Android 13+ notification permission before starting FGS tracking
 import 'android_notification_permission_service.dart';
 import 'device_battery_service.dart';
 import 'gps_api_client.dart';
+
+/// Stream sampling settings passed to test stream factories.
+class GpsStreamSettings {
+  final int distanceFilterMeters;
+  final int intervalSeconds;
+
+  const GpsStreamSettings({
+    required this.distanceFilterMeters,
+    required this.intervalSeconds,
+  });
+}
 
 // Gene - Dec, 19, 2026: separate device GPS off from app permission denial
 enum _LocationAccessState {
@@ -41,9 +59,15 @@ class GpsTrackingService {
   final DeviceBatteryService _batteryService;
   final SecureStorageService _storage;
   final AndroidNotificationPermissionService _notificationPermissionService;
+  // Gene - Dec, 19, 2026: decouple stream/position hooks from geolocator types
+  /*
   final Stream<Position> Function(LocationSettings settings)?
       _positionStreamFactory;
   final Future<Position?> Function()? _currentPositionGetter;
+  */
+  final Stream<GeoPosition> Function(GpsStreamSettings settings)?
+      _positionStreamFactory;
+  final Future<GeoPosition?> Function()? _currentPositionGetter;
   final Future<bool> Function()? _permissionChecker;
   final Future<bool> Function()? _locationServiceEnabledChecker;
   final DateTime Function() _clock;
@@ -74,16 +98,24 @@ class GpsTrackingService {
   bool _isFlushing = false;
   bool _hasPermission = false;
   bool _isAppForeground = true;
+  bool _traceletReady = false;
+  bool _traceletRunning = false;
+  bool _attemptedBackgroundEscalation = false;
 
   // Adaptive sampling state
-  StreamSubscription<Position>? _positionSub;
+  StreamSubscription<GeoPosition>? _positionSub;
+  StreamSubscription<tl.Location>? _traceletLocationSub;
+  StreamSubscription<tl.HeartbeatEvent>? _traceletHeartbeatSub;
+  StreamSubscription<tl.ProviderChangeEvent>? _traceletProviderSub;
   int? _activeStreamDistanceFilter;
   int? _activeStreamIntervalSec;
+  int? _activeStreamHeartbeatSec;
+  int? _activeStreamMaxAccuracy;
   Timer? _flushTimer;
   Timer? _heartbeatTimer;
   int? _activeHeartbeatSeconds;
-  Position? _lastAcceptedPosition;
-  Position? _lastRecordedPosition;
+  GeoPosition? _lastAcceptedPosition;
+  GeoPosition? _lastRecordedPosition;
   DateTime? _lastRecordedAtUtc;
 
   GpsTrackingService._internal({
@@ -92,8 +124,9 @@ class GpsTrackingService {
     DeviceBatteryService? batteryService,
     SecureStorageService? storage,
     AndroidNotificationPermissionService? notificationPermissionService,
-    Stream<Position> Function(LocationSettings settings)? positionStreamFactory,
-    Future<Position?> Function()? currentPositionGetter,
+    Stream<GeoPosition> Function(GpsStreamSettings settings)?
+        positionStreamFactory,
+    Future<GeoPosition?> Function()? currentPositionGetter,
     Future<bool> Function()? permissionChecker,
     Future<bool> Function()? locationServiceEnabledChecker,
     DateTime Function()? clock,
@@ -121,8 +154,9 @@ class GpsTrackingService {
     DeviceBatteryService? batteryService,
     SecureStorageService? storage,
     AndroidNotificationPermissionService? notificationPermissionService,
-    Stream<Position> Function(LocationSettings settings)? positionStreamFactory,
-    Future<Position?> Function()? currentPositionGetter,
+    Stream<GeoPosition> Function(GpsStreamSettings settings)?
+        positionStreamFactory,
+    Future<GeoPosition?> Function()? currentPositionGetter,
     Future<bool> Function()? permissionChecker,
     Future<bool> Function()? locationServiceEnabledChecker,
     DateTime Function()? clock,
@@ -253,9 +287,19 @@ class GpsTrackingService {
         !kIsWeb &&
         Platform.isAndroid &&
         _isAppForeground) {
-      await _notificationPermissionService.requestPermission();
+      await _requestAndroidNotificationPermission();
     }
     await _syncPipelineState();
+  }
+
+  Future<void> _requestAndroidNotificationPermission() async {
+    if (_positionStreamFactory == null && _enablePlatformTracking) {
+      try {
+        await tl.Tracelet.requestNotificationAuthorization();
+        return;
+      } catch (_) {}
+    }
+    await _notificationPermissionService.requestPermission();
   }
 
   // Gene - Dec, 19, 2026: track foreground lifecycle so Android 14+ never starts a location FGS in background
@@ -263,6 +307,7 @@ class GpsTrackingService {
     _isAppForeground = isForeground;
   }
 
+  /*
   Future<bool> openLocationSettings() async {
     try {
       return await Geolocator.openLocationSettings();
@@ -274,6 +319,23 @@ class GpsTrackingService {
   Future<bool> openAppSettings() async {
     try {
       return await Geolocator.openAppSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+  */
+  // Gene - Dec, 19, 2026: open OS location and app settings through tracelet
+  Future<bool> openLocationSettings() async {
+    try {
+      return await tl.Tracelet.openLocationSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openAppSettings() async {
+    try {
+      return await tl.Tracelet.openAppSettings();
     } catch (_) {
       return false;
     }
@@ -324,6 +386,9 @@ class GpsTrackingService {
 
     if (!_hasActor) {
       await _stopCollection();
+      try {
+        await _storage.delete(AppConstants.keyGpsContextSnapshot);
+      } catch (_) {}
       status.value = GpsTrackingStatus.pausedOffDuty;
       return;
     }
@@ -331,6 +396,7 @@ class GpsTrackingService {
     if (scopeChanged) {
       await refreshConfig();
     }
+    await _persistContextSnapshot();
     await _syncPipelineState();
   }
 
@@ -353,6 +419,7 @@ class GpsTrackingService {
     );
     if (fetched != null && !_disposed) {
       config.value = fetched;
+      await _persistContextSnapshot();
       await _syncPipelineState();
     }
     return config.value;
@@ -379,6 +446,7 @@ class GpsTrackingService {
         nextOnDuty ? 'true' : 'false',
       );
     } catch (_) {}
+    await _persistContextSnapshot();
 
     if (!nextOnDuty && _activeClock == null) {
       await recordEventPin(activityState: GpsActivityState.offDuty);
@@ -417,10 +485,14 @@ class GpsTrackingService {
       } catch (_) {}
     }
     await _stopCollection();
+    try {
+      await _storage.delete(AppConstants.keyGpsContextSnapshot);
+    } catch (_) {}
     _actorEmail = '';
     _actorId = 0;
     _teamId = null;
     _activeClock = null;
+    _attemptedBackgroundEscalation = false;
     _lastAcceptedPosition = null;
     _lastRecordedPosition = null;
     _lastRecordedAtUtc = null;
@@ -498,7 +570,7 @@ class GpsTrackingService {
   /// Evaluates a location fix against noise, distance, moving-interval, and
   /// heading-change thresholds, queuing only meaningful breadcrumbs.
   @visibleForTesting
-  Future<bool> handlePosition(Position pos) async {
+  Future<bool> handlePosition(GeoPosition pos) async {
     if (_disposed || !_shouldCollect || _isNoopTestSingleton) return false;
     await initialize();
 
@@ -507,6 +579,7 @@ class GpsTrackingService {
     }
 
     _lastAcceptedPosition = pos;
+    LocationService.instance.recordExternalPosition(pos);
     final now = _clock().toUtc();
     final cfg = config.value;
     final speedKmh = _speedKmhOf(pos);
@@ -516,9 +589,20 @@ class GpsTrackingService {
     final prevAt = _lastRecordedAtUtc;
     final elapsedSec =
         prevAt == null ? cfg.movingIntervalSeconds : now.difference(prevAt).inSeconds;
+    // Gene - Dec, 19, 2026: compute distance with tracelet GeoUtils.haversine instead of geolocator
+    /*
     final distMeters = prevPos == null
         ? cfg.minDistanceMeters.toDouble()
         : Geolocator.distanceBetween(
+            prevPos.latitude,
+            prevPos.longitude,
+            pos.latitude,
+            pos.longitude,
+          );
+    */
+    final distMeters = prevPos == null
+        ? cfg.minDistanceMeters.toDouble()
+        : tl.GeoUtils.haversine(
             prevPos.latitude,
             prevPos.longitude,
             pos.latitude,
@@ -805,6 +889,207 @@ class GpsTrackingService {
     }
   }
 
+  // Gene - Dec, 19, 2026: save lightweight team and clock metadata for headless tracelet events
+  Future<void> _persistContextSnapshot() async {
+    if (_isNoopTestSingleton || !_hasActor) return;
+    final clock = _activeClock;
+    final snapshot = <String, Object?>{
+      if (_teamId != null && _teamId! > 0) 'teamId': _teamId,
+      if (clock?.serverId != null && clock!.serverId! > 0)
+        'workClockSessionId': clock.serverId,
+      if (clock?.entityType != null) 'entityType': clock!.entityType,
+      if (clock?.entityId != null && clock!.entityId > 0)
+        'entityId': clock.entityId,
+      'maxAccuracyMeters': config.value.maxAccuracyMeters,
+      'hasActiveClock': clock != null,
+    };
+    try {
+      await _storage.write(
+        AppConstants.keyGpsContextSnapshot,
+        jsonEncode(snapshot),
+      );
+    } catch (_) {}
+  }
+
+  // Gene - Dec, 19, 2026: handle tracelet headless location and heartbeat events when UI isolate is absent
+  static Future<bool> handleHeadlessEvent(
+    tl.HeadlessEvent event, {
+    SecureStorageService? storage,
+    GpsQueueStore? store,
+    GpsApiClient? apiClient,
+    Future<void> Function()? stopNativeTracker,
+    bool restoreApiEnvironment = true,
+  }) async {
+    final sec = storage ?? SecureStorageService.instance;
+    final email =
+        (await sec.read(AppConstants.keyLastSyncedUserEmail))?.trim().toLowerCase() ??
+            '';
+    final rawUid =
+        (await sec.read(AppConstants.keyPowerSyncNumericUserId))?.trim() ?? '';
+    final actorId = int.tryParse(rawUid) ?? 0;
+    final hasActor = email.isNotEmpty || actorId > 0;
+
+    final onDutyRaw = (await sec.read(AppConstants.keyGpsTrackingOnDuty))?.trim();
+    final onDuty = onDutyRaw != 'false' && onDutyRaw != '0';
+
+    int? teamId;
+    int? workClockSessionId;
+    String? entityType;
+    int? entityId;
+    var maxAccuracyMeters = GpsTrackingConfig.defaults.maxAccuracyMeters;
+    var hasActiveClock = false;
+    try {
+      final rawSnapshot = await sec.read(AppConstants.keyGpsContextSnapshot);
+      if (rawSnapshot != null && rawSnapshot.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawSnapshot);
+        if (decoded is Map) {
+          final rawTeam = decoded['teamId'];
+          final parsedTeam = rawTeam is num
+              ? rawTeam.toInt()
+              : int.tryParse('${rawTeam ?? ''}');
+          if (parsedTeam != null && parsedTeam > 0) teamId = parsedTeam;
+
+          final rawClockId = decoded['workClockSessionId'];
+          final parsedClockId = rawClockId is num
+              ? rawClockId.toInt()
+              : int.tryParse('${rawClockId ?? ''}');
+          if (parsedClockId != null && parsedClockId > 0) {
+            workClockSessionId = parsedClockId;
+          }
+
+          final rawEntityType = decoded['entityType']?.toString().trim();
+          if (rawEntityType != null && rawEntityType.isNotEmpty) {
+            entityType = rawEntityType;
+          }
+
+          final rawEntityId = decoded['entityId'];
+          final parsedEntityId = rawEntityId is num
+              ? rawEntityId.toInt()
+              : int.tryParse('${rawEntityId ?? ''}');
+          if (parsedEntityId != null && parsedEntityId > 0) {
+            entityId = parsedEntityId;
+          }
+
+          final rawMaxAcc = decoded['maxAccuracyMeters'];
+          final parsedMaxAcc = rawMaxAcc is num
+              ? rawMaxAcc.toInt()
+              : int.tryParse('${rawMaxAcc ?? ''}');
+          if (parsedMaxAcc != null && parsedMaxAcc >= 10) {
+            maxAccuracyMeters = parsedMaxAcc.clamp(10, 5000);
+          }
+
+          hasActiveClock = decoded['hasActiveClock'] == true;
+        }
+      }
+    } catch (_) {}
+
+    final shouldTrack = onDuty || hasActiveClock;
+    if (!hasActor || !shouldTrack) {
+      if (stopNativeTracker != null) {
+        await stopNativeTracker();
+      } else {
+        try {
+          await tl.Tracelet.stop();
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    if (event.name != 'location' && event.name != 'heartbeat') {
+      return false;
+    }
+
+    tl.Location loc;
+    try {
+      if (event.name == 'heartbeat' && event.event['location'] is Map) {
+        loc = tl.HeartbeatEvent.fromMap(event.event).location;
+      } else {
+        loc = tl.Location.fromMap(event.event);
+      }
+    } catch (_) {
+      return false;
+    }
+
+    final pos = GeoPosition.fromTraceletLocation(loc);
+    if (!_passesNoiseGatePos(pos, maxAccuracyMeters: maxAccuracyMeters)) {
+      return false;
+    }
+
+    final rawMode = await sec.read(AppConstants.keyAppEnvironmentMode);
+    final envMode = AppEnvironmentMode.parse(rawMode);
+    final identity = email.isNotEmpty ? email : 'id:$actorId';
+    final scope = '${envMode.storageValue}:$identity';
+
+    final speedKmh = _speedKmhOfPos(pos);
+    final isMoving = loc.isMoving || speedKmh >= 3.0;
+    final activityState = isMoving
+        ? GpsActivityState.moving
+        : (hasActiveClock ? GpsActivityState.onSite : GpsActivityState.idle);
+    final batteryPct = loc.battery.level >= 0
+        ? (loc.battery.level * 100).round().clamp(0, 100)
+        : null;
+    final now = DateTime.now().toUtc();
+
+    final ping = GpsPingRecord(
+      accountScope: scope,
+      recordedAtUtc: pos.timestamp,
+      latitude: pos.latitude,
+      longitude: pos.longitude,
+      accuracyMeters: _accuracyMetersOfPos(pos),
+      speedKmh: speedKmh,
+      headingDeg: _headingDegOfPos(pos),
+      batteryPct: batteryPct,
+      isMoving: isMoving,
+      isMocked: pos.isMocked,
+      isCharging: loc.battery.isCharging,
+      activityState: activityState,
+      teamId: teamId,
+      workClockSessionId: workClockSessionId,
+      entityType: entityType,
+      entityId: entityId,
+      createdAtUtc: now,
+    );
+
+    final queue = store ?? GpsQueueStore();
+    final ownsStore = store == null;
+    try {
+      await queue.initialize();
+      await queue.enqueue(ping);
+
+      if (restoreApiEnvironment) {
+        try {
+          await AppEnvironment.instance.restoreMode(storage: sec);
+          await AppEnvironment.instance.refreshFromStorage(storage: sec);
+          ApiClient.instance.setBaseUrl(
+            AppEnvironment.instance.activeApiUrl,
+            notifyEnvironment: false,
+          );
+          final authService = AuthService(storage: sec);
+          ApiClient.instance.onRefreshToken = ({bool force = false}) async {
+            final refreshed = await authService.refreshSessionIfExpiringSoon(
+              force: force,
+            );
+            return refreshed != null &&
+                refreshed.sessionToken.trim().isNotEmpty;
+          };
+        } catch (_) {}
+      }
+
+      await flushPendingInBackground(
+        storage: sec,
+        store: queue,
+        apiClient: apiClient,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (ownsStore) {
+        await queue.close();
+      }
+    }
+  }
+
   Future<void> _syncPipelineState() async {
     if (_disposed) return;
     if (!config.value.trackingEnabled) {
@@ -889,34 +1174,37 @@ class GpsTrackingService {
   }
 
   Future<void> _startTimersAndStream() async {
-    final distanceFilter = (config.value.minDistanceMeters ~/ 3).clamp(5, 50);
-    final intervalSec = config.value.movingIntervalSeconds.clamp(5, 300);
+    final cfg = config.value;
+    final distanceFilter = (cfg.minDistanceMeters ~/ 3).clamp(5, 50);
+    final intervalSec = cfg.movingIntervalSeconds.clamp(5, 300);
+    final hbSeconds = cfg.stationaryHeartbeatSeconds.clamp(30, 3600);
+    final maxAccuracy = cfg.maxAccuracyMeters;
 
     final settingsChanged = _activeStreamDistanceFilter != distanceFilter ||
-        _activeStreamIntervalSec != intervalSec;
-    if (_positionSub != null && settingsChanged) {
-      await _positionSub?.cancel();
-      _positionSub = null;
-      _activeStreamDistanceFilter = null;
-      _activeStreamIntervalSec = null;
-    }
+        _activeStreamIntervalSec != intervalSec ||
+        _activeStreamHeartbeatSec != hbSeconds ||
+        _activeStreamMaxAccuracy != maxAccuracy;
 
-    // Gene - Dec, 19, 2026: skip starting a new Android location FGS while backgrounded
-    final needsForegroundStart =
-        !kIsWeb && Platform.isAndroid && _positionStreamFactory == null;
-    if (_positionSub == null && (!needsForegroundStart || _isAppForeground)) {
-      if (needsForegroundStart) {
-        await _notificationPermissionService.requestPermission();
-        if (_disposed || !_shouldCollect || !_isAppForeground) return;
+    if (_positionStreamFactory != null) {
+      if (_positionSub != null && settingsChanged) {
+        await _positionSub?.cancel();
+        _positionSub = null;
+        _activeStreamDistanceFilter = null;
+        _activeStreamIntervalSec = null;
+        _activeStreamHeartbeatSec = null;
+        _activeStreamMaxAccuracy = null;
       }
       if (_positionSub == null) {
-        final settings = _buildLocationSettings();
-        final stream = _positionStreamFactory != null
-            ? _positionStreamFactory(settings)
-            : Geolocator.getPositionStream(locationSettings: settings);
+        final settings = GpsStreamSettings(
+          distanceFilterMeters: distanceFilter,
+          intervalSeconds: intervalSec,
+        );
+        final stream = _positionStreamFactory(settings);
         _activeStreamDistanceFilter = distanceFilter;
         _activeStreamIntervalSec = intervalSec;
-        late final StreamSubscription<Position> sub;
+        _activeStreamHeartbeatSec = hbSeconds;
+        _activeStreamMaxAccuracy = maxAccuracy;
+        late final StreamSubscription<GeoPosition> sub;
         sub = stream.listen(
           (pos) {
             unawaited(handlePosition(pos));
@@ -927,6 +1215,8 @@ class GpsTrackingService {
               _positionSub = null;
               _activeStreamDistanceFilter = null;
               _activeStreamIntervalSec = null;
+              _activeStreamHeartbeatSec = null;
+              _activeStreamMaxAccuracy = null;
               status.value = GpsTrackingStatus.error;
             }
             unawaited(sub.cancel());
@@ -936,10 +1226,48 @@ class GpsTrackingService {
               _positionSub = null;
               _activeStreamDistanceFilter = null;
               _activeStreamIntervalSec = null;
+              _activeStreamHeartbeatSec = null;
+              _activeStreamMaxAccuracy = null;
             }
           },
         );
         _positionSub = sub;
+      }
+    } else if (_enablePlatformTracking) {
+      // Gene - Dec, 19, 2026: skip cold-starting a new Android location FGS while backgrounded
+      final needsForegroundStart =
+          !kIsWeb && Platform.isAndroid && !_traceletRunning;
+      if (!needsForegroundStart || _isAppForeground) {
+        if (needsForegroundStart) {
+          await _requestAndroidNotificationPermission();
+          if (_disposed || !_shouldCollect || !_isAppForeground) return;
+        }
+        try {
+          _attachTraceletListeners();
+          final traceletCfg = _buildTraceletConfig();
+          if (!_traceletReady) {
+            await tl.Tracelet.ready(traceletCfg);
+            _traceletReady = true;
+            _activeStreamDistanceFilter = distanceFilter;
+            _activeStreamIntervalSec = intervalSec;
+            _activeStreamHeartbeatSec = hbSeconds;
+            _activeStreamMaxAccuracy = maxAccuracy;
+          } else if (settingsChanged) {
+            await tl.Tracelet.setConfig(traceletCfg);
+            _activeStreamDistanceFilter = distanceFilter;
+            _activeStreamIntervalSec = intervalSec;
+            _activeStreamHeartbeatSec = hbSeconds;
+            _activeStreamMaxAccuracy = maxAccuracy;
+          }
+          if (!_traceletRunning) {
+            await tl.Tracelet.start();
+            _traceletRunning = true;
+          }
+        } catch (err) {
+          lastError.value = err.toString();
+          status.value = GpsTrackingStatus.error;
+          return;
+        }
       }
     }
 
@@ -948,7 +1276,6 @@ class GpsTrackingService {
       (_) => unawaited(flushQueue()),
     );
 
-    final hbSeconds = config.value.stationaryHeartbeatSeconds.clamp(30, 3600);
     if (_heartbeatTimer == null || _activeHeartbeatSeconds != hbSeconds) {
       _heartbeatTimer?.cancel();
       _activeHeartbeatSeconds = hbSeconds;
@@ -959,31 +1286,60 @@ class GpsTrackingService {
     }
   }
 
+  void _attachTraceletListeners() {
+    _traceletLocationSub ??= tl.Tracelet.onLocation((loc) {
+      unawaited(handlePosition(GeoPosition.fromTraceletLocation(loc)));
+    });
+    _traceletHeartbeatSub ??= tl.Tracelet.onHeartbeat((event) {
+      final pos = GeoPosition.fromTraceletLocation(event.location);
+      if (_passesNoiseGate(pos)) {
+        _lastAcceptedPosition = pos;
+        LocationService.instance.recordExternalPosition(pos);
+      }
+      unawaited(sendStationaryHeartbeat());
+    });
+    _traceletProviderSub ??= tl.Tracelet.onProviderChange((event) {
+      if (!event.enabled) {
+        status.value = GpsTrackingStatus.locationDisabled;
+      } else if (_shouldCollect) {
+        unawaited(_syncPipelineState());
+      }
+    });
+  }
+
   Future<void> _stopCollection() async {
     await _positionSub?.cancel();
     _positionSub = null;
+    await _traceletLocationSub?.cancel();
+    _traceletLocationSub = null;
+    await _traceletHeartbeatSub?.cancel();
+    _traceletHeartbeatSub = null;
+    await _traceletProviderSub?.cancel();
+    _traceletProviderSub = null;
     _activeStreamDistanceFilter = null;
     _activeStreamIntervalSec = null;
+    _activeStreamHeartbeatSec = null;
+    _activeStreamMaxAccuracy = null;
     _flushTimer?.cancel();
     _flushTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _activeHeartbeatSeconds = null;
+    if (_traceletRunning || _traceletReady) {
+      try {
+        await tl.Tracelet.stop();
+      } catch (_) {}
+      _traceletRunning = false;
+    }
   }
 
+  /*
   LocationSettings _buildLocationSettings() {
     final distanceFilter =
         (config.value.minDistanceMeters ~/ 3).clamp(5, 50);
     final intervalSec = config.value.movingIntervalSeconds.clamp(5, 300);
 
     if (!kIsWeb && Platform.isAndroid) {
-      /*
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilter,
-        intervalDuration: Duration(seconds: intervalSec),
-      );
-      */
       // Gene - Dec, 19, 2026: restore ongoing Android foreground notification for on-duty GPS tracking
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
@@ -1015,6 +1371,56 @@ class GpsTrackingService {
       distanceFilter: distanceFilter,
     );
   }
+  */
+  // Gene - Dec, 19, 2026: configure tracelet with server policy, Android FGS notification, and iOS background session
+  tl.Config _buildTraceletConfig() {
+    final cfg = config.value;
+    final distanceFilter = (cfg.minDistanceMeters ~/ 3).clamp(5, 50);
+    final intervalSec = cfg.movingIntervalSeconds.clamp(5, 300);
+    final hbSec = cfg.stationaryHeartbeatSeconds.clamp(30, 3600);
+    return tl.Config(
+      geo: tl.GeoConfig(
+        desiredAccuracy: tl.DesiredAccuracy.high,
+        distanceFilter: distanceFilter.toDouble(),
+        locationTimeout: 15,
+        filter: tl.LocationFilter(
+          trackingAccuracyThreshold: cfg.maxAccuracyMeters,
+          useKalmanFilter: true,
+        ),
+      ),
+      app: tl.AppConfig(
+        stopOnTerminate: false,
+        startOnBoot: true,
+        heartbeatInterval: hbSec,
+      ),
+      android: tl.AndroidConfig(
+        locationUpdateInterval: intervalSec * 1000,
+        fastestLocationUpdateInterval: (intervalSec ~/ 2).clamp(5, 150) * 1000,
+        releaseWakelockWhenStationary: true,
+        foregroundService: const tl.ForegroundServiceConfig(
+          enabled: true,
+          channelId: 'switchfiber_gps_tracking',
+          channelName: 'Field GPS Tracking',
+          notificationTitle: 'SwitchFiber Field Tracking Active',
+          notificationText:
+              'Live GPS location is active while you are on duty.',
+          notificationOngoing: true,
+          notificationOnlyAlertOnce: true,
+        ),
+      ),
+      ios: const tl.IosConfig(
+        activityType: tl.LocationActivityType.otherNavigation,
+        pausesLocationUpdatesAutomatically: false,
+        showsBackgroundLocationIndicator: true,
+        locationAuthorizationRequest: tl.LocationAuthorizationRequest.always,
+        preventSuspend: false,
+        useBackgroundActivitySession: true,
+      ),
+      http: const tl.HttpConfig(autoSync: false),
+      persistence: const tl.PersistenceConfig(persistMode: tl.PersistMode.none),
+      logger: const tl.LoggerConfig(debug: false, logLevel: tl.LogLevel.off),
+    );
+  }
 
   Future<_LocationAccessState> _checkLocationAccess({
     bool requestIfDenied = true,
@@ -1033,6 +1439,7 @@ class GpsTrackingService {
           ? _LocationAccessState.granted
           : _LocationAccessState.denied;
     }
+    /*
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
       if (!enabled) return _LocationAccessState.serviceDisabled;
@@ -1051,16 +1458,46 @@ class GpsTrackingService {
     } catch (_) {
       return _LocationAccessState.denied;
     }
+    */
+    // Gene - Dec, 19, 2026: check GPS provider and escalate whenInUse to always once per session via tracelet
+    try {
+      final provider = await tl.Tracelet.getProviderState();
+      if (!provider.enabled) return _LocationAccessState.serviceDisabled;
+      var auth = await tl.Tracelet.getLocationAuthorization();
+      if ((auth == tl.AuthorizationStatus.notDetermined ||
+              auth == tl.AuthorizationStatus.denied) &&
+          requestIfDenied) {
+        auth = await tl.Tracelet.requestLocationAuthorization();
+      }
+      if (auth == tl.AuthorizationStatus.whenInUse &&
+          requestIfDenied &&
+          !_attemptedBackgroundEscalation &&
+          _isAppForeground) {
+        _attemptedBackgroundEscalation = true;
+        auth = await tl.Tracelet.requestLocationAuthorization();
+      }
+      if (auth == tl.AuthorizationStatus.always ||
+          auth == tl.AuthorizationStatus.whenInUse) {
+        return _LocationAccessState.granted;
+      }
+      if (auth == tl.AuthorizationStatus.deniedForever) {
+        return _LocationAccessState.deniedForever;
+      }
+      return _LocationAccessState.denied;
+    } catch (_) {
+      return _LocationAccessState.denied;
+    }
   }
 
   Future<bool> _checkPermission() async =>
       (await _checkLocationAccess()) == _LocationAccessState.granted;
 
-  Future<Position?> _acquireCurrentOrLastPosition() async {
+  Future<GeoPosition?> _acquireCurrentOrLastPosition() async {
     if (_currentPositionGetter != null) {
       return _currentPositionGetter();
     }
     if (!_enablePlatformTracking) return _lastAcceptedPosition;
+    /*
     try {
       final permitted = await _checkPermission();
       if (!permitted) return null;
@@ -1077,41 +1514,72 @@ class GpsTrackingService {
         return _lastAcceptedPosition;
       }
     }
+    */
+    try {
+      final permitted = await _checkPermission();
+      if (!permitted) return null;
+      final loc = await tl.Tracelet.getCurrentPosition(
+        desiredAccuracy: tl.DesiredAccuracy.high,
+        timeout: 5,
+        persist: false,
+      );
+      return GeoPosition.fromTraceletLocation(loc);
+    } catch (_) {
+      try {
+        final loc = await tl.Tracelet.getLastKnownLocation(persist: false);
+        return loc != null
+            ? GeoPosition.fromTraceletLocation(loc)
+            : _lastAcceptedPosition;
+      } catch (_) {
+        return _lastAcceptedPosition;
+      }
+    }
   }
 
-  bool _passesNoiseGate(Position pos) {
+  static bool _passesNoiseGatePos(
+    GeoPosition pos, {
+    required int maxAccuracyMeters,
+  }) {
     if (!pos.latitude.isFinite || !pos.longitude.isFinite) return false;
     if (pos.latitude < -90 || pos.latitude > 90) return false;
     if (pos.longitude < -180 || pos.longitude > 180) return false;
     if (pos.latitude.abs() < 0.0001 && pos.longitude.abs() < 0.0001) {
       return false;
     }
-    if (pos.accuracy.isFinite &&
-        pos.accuracy > config.value.maxAccuracyMeters.toDouble()) {
+    if (pos.accuracy.isFinite && pos.accuracy > maxAccuracyMeters.toDouble()) {
       return false;
     }
     return true;
   }
 
-  int? _accuracyMetersOf(Position pos) {
+  static int? _accuracyMetersOfPos(GeoPosition pos) {
     if (!pos.accuracy.isFinite || pos.accuracy < 0) return null;
     return pos.accuracy.round().clamp(0, 5000);
   }
 
-  double _speedKmhOf(Position pos) {
+  static double _speedKmhOfPos(GeoPosition pos) {
     if (!pos.speed.isFinite || pos.speed < 0) return 0.0;
     final kmh = (pos.speed * 3.6).clamp(0.0, 350.0).toDouble();
     return double.parse(kmh.toStringAsFixed(1));
   }
 
-  int? _headingDegOf(Position pos) {
+  static int? _headingDegOfPos(GeoPosition pos) {
     if (!pos.heading.isFinite || pos.heading < 0) return null;
     var deg = pos.heading.round() % 360;
     if (deg < 0) deg += 360;
     return deg;
   }
 
-  int _headingDeltaDeg(Position? prevPos, int? currentHeading) {
+  bool _passesNoiseGate(GeoPosition pos) =>
+      _passesNoiseGatePos(pos, maxAccuracyMeters: config.value.maxAccuracyMeters);
+
+  int? _accuracyMetersOf(GeoPosition pos) => _accuracyMetersOfPos(pos);
+
+  double _speedKmhOf(GeoPosition pos) => _speedKmhOfPos(pos);
+
+  int? _headingDegOf(GeoPosition pos) => _headingDegOfPos(pos);
+
+  int _headingDeltaDeg(GeoPosition? prevPos, int? currentHeading) {
     if (prevPos == null || currentHeading == null) return 0;
     final prevHeading = _headingDegOf(prevPos);
     if (prevHeading == null) return 0;
@@ -1137,4 +1605,11 @@ class GpsTrackingService {
     await _stopCollection();
     await _store.close();
   }
+}
+
+// Gene - Dec, 19, 2026: top-level entry point invoked by tracelet when backgrounded or terminated
+@pragma('vm:entry-point')
+Future<void> traceletHeadlessTask(tl.HeadlessEvent event) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await GpsTrackingService.handleHeadlessEvent(event);
 }

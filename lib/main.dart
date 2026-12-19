@@ -3,9 +3,12 @@ import 'dart:async';
 */
 // Gene - Nov, 28, 2026: Restored dart:async unawaited and wired v12 LookupsSyncService, SyncConflictsSignals, BackgroundSyncService, and non-destructive 401 reauth.
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:signals_flutter/signals_flutter.dart';
+import 'package:tracelet/tracelet.dart' as tl;
 import 'core/database/app_database.dart';
 import 'core/database/daos/pending_attachments_dao.dart';
 import 'core/network/api_client.dart';
@@ -282,6 +285,12 @@ void main() async {
     unawaited(lookupsSyncService.sync());
   }
   unawaited(BackgroundSyncService.initializeAndRegister());
+  // Gene - Dec, 19, 2026: register tracelet headless callback so location pings keep queuing with no UI
+  if (!kIsWeb &&
+      (Platform.isAndroid || Platform.isIOS) &&
+      !Platform.environment.containsKey('FLUTTER_TEST')) {
+    unawaited(tl.Tracelet.registerHeadlessTask(traceletHeadlessTask));
+  }
 
   runApp(
     SwitchFiberTechApp(
