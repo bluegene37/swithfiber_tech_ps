@@ -92,13 +92,15 @@ on:
         default: ''
         type: string
       # Gene - Dec, 18, 2026: default TestFlight version to 1.0.4 (set to pubspec to read pubspec.yaml)
-      # Gene - Dec, 20, 2026: bump default TestFlight version to 1.0.5 since 1.0.4 is released
+      # Gene - Dec, 20, 2026: read pubspec.yaml by default so Android and iOS always match
       ios_version_name:
         # description: 'iOS TestFlight version name (defaults to 1.0.4; use pubspec to read pubspec.yaml)'
-        description: 'iOS TestFlight version name (defaults to 1.0.5; use pubspec to read pubspec.yaml)'
+        # description: 'iOS TestFlight version name (defaults to 1.0.5; use pubspec to read pubspec.yaml)'
+        description: 'iOS version name (defaults to pubspec so Android and iOS share pubspec.yaml)'
         required: false
         # default: '1.0.4'
-        default: '1.0.5'
+        # default: '1.0.5'
+        default: 'pubspec'
         type: string
 
 permissions:
@@ -548,11 +550,14 @@ jobs:
           INPUT_BUILD_NUM: ${{ inputs.build_number }}
         run: |
           IOS_VERSION="$INPUT_IOS_VERSION"
-          if [ -z "$IOS_VERSION" ]; then
-            # Gene - Dec, 20, 2026: bump default TestFlight version to 1.0.5 since 1.0.4 is released
-            # IOS_VERSION="1.0.4"
-            IOS_VERSION="1.0.5"
-          elif [ "$IOS_VERSION" = "pubspec" ]; then
+          # Gene - Dec, 20, 2026: fall back to pubspec.yaml so Android and iOS stay on the same version
+          # if [ -z "$IOS_VERSION" ]; then
+          #   # IOS_VERSION="1.0.4"
+          #   IOS_VERSION="1.0.5"
+          # elif [ "$IOS_VERSION" = "pubspec" ]; then
+          #   IOS_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          # fi
+          if [ -z "$IOS_VERSION" ] || [ "$IOS_VERSION" = "pubspec" ]; then
             IOS_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           fi
           BUILD_NUM="$INPUT_BUILD_NUM"

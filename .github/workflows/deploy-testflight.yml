@@ -30,19 +30,22 @@ on:
         type: boolean
         default: true
       # Gene - Dec, 18, 2026: match release.yml TestFlight pin (1.0.4 starting at build 139 on run 15)
-      # Gene - Dec, 20, 2026: bump default TestFlight version to 1.0.5 since 1.0.4 is released
+      # Gene - Dec, 20, 2026: read pubspec.yaml by default so Android and iOS always match
       version_name:
         # description: 'iOS TestFlight version name (defaults to 1.0.4; use pubspec to read pubspec.yaml)'
-        description: 'iOS TestFlight version name (defaults to 1.0.5; use pubspec to read pubspec.yaml)'
+        # description: 'iOS TestFlight version name (defaults to 1.0.5; use pubspec to read pubspec.yaml)'
+        description: 'iOS version name (defaults to pubspec so Android and iOS share pubspec.yaml)'
         required: false
         # default: '1.0.4'
-        default: '1.0.5'
+        # default: '1.0.5'
+        default: 'pubspec'
         type: string
       build_number:
         # Gene - Dec, 18, 2026: remind standalone callers to stay above release.yml build numbers
         # description: 'Override build number (integer). Leave blank to auto-increment.'
         # description: 'Override build number (integer). Use a value above release.yml for standalone 1.0.4 runs, or leave blank.'
-        description: 'Override build number (integer). Use a value above release.yml for standalone 1.0.5 runs, or leave blank.'
+        # description: 'Override build number (integer). Use a value above release.yml for standalone 1.0.5 runs, or leave blank.'
+        description: 'Override build number (integer). Leave blank to auto-increment from pubspec.yaml.'
         required: false
         default: ''
         type: string
@@ -203,11 +206,14 @@ jobs:
           # fi
           # Gene - Dec, 18, 2026: keep TestFlight on 1.0.4 starting at build 139 on run 15 (124 + 15)
           VERSION_NAME="$INPUT_VERSION_NAME"
-          if [ -z "$VERSION_NAME" ]; then
-            # Gene - Dec, 20, 2026: bump default TestFlight version to 1.0.5 since 1.0.4 is released
-            # VERSION_NAME="1.0.4"
-            VERSION_NAME="1.0.5"
-          elif [ "$VERSION_NAME" = "pubspec" ]; then
+          # Gene - Dec, 20, 2026: fall back to pubspec.yaml so Android and iOS stay on the same version
+          # if [ -z "$VERSION_NAME" ]; then
+          #   # VERSION_NAME="1.0.4"
+          #   VERSION_NAME="1.0.5"
+          # elif [ "$VERSION_NAME" = "pubspec" ]; then
+          #   VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          # fi
+          if [ -z "$VERSION_NAME" ] || [ "$VERSION_NAME" = "pubspec" ]; then
             VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           fi
           BUILD_NUMBER="$INPUT_BUILD_NUMBER"
