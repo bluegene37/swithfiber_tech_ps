@@ -92,10 +92,13 @@ on:
         default: ''
         type: string
       # Gene - Dec, 18, 2026: default TestFlight version to 1.0.4 (set to pubspec to read pubspec.yaml)
+      # Gene - Dec, 20, 2026: bump default TestFlight version to 1.0.5 since 1.0.4 is released
       ios_version_name:
-        description: 'iOS TestFlight version name (defaults to 1.0.4; use pubspec to read pubspec.yaml)'
+        # description: 'iOS TestFlight version name (defaults to 1.0.4; use pubspec to read pubspec.yaml)'
+        description: 'iOS TestFlight version name (defaults to 1.0.5; use pubspec to read pubspec.yaml)'
         required: false
-        default: '1.0.4'
+        # default: '1.0.4'
+        default: '1.0.5'
         type: string
 
 permissions:
@@ -546,7 +549,9 @@ jobs:
         run: |
           IOS_VERSION="$INPUT_IOS_VERSION"
           if [ -z "$IOS_VERSION" ]; then
-            IOS_VERSION="1.0.4"
+            # Gene - Dec, 20, 2026: bump default TestFlight version to 1.0.5 since 1.0.4 is released
+            # IOS_VERSION="1.0.4"
+            IOS_VERSION="1.0.5"
           elif [ "$IOS_VERSION" = "pubspec" ]; then
             IOS_VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           fi

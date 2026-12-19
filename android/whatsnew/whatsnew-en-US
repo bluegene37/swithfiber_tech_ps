@@ -1,4 +1,4 @@
-Closed testing update (v1.0.4+98):
-- Add My Van Stock (Inventory v2), MTF receipt sign-off, and foreground live GPS dispatch tracking.
-- Update SO Pullout workflow and remarks, and clear default JO plant/ONT values.
-- Show subscriber Application Front of House photo fallback in JO and SO cards.
+Closed testing update (v1.0.5+99):
+- Upgrade live GPS dispatch tracking to Tracelet for reliable background, closed-app, and reboot tracking with circular geofences.
+- Add prominent location disclosure, GPS recovery actions, and Android OEM battery-whitelist guide in Settings.
+- Harden offline queue sync, 401 session refresh, MTF upload retries, inventory account scoping, and compact/large-text layouts.
