@@ -775,17 +775,23 @@ class GpsTrackingService {
     final intervalSec = config.value.movingIntervalSeconds.clamp(5, 300);
 
     if (!kIsWeb && Platform.isAndroid) {
+      // Gene - Dec, 19, 2026: omit Android foreground notification config while FOREGROUND_SERVICE_LOCATION is disabled for Play release
+      // return AndroidSettings(
+      //   accuracy: LocationAccuracy.high,
+      //   distanceFilter: distanceFilter,
+      //   intervalDuration: Duration(seconds: intervalSec),
+      //   foregroundNotificationConfig: const ForegroundNotificationConfig(
+      //     notificationTitle: 'SwitchFiber Field Tracking Active',
+      //     notificationText:
+      //         'Live GPS location is active while you are on duty.',
+      //     notificationChannelName: 'Field GPS Tracking',
+      //     setOngoing: true,
+      //   ),
+      // );
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: distanceFilter,
         intervalDuration: Duration(seconds: intervalSec),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'SwitchFiber Field Tracking Active',
-          notificationText:
-              'Live GPS location is active while you are on duty.',
-          notificationChannelName: 'Field GPS Tracking',
-          setOngoing: true,
-        ),
       );
     }
 

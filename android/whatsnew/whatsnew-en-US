@@ -1,4 +1,4 @@
-Closed testing update (v1.0.4+97):
-- Show the subscriber Application Front of House photo in expanded JO and SO cards when missing on the order.
-- Support Google Drive links and remote JO lookup for Service Orders whose original install is not on the device.
-- Clear hardcoded Huawei 5v5 ONT model default on Job Orders.
+Closed testing update (v1.0.4+98):
+- Add My Van Stock (Inventory v2), MTF receipt sign-off, and foreground live GPS dispatch tracking.
+- Update SO Pullout workflow and remarks, and clear default JO plant/ONT values.
+- Show subscriber Application Front of House photo fallback in JO and SO cards.

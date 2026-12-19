@@ -22,7 +22,9 @@ publish_to: 'none'
 # version: 1.0.7+95
 # Gene - Dec, 18, 2026: keep version on 1.0.4 and bump build to 97 for TestFlight and Closed Testing
 # version: 1.0.8+96
-version: 1.0.4+97
+# Gene - Dec, 19, 2026: keep version on 1.0.4 and bump build to 98 for Android Closed Testing release
+# version: 1.0.4+97
+version: 1.0.4+98
 
 environment:
   sdk: ^3.5.0

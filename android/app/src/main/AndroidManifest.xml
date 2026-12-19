@@ -11,9 +11,12 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Required for Android 14+ foreground location tracking notification while on duty. -->
+    <!-- Gene - Dec, 19, 2026: disable Android location foreground service permissions so Play upload does not block on FGS declaration -->
+    <!--
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    -->
     <!-- Gene - Dec, 10, 2026: mark camera and GPS optional so Play does not filter out tester devices -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>

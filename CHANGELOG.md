@@ -6,6 +6,11 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.4+98] - 2026-12-19
+
+### Changed
+- **Android GPS Foreground-Only Mode.** Disabled `FOREGROUND_SERVICE_LOCATION` (plus the app-level `FOREGROUND_SERVICE` and `POST_NOTIFICATIONS` entries) in `AndroidManifest.xml` and removed `foregroundNotificationConfig` from `AndroidSettings` in `GpsTrackingService` so GPS tracking runs while the app is open without starting an Android foreground service. This unblocks Google Play Closed Testing (`alpha`) uploads until we submit the Play Console Foreground Service declaration and demo video.
+
 ## [1.0.4+97] - 2026-12-18
 
 ### Changed
