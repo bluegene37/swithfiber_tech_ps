@@ -126,7 +126,11 @@ class GpsApiClient {
         data: payload,
         options: Options(
           headers: headers,
+          /*
           validateStatus: (code) => code != null && code < 500,
+          */
+          // Gene - Dec, 19, 2026: let 401 reject through Dio so ApiClient refreshes token and retries
+          validateStatus: (code) => code != null && code < 500 && code != 401,
         ),
       );
       final status = response.statusCode ?? 500;

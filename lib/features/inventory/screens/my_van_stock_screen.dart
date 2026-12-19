@@ -123,84 +123,99 @@ class _MyVanStockScreenState extends State<MyVanStockScreen> {
                   borrowedCount: _signals.activeBorrowedCount.value,
                 ),
                 const SizedBox(height: 12),
-                CupertinoSlidingSegmentedControl<int>(
-                  groupValue: _segment,
-                  backgroundColor:
-                      isDark ? AppTheme.darkCard : AppTheme.fillLight,
-                  thumbColor: isDark ? AppTheme.darkCardElevated : Colors.white,
-                  children: {
-                    0: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 4,
-                      ),
-                      child: Text(
-                        'Stock (${stockList.length})',
-                        textAlign: TextAlign.center,
-                        style: context.text.bodySmall!.copyWith(
-                          color: _segment == 0
-                              ? AppTheme.inkOf(context)
-                              : AppTheme.secondaryInkOf(context),
-                          fontWeight:
-                              _segment == 0 ? FontWeight.w600 : FontWeight.w400,
-                        ),
+                // Gene - Dec, 19, 2026: allow segment tabs to scroll horizontally on 320px screens or 200% text scale
+                LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: ConstrainedBox(
+                      constraints:
+                          BoxConstraints(minWidth: constraints.maxWidth),
+                      child: CupertinoSlidingSegmentedControl<int>(
+                        groupValue: _segment,
+                        backgroundColor:
+                            isDark ? AppTheme.darkCard : AppTheme.fillLight,
+                        thumbColor:
+                            isDark ? AppTheme.darkCardElevated : Colors.white,
+                        children: {
+                          0: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 8,
+                            ),
+                            child: Text(
+                              'Stock (${stockList.length})',
+                              textAlign: TextAlign.center,
+                              style: context.text.bodySmall!.copyWith(
+                                color: _segment == 0
+                                    ? AppTheme.inkOf(context)
+                                    : AppTheme.secondaryInkOf(context),
+                                fontWeight: _segment == 0
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          1: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 8,
+                            ),
+                            child: Text(
+                              'Modems (${modems.length})',
+                              textAlign: TextAlign.center,
+                              style: context.text.bodySmall!.copyWith(
+                                color: _segment == 1
+                                    ? AppTheme.inkOf(context)
+                                    : AppTheme.secondaryInkOf(context),
+                                fontWeight: _segment == 1
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          2: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 8,
+                            ),
+                            child: Text(
+                              'Tools (${borrowed.length})',
+                              textAlign: TextAlign.center,
+                              style: context.text.bodySmall!.copyWith(
+                                color: _segment == 2
+                                    ? AppTheme.inkOf(context)
+                                    : AppTheme.secondaryInkOf(context),
+                                fontWeight: _segment == 2
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          3: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 8,
+                            ),
+                            child: Text(
+                              'MTF (${transfers.length})',
+                              textAlign: TextAlign.center,
+                              style: context.text.bodySmall!.copyWith(
+                                color: _segment == 3
+                                    ? AppTheme.inkOf(context)
+                                    : AppTheme.secondaryInkOf(context),
+                                fontWeight: _segment == 3
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        },
+                        onValueChanged: (v) {
+                          if (v != null) setState(() => _segment = v);
+                        },
                       ),
                     ),
-                    1: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 4,
-                      ),
-                      child: Text(
-                        'Modems (${modems.length})',
-                        textAlign: TextAlign.center,
-                        style: context.text.bodySmall!.copyWith(
-                          color: _segment == 1
-                              ? AppTheme.inkOf(context)
-                              : AppTheme.secondaryInkOf(context),
-                          fontWeight:
-                              _segment == 1 ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    2: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 4,
-                      ),
-                      child: Text(
-                        'Tools (${borrowed.length})',
-                        textAlign: TextAlign.center,
-                        style: context.text.bodySmall!.copyWith(
-                          color: _segment == 2
-                              ? AppTheme.inkOf(context)
-                              : AppTheme.secondaryInkOf(context),
-                          fontWeight:
-                              _segment == 2 ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    3: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 4,
-                      ),
-                      child: Text(
-                        'MTF (${transfers.length})',
-                        textAlign: TextAlign.center,
-                        style: context.text.bodySmall!.copyWith(
-                          color: _segment == 3
-                              ? AppTheme.inkOf(context)
-                              : AppTheme.secondaryInkOf(context),
-                          fontWeight:
-                              _segment == 3 ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  },
-                  onValueChanged: (v) {
-                    if (v != null) setState(() => _segment = v);
-                  },
+                  ),
                 ),
                 const SizedBox(height: 12),
                 AppSearchField(

@@ -16,6 +16,8 @@ class SerialScannerSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => const SerialScannerSheet(),
     );
   }

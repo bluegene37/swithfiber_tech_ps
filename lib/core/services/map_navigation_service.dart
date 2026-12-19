@@ -317,6 +317,8 @@ class MapNavigationService {
                       ],
                     ),
                     IconButton(
+                      // Gene - Dec, 19, 2026: label close icon for screen readers
+                      tooltip: 'Close',
                       icon: const Icon(Icons.close_rounded, size: 20),
                       onPressed: () => Navigator.pop(ctx),
                     ),

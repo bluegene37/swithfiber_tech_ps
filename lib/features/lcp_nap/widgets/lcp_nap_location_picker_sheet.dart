@@ -1370,6 +1370,8 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
             prefixIcon: const Icon(Icons.gps_fixed_rounded, size: 20),
             suffixIcon: _coordinatesController.text.isNotEmpty
                 ? IconButton(
+                    // Gene - Dec, 19, 2026: label clear icon for screen readers
+                    tooltip: 'Clear coordinates',
                     icon: const Icon(Icons.clear_rounded, size: 18),
                     onPressed: () => setState(() {
                       _coordinatesController.clear();
@@ -1609,6 +1611,8 @@ class _LcpNapLocationPickerSheetState extends State<LcpNapLocationPickerSheet> {
                   ),
                 ),
                 IconButton(
+                  // Gene - Dec, 19, 2026: label close icon for screen readers
+                  tooltip: 'Close',
                   icon: const Icon(Icons.close_rounded),
                   onPressed:
                       _isSaving ? null : () => Navigator.of(context).pop(),

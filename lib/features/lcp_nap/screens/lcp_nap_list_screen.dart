@@ -120,6 +120,8 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (_) => LcpNapLocationPickerSheet.create(
         signals: widget.signals,
         initialLcp: initialLcp,
@@ -573,6 +575,7 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                /*
                 // iOS Grabber Pill
                 Center(
                   child: Container(
@@ -587,6 +590,8 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
+                */
+                // Gene - Dec, 19, 2026: skip manual handle because the theme shows one already
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

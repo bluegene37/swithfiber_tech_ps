@@ -967,6 +967,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         'work_clock_sessions' => 'WORK_CLOCK',
         // Gene - Dec, 17, 2026: map order_materials sync errors cleanly
         'order_materials' => 'ORDER_MATERIAL',
+        // Gene - Dec, 19, 2026: map team_transfer_forms sync errors cleanly
+        'team_transfer_forms' => 'TEAM_TRANSFER_FORM',
         _ => table.toUpperCase(),
       };
 
@@ -980,6 +982,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       'work_clock_sessions' => 'CLOCK-$id',
       // Gene - Dec, 17, 2026: readable label for order_materials error logs
       'order_materials' => 'MAT-$id',
+      // Gene - Dec, 19, 2026: readable label for team_transfer_forms error logs
+      'team_transfer_forms' => 'MTF-$id',
       _ => '${entry.table}:$id',
     };
   }

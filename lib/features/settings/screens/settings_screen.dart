@@ -32,6 +32,8 @@ import '../../diagnostics/screens/work_timing_history_screen.dart';
 import '../../diagnostics/signals/sync_conflicts_signals.dart';
 import '../../gps_tracking/models/gps_models.dart';
 import '../../gps_tracking/services/gps_tracking_service.dart';
+// Gene - Dec, 19, 2026: allow accepting GPS disclosure from Settings
+import '../../gps_tracking/widgets/gps_disclosure_dialog.dart';
 import '../../jobs/signals/jobs_signals.dart';
 import '../../lcp_nap/services/map_tiles.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
@@ -243,19 +245,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     showModalBottomSheet(
       context: context,
+      // Gene - Dec, 19, 2026: let the GPON standards sheet scroll at 200% text scale
+      isScrollControlled: true,
       backgroundColor: isDark ? AppTheme.darkCard : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
-      builder: (ctx) => Padding(
-        // Clear the system navigation bar, which otherwise covers the last
-        // row of the sheet.
-        padding: EdgeInsets.fromLTRB(
-            20, 10, 20, 28 + MediaQuery.of(ctx).padding.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              20, 10, 20, 28 + MediaQuery.of(ctx).padding.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             /*
             // iOS Grabber Pill
             Center(
@@ -276,6 +282,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                /*
                 Row(
                   children: [
                     const Icon(CupertinoIcons.speedometer,
@@ -300,6 +307,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       size: 24,
                       color: isDark ? Colors.white : AppTheme.darkSlate,
                     ),
+                  ),
+                ),
+                */
+                // Gene - Dec, 19, 2026: wrap sheet title for 200% text scale and use a 48dp close IconButton
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(CupertinoIcons.speedometer,
+                          color: AppTheme.primary, size: 22),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'GPON Optical Power Standards',
+                          style: ctx.text.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: Icon(
+                    CupertinoIcons.xmark,
+                    size: 24,
+                    color: isDark ? Colors.white : AppTheme.darkSlate,
                   ),
                 ),
               ],
@@ -330,6 +363,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -604,6 +638,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<bool> _retrySyncErrorLog(SyncErrorLog log) async {
+    // Gene - Dec, 19, 2026: in replicated mode, reconnect PowerSync to retry v15-v17 and order queues
+    if (PowerSyncService.instance.isReplicatedMode) {
+      switch (log.entityType) {
+        case 'JOB_ORDER':
+        case 'SERVICE_ORDER':
+        case 'LCP_NAP':
+        case 'WORK_CLOCK':
+        case 'ORDER_MATERIAL':
+        case 'TEAM_TRANSFER_FORM':
+          await PowerSyncService.instance.reconnect();
+          return true;
+        default:
+          return false;
+      }
+    }
     switch (log.entityType) {
       case 'JOB_ORDER':
         return widget.jobsSignals.repository.syncWorker
@@ -1069,17 +1118,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
             builder: (context) {
               final gps = GpsTrackingService.instance;
               final cfg = gps.config.value;
+              final st = gps.status.value;
               final onDuty = gps.isOnDuty.value;
               final pending = gps.pendingCount.value;
+              final gpsError = gps.lastError.value?.trim() ?? '';
               final activeClock = (widget.workClockSignals ??
                       widget.jobsSignals.workClocks)
                   .myActiveSessions
                   .value
                   .isNotEmpty;
               final canToggle = cfg.trackingEnabled && !activeClock;
+              final needsDisclosure = st == GpsTrackingStatus.disclosureRequired;
+              final isLocationOff = st == GpsTrackingStatus.locationDisabled;
+              final isPermissionDenied =
+                  st == GpsTrackingStatus.permissionDenied;
               final queueSubtitle = pending > 0
                   ? '$pending ping(s) queued · Tap to flush'
                   : 'All pings uploaded · Tap to refresh policy';
+
+              Future<void> handleEnableDisclosure() async {
+                final accepted = await GpsDisclosureDialog.show(context);
+                if (!mounted || !accepted) return;
+                await gps.acceptDisclosure();
+              }
+
+              Future<void> handleFixLocationAccess() async {
+                if (isLocationOff) {
+                  await gps.openLocationSettings();
+                  return;
+                }
+                await gps.startForCurrentContext();
+                if (gps.status.value == GpsTrackingStatus.permissionDenied) {
+                  await gps.openAppSettings();
+                }
+              }
 
               return _buildIosGroupedCard(
                 isDark: isDark,
@@ -1088,7 +1160,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     rowKey: const ValueKey('settings_gps_tracking_row'),
                     icon: CupertinoIcons.location_circle_fill,
                     iconBg: cfg.trackingEnabled
-                        ? AppTheme.success
+                        ? (isLocationOff || isPermissionDenied || needsDisclosure
+                            ? AppTheme.warning
+                            : AppTheme.success)
                         : AppTheme.warning,
                     title: 'Live GPS Dispatch Tracking',
                     subtitle: activeClock
@@ -1096,15 +1170,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         : _formatGpsStatusLabel(gps),
                     isDark: isDark,
                     showDivider: true,
+                    onTap: needsDisclosure
+                        ? () => unawaited(handleEnableDisclosure())
+                        : (isLocationOff || isPermissionDenied
+                            ? () => unawaited(handleFixLocationAccess())
+                            : null),
                     trailing: Switch.adaptive(
                       key: const ValueKey('settings_gps_on_duty_switch'),
                       value: onDuty && cfg.trackingEnabled,
                       activeTrackColor: AppTheme.primary,
                       onChanged: canToggle
-                          ? (v) => unawaited(gps.setOnDuty(v))
+                          ? (v) {
+                              if (v && needsDisclosure) {
+                                unawaited(handleEnableDisclosure());
+                              } else {
+                                unawaited(gps.setOnDuty(v));
+                              }
+                            }
                           : null,
                     ),
                   ),
+                  if (needsDisclosure || isLocationOff || isPermissionDenied)
+                    _buildIosSettingRow(
+                      rowKey: const ValueKey('settings_gps_fix_action'),
+                      icon: isLocationOff
+                          ? Icons.location_off_rounded
+                          : (isPermissionDenied
+                              ? Icons.admin_panel_settings_outlined
+                              : Icons.privacy_tip_outlined),
+                      iconBg: AppTheme.warning,
+                      title: needsDisclosure
+                          ? 'Review Location Disclosure'
+                          : (isLocationOff
+                              ? 'Open Location Settings'
+                              : 'Enable Location Permission'),
+                      subtitle: needsDisclosure
+                          ? 'Required before turning on live GPS tracking.'
+                          : (isLocationOff
+                              ? 'Device location is off · Tap to turn it on'
+                              : 'Allow location access while using the app'),
+                      isDark: isDark,
+                      showDivider: true,
+                      onTap: needsDisclosure
+                          ? () => unawaited(handleEnableDisclosure())
+                          : () => unawaited(handleFixLocationAccess()),
+                      trailing: Icon(
+                        CupertinoIcons.chevron_forward,
+                        size: 24,
+                        color: AppTheme.secondaryInkOf(context),
+                      ),
+                    ),
+                  if (gpsError.isNotEmpty)
+                    Padding(
+                      key: const ValueKey('settings_gps_error_row'),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            CupertinoIcons.exclamationmark_triangle,
+                            size: 20,
+                            color: AppTheme.warningInkOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              gpsError,
+                              style: context.text.bodySmall!.copyWith(
+                                color: AppTheme.warningInkOf(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (gpsError.isNotEmpty)
+                    Divider(
+                      height: 0.5,
+                      thickness: 0.5,
+                      indent: 14,
+                      color: isDark ? AppTheme.borderDark : AppTheme.borderLight,
+                    ),
                   _buildIosSettingRow(
                     rowKey: const ValueKey('settings_gps_queue_row'),
                     icon: CupertinoIcons.arrow_up_circle_fill,
@@ -1903,9 +2049,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 24),
 
           // App build info
+          /*
           Center(
             child: Text(
               '${AppConstants.appName} v${AppConstants.appVersion}\nSwitch Fiber Philippines • Dispatch Ops',
+              textAlign: TextAlign.center,
+              style: context.text.labelSmall,
+            ),
+          ),
+          */
+          // Gene - Dec, 19, 2026: include build number when passed via APP_BUILD_NUMBER
+          Center(
+            child: Text(
+              '${AppConstants.appName} v${AppConstants.appVersion}${AppConstants.appBuildNumber.isNotEmpty ? ' (${AppConstants.appBuildNumber})' : ''}\nSwitch Fiber Philippines • Dispatch Ops',
               textAlign: TextAlign.center,
               style: context.text.labelSmall,
             ),

@@ -79,6 +79,7 @@ class _WorkClockStopSheetBodyState extends State<_WorkClockStopSheetBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            /*
             Center(
               child: Container(
                 width: 40,
@@ -90,6 +91,8 @@ class _WorkClockStopSheetBodyState extends State<_WorkClockStopSheetBody> {
               ),
             ),
             const SizedBox(height: 14),
+            */
+            // Gene - Dec, 19, 2026: skip manual handle because the theme shows one already
             Wrap(
               spacing: 10,
               runSpacing: 6,

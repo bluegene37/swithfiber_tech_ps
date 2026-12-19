@@ -117,6 +117,7 @@ class _LcpCabinetPickerSheetState extends State<LcpCabinetPickerSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            /*
             // Grabber pill
             Center(
               child: Container(
@@ -129,6 +130,8 @@ class _LcpCabinetPickerSheetState extends State<LcpCabinetPickerSheet> {
               ),
             ),
             const SizedBox(height: 10),
+            */
+            // Gene - Dec, 19, 2026: skip manual handle because the theme shows one already
             Row(
               children: [
                 const Icon(

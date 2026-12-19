@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+// Gene - Dec, 19, 2026: ping active environment API host instead of a hardcoded one
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_environment.dart';
 
 /// Network Diagnostic Tool for Field Technicians (Ping, DNS, IP/VLAN calculator).
 class NetworkDiagnosticTool extends StatefulWidget {
@@ -28,6 +31,7 @@ class _PingTarget {
 }
 
 class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
+  /*
   final List<_PingTarget> _targets = [
     _PingTarget(
         label: 'Switch Fiber API', host: 'api.switchfiber.ph', port: 443),
@@ -37,6 +41,29 @@ class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
   ];
 
   final TextEditingController _customHostController = TextEditingController();
+  */
+  // Gene - Dec, 19, 2026: derive the API probe host and port from AppEnvironment and drop unused controller
+  late final List<_PingTarget> _targets = _buildTargets();
+
+  static List<_PingTarget> _buildTargets() {
+    final uri = Uri.tryParse(AppEnvironment.instance.activeApiUrl);
+    final apiHost = (uri != null && uri.host.trim().isNotEmpty)
+        ? uri.host.trim()
+        : AppConstants.productionApiHost;
+    final apiPort = (uri != null && uri.hasPort)
+        ? uri.port
+        : (uri?.scheme.toLowerCase() == 'http' ? 80 : 443);
+    return [
+      _PingTarget(
+        label: 'Switch Fiber API',
+        host: apiHost,
+        port: apiPort,
+      ),
+      _PingTarget(label: 'Google Public DNS', host: '8.8.8.8', port: 53),
+      _PingTarget(label: 'Cloudflare DNS', host: '1.1.1.1', port: 53),
+      _PingTarget(label: 'OpenDNS Resolver', host: '208.67.222.222', port: 53),
+    ];
+  }
   bool _isTestingAll = false;
 
   // Subnet calculator state
@@ -69,11 +96,13 @@ class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
     },
   };
 
+  /*
   @override
   void dispose() {
     _customHostController.dispose();
     super.dispose();
   }
+  */
 
   Future<void> _pingHost(_PingTarget target) async {
     setState(() {
@@ -136,6 +165,7 @@ class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  /*
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -174,6 +204,51 @@ class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
                         ),
                       ),
                     ],
+                  ),
+                  */
+                  // Gene - Dec, 19, 2026: wrap header title and Test All button so 200% text scale fits at 375px
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.network_ping_rounded,
+                                size: 20, color: AppTheme.primary),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'Field Latency & DNS Ping',
+                                style: context.text.titleMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: _isTestingAll ? null : _pingAll,
+                          icon: _isTestingAll
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.play_arrow_rounded, size: 24),
+                          label: Text('Test All',
+                              style: context.text.labelLarge!
+                                  .copyWith(color: Colors.white)),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                   ListView.separated(
@@ -268,6 +343,15 @@ class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
                                 ),
                               )
                             else
+                              IconButton(
+                                tooltip: 'Re-ping ${t.label}',
+                                icon:
+                                    const Icon(Icons.refresh_rounded, size: 20),
+                                onPressed: () => _pingHost(t),
+                              ),
+                            // Gene - Dec, 19, 2026: keep single-host retry available after a latency or timeout result
+                            if (!t.isTesting &&
+                                (t.latencyMs != null || t.isSuccess == false))
                               IconButton(
                                 tooltip: 'Re-ping ${t.label}',
                                 icon:
@@ -402,7 +486,14 @@ class _NetworkDiagnosticToolState extends State<NetworkDiagnosticTool> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          /*
           Text(model, style: context.text.bodyMedium),
+          */
+          // Gene - Dec, 19, 2026: wrap ONT model name so 200% text scale does not overflow
+          Expanded(
+            child: Text(model, style: context.text.bodyMedium),
+          ),
+          const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(

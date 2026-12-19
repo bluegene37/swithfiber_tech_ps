@@ -169,9 +169,12 @@ import 'package:swithfiber_tech_ps/core/services/remote_photo_cache_service.dart
 import 'package:swithfiber_tech_ps/core/storage/secure_storage_service.dart';
 import 'package:swithfiber_tech_ps/core/sync/powersync_service.dart';
 import 'package:swithfiber_tech_ps/features/gps_tracking/services/gps_tracking_service.dart';
+// Gene - Dec, 19, 2026: clear inventory and staged BOM caches on logout or account switch
+import 'package:swithfiber_tech_ps/features/inventory/signals/inventory_signals.dart';
 import 'package:swithfiber_tech_ps/features/jobs/models/job_order_model.dart';
 // Gene - Dec, 13, 2026: import UserTeamSummary to update active teams in memory after gateway refresh
 import 'package:swithfiber_tech_ps/features/teams/models/team_models.dart';
+import 'package:swithfiber_tech_ps/features/toolkit/services/bom_handoff_service.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -544,6 +547,9 @@ class AuthSignals {
   // Gene - Dec, 8, 2026: clear static subscriber maps, drafts, and cached site/proof photos on sign-out or account switch
   Future<void> _clearLocalPiiCaches() async {
     JobOrderDto.clearMemoryCaches();
+    // Gene - Dec, 19, 2026: clear team van stock signals and staged BOM when switching or signing out
+    InventorySignals.instance.resetForAccountChange();
+    BomHandoffService.instance.clear();
     try {
       await DraftStorageService.instance.clearAllDrafts();
     } catch (_) {}
@@ -578,6 +584,42 @@ class AuthSignals {
   // Gene - Dec, 13, 2026: refuse logout and never disconnectAndClear while ps_crud or pending_attachments has unsynced data
   Future<bool> logout({String? reason, bool force = false}) async {
     if (!force && _powerSync.isInitialized) {
+      /*
+      final pendingUploads = await _powerSync.disconnectAndClearIfClean(
+        storage: _storage,
+      );
+      if (pendingUploads > 0) {
+        authError.value =
+            'Cannot sign out while $pendingUploads offline item(s) are waiting to sync.';
+        return false;
+      }
+      await GpsTrackingService.instance.stopForLogout();
+      _authEpoch++;
+      await _authService.logout();
+      await _clearLocalPiiCaches();
+      */
+      /*
+      // Gene - Dec, 19, 2026: check pending count first so the OFF_DUTY pin uploads before tokens are cleared
+      final pendingBeforeStop = await _powerSync.countPendingUploads();
+      if (pendingBeforeStop > 0) {
+        authError.value =
+            'Cannot sign out while $pendingBeforeStop offline item(s) are waiting to sync.';
+        return false;
+      }
+      await GpsTrackingService.instance.stopForLogout();
+      final pendingUploads = await _powerSync.disconnectAndClearIfClean(
+        storage: _storage,
+      );
+      if (pendingUploads > 0) {
+        authError.value =
+            'Cannot sign out while $pendingUploads offline item(s) are waiting to sync.';
+        return false;
+      }
+      _authEpoch++;
+      await _authService.logout();
+      await _clearLocalPiiCaches();
+      */
+      // Gene - Dec, 19, 2026: keep disconnectAndClearIfClean as one root-zone step; auth tokens are cleared later in _authService.logout()
       final pendingUploads = await _powerSync.disconnectAndClearIfClean(
         storage: _storage,
       );

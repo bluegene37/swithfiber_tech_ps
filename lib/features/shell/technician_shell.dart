@@ -20,7 +20,10 @@ import '../auth/signals/auth_signals.dart';
 import '../auth/widgets/reauth_dialog.dart';
 import '../diagnostics/screens/sync_conflicts_screen.dart';
 import '../diagnostics/signals/sync_conflicts_signals.dart';
+import '../gps_tracking/models/gps_models.dart';
 import '../gps_tracking/services/gps_tracking_service.dart';
+// Gene - Dec, 19, 2026: show prominent GPS disclosure dialog before requesting location permission
+import '../gps_tracking/widgets/gps_disclosure_dialog.dart';
 import '../jobs/models/job_order_model.dart';
 import '../jobs/screens/job_order_detail_screen.dart';
 import '../jobs/screens/job_orders_screen.dart';
@@ -95,6 +98,8 @@ class _TechnicianShellState extends State<TechnicianShell>
   late final void Function() _disposeBadgeEffect;
   void Function()? _disposeReauthEffect;
   void Function()? _disposeGpsContextEffect;
+  void Function()? _disposeGpsDisclosureEffect;
+  bool _gpsDisclosurePrompted = false;
   StreamSubscription<SyncStatus>? _psStatusSub;
   StreamSubscription<int>? _attCountSub;
   // Gene - Dec, 6, 2026: track latest PowerSync status so the shell banner shows background initial download progress
@@ -339,6 +344,30 @@ class _TechnicianShellState extends State<TechnicianShell>
       );
     });
     unawaited(GpsTrackingService.instance.startForCurrentContext());
+    // Gene - Dec, 19, 2026: prompt prominent location disclosure once per session when needed
+    _disposeGpsDisclosureEffect = effect(() {
+      final st = GpsTrackingService.instance.status.value;
+      if (st == GpsTrackingStatus.disclosureRequired &&
+          GpsTrackingService.instance.requiresInteractiveDisclosure &&
+          !_gpsDisclosurePrompted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          unawaited(_showGpsDisclosureIfNeeded());
+        });
+      }
+    });
+  }
+
+  Future<void> _showGpsDisclosureIfNeeded() async {
+    if (!mounted ||
+        _gpsDisclosurePrompted ||
+        !GpsTrackingService.instance.requiresInteractiveDisclosure) {
+      return;
+    }
+    _gpsDisclosurePrompted = true;
+    final accepted = await GpsDisclosureDialog.show(context);
+    if (accepted) {
+      await GpsTrackingService.instance.acceptDisclosure();
+    }
   }
 
   Future<void> _refreshPendingUploadsCount() async {
@@ -441,6 +470,10 @@ class _TechnicianShellState extends State<TechnicianShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Gene - Dec, 19, 2026: keep GPS service informed about foreground visibility
+    GpsTrackingService.instance.setAppForeground(
+      state == AppLifecycleState.resumed,
+    );
     if (state == AppLifecycleState.resumed) {
       _triggerBackgroundSync(force: true);
       unawaited(GpsTrackingService.instance.onAppResumed());
@@ -475,6 +508,7 @@ class _TechnicianShellState extends State<TechnicianShell>
     _disposeBadgeEffect();
     _disposeReauthEffect?.call();
     _disposeGpsContextEffect?.call();
+    _disposeGpsDisclosureEffect?.call();
     _psStatusSub?.cancel();
     _attCountSub?.cancel();
     _removeOnlineListener();

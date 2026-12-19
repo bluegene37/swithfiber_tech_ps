@@ -19,8 +19,26 @@ class GpsActivityState {
 }
 
 /// High-level state of the foreground GPS tracking pipeline for Settings/UI.
+/*
 enum GpsTrackingStatus {
   disabledByPolicy('Disabled by Admin'),
+  permissionDenied('Permission Needed'),
+  pausedOffDuty('Paused (Off Duty)'),
+  waitingForFix('Waiting for GPS Fix'),
+  trackingActive('Active'),
+  trackingOnSite('Active · On Site'),
+  error('Sync Attention');
+
+  const GpsTrackingStatus(this.label);
+
+  final String label;
+}
+*/
+// Gene - Dec, 19, 2026: split disclosure needed and device GPS off from permission denied
+enum GpsTrackingStatus {
+  disabledByPolicy('Disabled by Admin'),
+  disclosureRequired('Setup Needed'),
+  locationDisabled('Location Off'),
   permissionDenied('Permission Needed'),
   pausedOffDuty('Paused (Off Duty)'),
   waitingForFix('Waiting for GPS Fix'),

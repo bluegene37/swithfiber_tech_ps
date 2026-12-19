@@ -11,8 +11,18 @@ import '../../../core/storage/secure_storage_service.dart';
 import '../../../core/utils/app_environment.dart';
 import '../models/gps_models.dart';
 import '../storage/gps_queue_store.dart';
+// Gene - Dec, 19, 2026: request Android 13+ notification permission before starting FGS tracking
+import 'android_notification_permission_service.dart';
 import 'device_battery_service.dart';
 import 'gps_api_client.dart';
+
+// Gene - Dec, 19, 2026: separate device GPS off from app permission denial
+enum _LocationAccessState {
+  granted,
+  serviceDisabled,
+  denied,
+  deniedForever,
+}
 
 /// Adaptive live GPS tracking and offline queue flush service.
 ///
@@ -30,18 +40,23 @@ class GpsTrackingService {
   final GpsApiClient _apiClient;
   final DeviceBatteryService _batteryService;
   final SecureStorageService _storage;
+  final AndroidNotificationPermissionService _notificationPermissionService;
   final Stream<Position> Function(LocationSettings settings)?
       _positionStreamFactory;
   final Future<Position?> Function()? _currentPositionGetter;
   final Future<bool> Function()? _permissionChecker;
+  final Future<bool> Function()? _locationServiceEnabledChecker;
   final DateTime Function() _clock;
   final bool _enablePlatformTracking;
+  final bool _requireDisclosure;
 
   // Reactive state
   final config = signal<GpsTrackingConfig>(GpsTrackingConfig.defaults);
   final status = signal<GpsTrackingStatus>(GpsTrackingStatus.pausedOffDuty);
   final pendingCount = signal<int>(0);
   final isOnDuty = signal<bool>(true);
+  // Gene - Dec, 19, 2026: track whether the user accepted the prominent location disclosure
+  final disclosureAccepted = signal<bool>(false);
   final lastFixAtUtc = signal<DateTime?>(null);
   final lastUploadAtUtc = signal<DateTime?>(null);
   final lastActivityState = signal<String>(GpsActivityState.idle);
@@ -54,12 +69,16 @@ class GpsTrackingService {
   AppEnvironmentMode _environmentMode = AppEnvironmentMode.staging;
   WorkClockSession? _activeClock;
   bool _initialized = false;
+  Future<void>? _initFuture;
   bool _disposed = false;
   bool _isFlushing = false;
   bool _hasPermission = false;
+  bool _isAppForeground = true;
 
   // Adaptive sampling state
   StreamSubscription<Position>? _positionSub;
+  int? _activeStreamDistanceFilter;
+  int? _activeStreamIntervalSec;
   Timer? _flushTimer;
   Timer? _heartbeatTimer;
   int? _activeHeartbeatSeconds;
@@ -72,21 +91,28 @@ class GpsTrackingService {
     GpsApiClient? apiClient,
     DeviceBatteryService? batteryService,
     SecureStorageService? storage,
+    AndroidNotificationPermissionService? notificationPermissionService,
     Stream<Position> Function(LocationSettings settings)? positionStreamFactory,
     Future<Position?> Function()? currentPositionGetter,
     Future<bool> Function()? permissionChecker,
+    Future<bool> Function()? locationServiceEnabledChecker,
     DateTime Function()? clock,
     bool? enablePlatformTracking,
+    bool requireDisclosure = true,
   })  : _store = store ?? GpsQueueStore(),
         _apiClient = apiClient ?? GpsApiClient(),
         _batteryService = batteryService ?? DeviceBatteryService.instance,
         _storage = storage ?? SecureStorageService.instance,
+        _notificationPermissionService = notificationPermissionService ??
+            AndroidNotificationPermissionService.instance,
         _positionStreamFactory = positionStreamFactory,
         _currentPositionGetter = currentPositionGetter,
         _permissionChecker = permissionChecker,
+        _locationServiceEnabledChecker = locationServiceEnabledChecker,
         _clock = clock ?? (() => DateTime.now().toUtc()),
         _enablePlatformTracking =
-            enablePlatformTracking ?? _defaultPlatformEnabled();
+            enablePlatformTracking ?? _defaultPlatformEnabled(),
+        _requireDisclosure = requireDisclosure;
 
   @visibleForTesting
   factory GpsTrackingService.forTesting({
@@ -94,22 +120,28 @@ class GpsTrackingService {
     required GpsApiClient apiClient,
     DeviceBatteryService? batteryService,
     SecureStorageService? storage,
+    AndroidNotificationPermissionService? notificationPermissionService,
     Stream<Position> Function(LocationSettings settings)? positionStreamFactory,
     Future<Position?> Function()? currentPositionGetter,
     Future<bool> Function()? permissionChecker,
+    Future<bool> Function()? locationServiceEnabledChecker,
     DateTime Function()? clock,
     bool enablePlatformTracking = true,
+    bool requireDisclosure = false,
   }) =>
       GpsTrackingService._internal(
         store: store,
         apiClient: apiClient,
         batteryService: batteryService,
         storage: storage,
+        notificationPermissionService: notificationPermissionService,
         positionStreamFactory: positionStreamFactory,
         currentPositionGetter: currentPositionGetter,
         permissionChecker: permissionChecker,
+        locationServiceEnabledChecker: locationServiceEnabledChecker,
         clock: clock,
         enablePlatformTracking: enablePlatformTracking,
+        requireDisclosure: requireDisclosure,
       );
 
   static bool _defaultPlatformEnabled() =>
@@ -135,11 +167,22 @@ class GpsTrackingService {
     final cfg = config.value;
     if (!cfg.trackingEnabled) return false;
     if (!isOnDuty.value && _activeClock == null) return false;
-    if (cfg.shiftOnly && !isOnDuty.value && _activeClock == null) return false;
+    // Gene - Dec, 19, 2026: manual Off Duty already pauses tracking unless a work clock is active
+    // if (cfg.shiftOnly && !isOnDuty.value && _activeClock == null) return false;
     return true;
   }
 
+  // Gene - Dec, 19, 2026: gate OS prompts behind the prominent in-app disclosure
+  bool get requiresInteractiveDisclosure =>
+      _requireDisclosure &&
+      !_isNoopTestSingleton &&
+      _hasActor &&
+      config.value.trackingEnabled &&
+      _shouldCollect &&
+      !disclosureAccepted.value;
+
   /// Opens the standalone GPS queue DB and restores persisted on-duty state.
+  /*
   Future<void> initialize() async {
     if (_initialized || _disposed) return;
     _initialized = true;
@@ -158,6 +201,82 @@ class GpsTrackingService {
       }
     } catch (_) {}
     await _refreshPendingCount();
+  }
+  */
+  // Gene - Dec, 19, 2026: serialize initialization so concurrent callers wait for DB and prefs restore
+  Future<void> initialize() {
+    if (_disposed) return Future<void>.value();
+    if (_initialized) return _initFuture ?? Future<void>.value();
+    return _initFuture ??= _doInitialize();
+  }
+
+  Future<void> _doInitialize() async {
+    if (_isNoopTestSingleton) {
+      _initialized = true;
+      return;
+    }
+    try {
+      await _store.initialize();
+      await _store.pruneExpired(nowUtc: _clock().toUtc());
+    } catch (_) {}
+    try {
+      final raw =
+          (await _storage.read(AppConstants.keyGpsTrackingOnDuty))?.trim();
+      if (raw == 'false' || raw == '0') {
+        isOnDuty.value = false;
+      } else if (raw == 'true' || raw == '1') {
+        isOnDuty.value = true;
+      }
+    } catch (_) {}
+    try {
+      final acceptedRaw =
+          (await _storage.read(AppConstants.keyGpsDisclosureAccepted))?.trim();
+      if (acceptedRaw == 'true' || acceptedRaw == '1') {
+        disclosureAccepted.value = true;
+      } else if (acceptedRaw == 'false' || acceptedRaw == '0') {
+        disclosureAccepted.value = false;
+      }
+    } catch (_) {}
+    await _refreshPendingCount();
+    _initialized = true;
+  }
+
+  // Gene - Dec, 19, 2026: persist disclosure acceptance before requesting location or notification rights
+  Future<void> acceptDisclosure() async {
+    if (_disposed) return;
+    await initialize();
+    disclosureAccepted.value = true;
+    try {
+      await _storage.write(AppConstants.keyGpsDisclosureAccepted, 'true');
+    } catch (_) {}
+    if (!_isNoopTestSingleton &&
+        !kIsWeb &&
+        Platform.isAndroid &&
+        _isAppForeground) {
+      await _notificationPermissionService.requestPermission();
+    }
+    await _syncPipelineState();
+  }
+
+  // Gene - Dec, 19, 2026: track foreground lifecycle so Android 14+ never starts a location FGS in background
+  void setAppForeground(bool isForeground) {
+    _isAppForeground = isForeground;
+  }
+
+  Future<bool> openLocationSettings() async {
+    try {
+      return await Geolocator.openLocationSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openAppSettings() async {
+    try {
+      return await Geolocator.openAppSettings();
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Updates the active technician, team, environment mode, and WorkClock context.
@@ -282,6 +401,8 @@ class GpsTrackingService {
 
   /// Called when the app returns to foreground.
   Future<void> onAppResumed() async {
+    // Gene - Dec, 19, 2026: mark foreground before syncing pipeline so FGS starts only while visible
+    setAppForeground(true);
     if (_disposed || !_hasActor || _isNoopTestSingleton) return;
     await refreshConfig();
     await _syncPipelineState();
@@ -544,6 +665,9 @@ class GpsTrackingService {
     if (_disposed || _isFlushing || _isNoopTestSingleton) return 0;
     final scope = accountScope;
     if (scope.isEmpty) return 0;
+    // Gene - Dec, 19, 2026: snapshot actor headers so an account switch mid-flush never mixes scopes
+    final actorEmail = _actorEmail;
+    final actorId = _actorId;
 
     _isFlushing = true;
     var uploadedTotal = 0;
@@ -553,7 +677,7 @@ class GpsTrackingService {
       final batchSize = config.value.maxBatchSize.clamp(1, 250);
 
       for (var round = 0; round < 20; round++) {
-        if (_disposed) break;
+        if (_disposed || accountScope != scope) break;
         final batch = await _store.peekBatch(
           accountScope: scope,
           limit: batchSize,
@@ -564,8 +688,8 @@ class GpsTrackingService {
           final res = await _apiClient.uploadBatch(
             pings: batch,
             heartbeatOnly: false,
-            actorEmail: _actorEmail,
-            actorId: _actorId,
+            actorEmail: actorEmail,
+            actorId: actorId,
           );
           if (res == null) {
             break;
@@ -669,6 +793,8 @@ class GpsTrackingService {
           for (final p in batch)
             if (p.id != null) p.id!,
         ]);
+        // Gene - Dec, 19, 2026: stop draining right away when admin policy disabled tracking
+        if (res.rejectedAllForDisabledPolicy) break;
       }
     } catch (_) {
       // Background GPS drain is best-effort and must never fail PowerSync sync.
@@ -692,11 +818,21 @@ class GpsTrackingService {
       return;
     }
 
-    if (!_enablePlatformTracking && _positionStreamFactory == null) {
+    // Gene - Dec, 19, 2026: stop before OS prompts if the prominent disclosure was not accepted yet
+    if (_requireDisclosure && !disclosureAccepted.value) {
+      await _stopCollection();
+      status.value = GpsTrackingStatus.disclosureRequired;
+      return;
+    }
+
+    if (!_enablePlatformTracking &&
+        _positionStreamFactory == null &&
+        _locationServiceEnabledChecker == null) {
       _updateActiveStatus();
       return;
     }
 
+    /*
     final permitted = await _checkPermission();
     _hasPermission = permitted;
     if (!permitted) {
@@ -707,6 +843,27 @@ class GpsTrackingService {
 
     _updateActiveStatus();
     _startTimersAndStream();
+    */
+    final access = await _checkLocationAccess();
+    _hasPermission = access == _LocationAccessState.granted;
+    if (access == _LocationAccessState.serviceDisabled) {
+      await _stopCollection();
+      status.value = GpsTrackingStatus.locationDisabled;
+      return;
+    }
+    if (access != _LocationAccessState.granted) {
+      await _stopCollection();
+      status.value = GpsTrackingStatus.permissionDenied;
+      return;
+    }
+
+    if (!_enablePlatformTracking && _positionStreamFactory == null) {
+      _updateActiveStatus();
+      return;
+    }
+
+    _updateActiveStatus();
+    await _startTimersAndStream();
   }
 
   void _updateActiveStatus() {
@@ -718,6 +875,10 @@ class GpsTrackingService {
       status.value = GpsTrackingStatus.pausedOffDuty;
       return;
     }
+    if (_requireDisclosure && !disclosureAccepted.value) {
+      status.value = GpsTrackingStatus.disclosureRequired;
+      return;
+    }
     if (_activeClock != null) {
       status.value = GpsTrackingStatus.trackingOnSite;
       return;
@@ -727,20 +888,59 @@ class GpsTrackingService {
         : GpsTrackingStatus.waitingForFix;
   }
 
-  void _startTimersAndStream() {
-    if (_positionSub == null) {
-      final settings = _buildLocationSettings();
-      final stream = _positionStreamFactory != null
-          ? _positionStreamFactory(settings)
-          : Geolocator.getPositionStream(locationSettings: settings);
-      _positionSub = stream.listen(
-        (pos) {
-          unawaited(handlePosition(pos));
-        },
-        onError: (Object err) {
-          lastError.value = err.toString();
-        },
-      );
+  Future<void> _startTimersAndStream() async {
+    final distanceFilter = (config.value.minDistanceMeters ~/ 3).clamp(5, 50);
+    final intervalSec = config.value.movingIntervalSeconds.clamp(5, 300);
+
+    final settingsChanged = _activeStreamDistanceFilter != distanceFilter ||
+        _activeStreamIntervalSec != intervalSec;
+    if (_positionSub != null && settingsChanged) {
+      await _positionSub?.cancel();
+      _positionSub = null;
+      _activeStreamDistanceFilter = null;
+      _activeStreamIntervalSec = null;
+    }
+
+    // Gene - Dec, 19, 2026: skip starting a new Android location FGS while backgrounded
+    final needsForegroundStart =
+        !kIsWeb && Platform.isAndroid && _positionStreamFactory == null;
+    if (_positionSub == null && (!needsForegroundStart || _isAppForeground)) {
+      if (needsForegroundStart) {
+        await _notificationPermissionService.requestPermission();
+        if (_disposed || !_shouldCollect || !_isAppForeground) return;
+      }
+      if (_positionSub == null) {
+        final settings = _buildLocationSettings();
+        final stream = _positionStreamFactory != null
+            ? _positionStreamFactory(settings)
+            : Geolocator.getPositionStream(locationSettings: settings);
+        _activeStreamDistanceFilter = distanceFilter;
+        _activeStreamIntervalSec = intervalSec;
+        late final StreamSubscription<Position> sub;
+        sub = stream.listen(
+          (pos) {
+            unawaited(handlePosition(pos));
+          },
+          onError: (Object err) {
+            lastError.value = err.toString();
+            if (identical(_positionSub, sub)) {
+              _positionSub = null;
+              _activeStreamDistanceFilter = null;
+              _activeStreamIntervalSec = null;
+              status.value = GpsTrackingStatus.error;
+            }
+            unawaited(sub.cancel());
+          },
+          onDone: () {
+            if (identical(_positionSub, sub)) {
+              _positionSub = null;
+              _activeStreamDistanceFilter = null;
+              _activeStreamIntervalSec = null;
+            }
+          },
+        );
+        _positionSub = sub;
+      }
     }
 
     _flushTimer ??= Timer.periodic(
@@ -762,6 +962,8 @@ class GpsTrackingService {
   Future<void> _stopCollection() async {
     await _positionSub?.cancel();
     _positionSub = null;
+    _activeStreamDistanceFilter = null;
+    _activeStreamIntervalSec = null;
     _flushTimer?.cancel();
     _flushTimer = null;
     _heartbeatTimer?.cancel();
@@ -775,23 +977,25 @@ class GpsTrackingService {
     final intervalSec = config.value.movingIntervalSeconds.clamp(5, 300);
 
     if (!kIsWeb && Platform.isAndroid) {
-      // Gene - Dec, 19, 2026: omit Android foreground notification config while FOREGROUND_SERVICE_LOCATION is disabled for Play release
-      // return AndroidSettings(
-      //   accuracy: LocationAccuracy.high,
-      //   distanceFilter: distanceFilter,
-      //   intervalDuration: Duration(seconds: intervalSec),
-      //   foregroundNotificationConfig: const ForegroundNotificationConfig(
-      //     notificationTitle: 'SwitchFiber Field Tracking Active',
-      //     notificationText:
-      //         'Live GPS location is active while you are on duty.',
-      //     notificationChannelName: 'Field GPS Tracking',
-      //     setOngoing: true,
-      //   ),
-      // );
+      /*
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: distanceFilter,
         intervalDuration: Duration(seconds: intervalSec),
+      );
+      */
+      // Gene - Dec, 19, 2026: restore ongoing Android foreground notification for on-duty GPS tracking
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: distanceFilter,
+        intervalDuration: Duration(seconds: intervalSec),
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'SwitchFiber Field Tracking Active',
+          notificationText:
+              'Live GPS location is active while you are on duty.',
+          notificationChannelName: 'Field GPS Tracking',
+          setOngoing: true,
+        ),
       );
     }
 
@@ -812,24 +1016,45 @@ class GpsTrackingService {
     );
   }
 
-  Future<bool> _checkPermission() async {
-    if (_permissionChecker != null) {
-      return _permissionChecker();
+  Future<_LocationAccessState> _checkLocationAccess({
+    bool requestIfDenied = true,
+  }) async {
+    if (_locationServiceEnabledChecker != null) {
+      final enabled = await _locationServiceEnabledChecker();
+      if (!enabled) return _LocationAccessState.serviceDisabled;
     }
-    if (!_enablePlatformTracking) return _hasPermission;
+    if (_permissionChecker != null) {
+      return (await _permissionChecker())
+          ? _LocationAccessState.granted
+          : _LocationAccessState.denied;
+    }
+    if (!_enablePlatformTracking) {
+      return _hasPermission
+          ? _LocationAccessState.granted
+          : _LocationAccessState.denied;
+    }
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return false;
+      if (!enabled) return _LocationAccessState.serviceDisabled;
       var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
+      if (perm == LocationPermission.denied && requestIfDenied) {
         perm = await Geolocator.requestPermission();
       }
-      return perm == LocationPermission.whileInUse ||
-          perm == LocationPermission.always;
+      if (perm == LocationPermission.whileInUse ||
+          perm == LocationPermission.always) {
+        return _LocationAccessState.granted;
+      }
+      if (perm == LocationPermission.deniedForever) {
+        return _LocationAccessState.deniedForever;
+      }
+      return _LocationAccessState.denied;
     } catch (_) {
-      return false;
+      return _LocationAccessState.denied;
     }
   }
+
+  Future<bool> _checkPermission() async =>
+      (await _checkLocationAccess()) == _LocationAccessState.granted;
 
   Future<Position?> _acquireCurrentOrLastPosition() async {
     if (_currentPositionGetter != null) {

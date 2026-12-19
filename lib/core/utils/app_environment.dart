@@ -188,8 +188,16 @@ class AppEnvironment {
   ];
 
   // Gene - Dec, 11, 2026: always default to staging on fresh install
+  /*
   final Signal<AppEnvironmentMode> mode =
       signal<AppEnvironmentMode>(AppEnvironmentMode.staging);
+  */
+  // Gene - Dec, 19, 2026: let store builds override the default env with DEFAULT_APP_ENV=live
+  static AppEnvironmentMode get compiledDefaultMode =>
+      AppEnvironmentMode.parse(AppConstants.defaultAppEnvMode);
+
+  final Signal<AppEnvironmentMode> mode =
+      signal<AppEnvironmentMode>(compiledDefaultMode);
 
   String _liveApiUrl = AppConstants.defaultBaseUrl;
   String _livePowerSyncEndpoint = AppConstants.defaultPowerSyncEndpoint;
@@ -564,7 +572,11 @@ class AppEnvironment {
       }
     } catch (_) {}
 
+    /*
     final resolved = dbMode ?? storageMode ?? AppEnvironmentMode.staging;
+    */
+    // Gene - Dec, 19, 2026: fall back to compiledDefaultMode on fresh install
+    final resolved = dbMode ?? storageMode ?? compiledDefaultMode;
     mode.value = resolved;
 
     if (dao != null && dbMode != resolved) {
@@ -742,7 +754,10 @@ class AppEnvironment {
     _stagingApiUrl = AppConstants.stagingBaseUrl;
     _stagingPowerSyncEndpoint = AppConstants.stagingPowerSyncEndpoint;
     _stagingPowerSyncGatewayUrl = AppConstants.stagingPowerSyncGatewayUrl;
+    /*
     mode.value = AppEnvironmentMode.staging;
+    */
+    mode.value = compiledDefaultMode;
     _customApiUrl = null;
     _storedPowerSyncEndpoint = '';
     _storedPowerSyncGatewayUrl = '';

@@ -2828,7 +2828,11 @@ class JobOrderDetailScreen extends StatelessWidget {
                                   style: context.text.titleSmall!.copyWith(
                                     fontWeight: FontWeight.w700,
                                   ),
+                                  /*
                                   maxLines: 1,
+                                  */
+                                  // Gene - Dec, 19, 2026: let Pending Installation wrap to 2 lines on narrow phones
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 if (job.modemRouterSN?.isNotEmpty == true &&

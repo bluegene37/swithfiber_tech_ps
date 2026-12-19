@@ -40,6 +40,9 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Gene - Dec, 19, 2026: keep release builds HTTPS-only unless allowCleartextHttp=true is passed
+        manifestPlaceholders["usesCleartextTraffic"] =
+            project.findProperty("allowCleartextHttp")?.toString() ?: "false"
     }
 
     signingConfigs {

@@ -117,6 +117,7 @@ class BackgroundSyncService {
         AppEnvironment.instance.activeApiUrl,
         notifyEnvironment: false,
       );
+      /*
       final connector = SwitchFiberBackendConnector(
         storage: storage,
         errorLog: database.syncErrorLogsDao,
@@ -124,6 +125,22 @@ class BackgroundSyncService {
         syncConflicts: database.syncConflictsDao,
         localIdMap: database.localIdMapDao,
         authService: AuthService(storage: storage),
+      );
+      */
+      // Gene - Dec, 19, 2026: share one AuthService and wire token refresh so background GPS flushes recover from 401
+      final authService = AuthService(storage: storage);
+      ApiClient.instance.onRefreshToken = ({bool force = false}) async {
+        final refreshed =
+            await authService.refreshSessionIfExpiringSoon(force: force);
+        return refreshed != null && refreshed.sessionToken.trim().isNotEmpty;
+      };
+      final connector = SwitchFiberBackendConnector(
+        storage: storage,
+        errorLog: database.syncErrorLogsDao,
+        pendingAttachments: database.pendingAttachmentsDao,
+        syncConflicts: database.syncConflictsDao,
+        localIdMap: database.localIdMapDao,
+        authService: authService,
       );
 
       if (!connector.hasGateway) {
@@ -141,7 +158,7 @@ class BackgroundSyncService {
       final lookupsSync = LookupsSyncService(
         lookupsDao: database.lookupsDao,
         storage: storage,
-        authService: AuthService(storage: storage),
+        authService: authService,
       );
       await lookupsSync.sync();
       try {

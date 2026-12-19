@@ -318,6 +318,7 @@ jobs:
       #       ${DART_DEFINES[@]+"${DART_DEFINES[@]}"} \
       #       --obfuscate --split-debug-info=build/symbols/android
       # Gene - Dec, 11, 2026: pass live and staging API/PowerSync dart-defines from GitHub vars/secrets
+      # Gene - Dec, 19, 2026: pass APP_BUILD_NUMBER, DEFAULT_APP_ENV, and opt-in cleartext flag only when a PowerSync URL uses http://
       - name: Build App Bundle (Play Store)
         env:
           GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false"
@@ -327,13 +328,34 @@ jobs:
           STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL || secrets.STAGING_API_BASE_URL }}
           STAGING_POWERSYNC_ENDPOINT: ${{ vars.STAGING_POWERSYNC_ENDPOINT || secrets.STAGING_POWERSYNC_ENDPOINT }}
           STAGING_POWERSYNC_GATEWAY_URL: ${{ vars.STAGING_POWERSYNC_GATEWAY_URL || secrets.STAGING_POWERSYNC_GATEWAY_URL }}
+          DEFAULT_APP_ENV: ${{ vars.DEFAULT_APP_ENV || secrets.DEFAULT_APP_ENV }}
         run: |
-          DART_DEFINES=()
+          DART_DEFINES=("--dart-define=APP_BUILD_NUMBER=${{ steps.params.outputs.build_number }}")
           for var_name in API_BASE_URL POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_API_BASE_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
             val="${!var_name:-}"
             if [ -n "$val" ]; then
               DART_DEFINES+=("--dart-define=${var_name}=${val}")
             fi
+          done
+          RESOLVED_DEFAULT_ENV="${DEFAULT_APP_ENV:-}"
+          if [ -z "$RESOLVED_DEFAULT_ENV" ]; then
+            if [ "${{ steps.params.outputs.track }}" = "production" ]; then
+              RESOLVED_DEFAULT_ENV="live"
+            else
+              RESOLVED_DEFAULT_ENV="staging"
+            fi
+          fi
+          DART_DEFINES+=("--dart-define=DEFAULT_APP_ENV=${RESOLVED_DEFAULT_ENV}")
+          export ORG_GRADLE_PROJECT_allowCleartextHttp=false
+          for ps_var in POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
+            ps_val="${!ps_var:-}"
+            case "$ps_val" in
+              http://*)
+                export ORG_GRADLE_PROJECT_allowCleartextHttp=true
+                echo "::warning::A PowerSync endpoint uses http://; enabling allowCleartextHttp for this build. Move PowerSync behind HTTPS before production."
+                break
+                ;;
+            esac
           done
           if [ -n "${POWERSYNC_GATEWAY_URL:-}" ] || [ -n "${STAGING_POWERSYNC_GATEWAY_URL:-}" ]; then
             echo "PowerSync replicated mode enabled for this build."
@@ -362,13 +384,33 @@ jobs:
           STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL || secrets.STAGING_API_BASE_URL }}
           STAGING_POWERSYNC_ENDPOINT: ${{ vars.STAGING_POWERSYNC_ENDPOINT || secrets.STAGING_POWERSYNC_ENDPOINT }}
           STAGING_POWERSYNC_GATEWAY_URL: ${{ vars.STAGING_POWERSYNC_GATEWAY_URL || secrets.STAGING_POWERSYNC_GATEWAY_URL }}
+          DEFAULT_APP_ENV: ${{ vars.DEFAULT_APP_ENV || secrets.DEFAULT_APP_ENV }}
         run: |
-          DART_DEFINES=()
+          DART_DEFINES=("--dart-define=APP_BUILD_NUMBER=${{ steps.params.outputs.build_number }}")
           for var_name in API_BASE_URL POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_API_BASE_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
             val="${!var_name:-}"
             if [ -n "$val" ]; then
               DART_DEFINES+=("--dart-define=${var_name}=${val}")
             fi
+          done
+          RESOLVED_DEFAULT_ENV="${DEFAULT_APP_ENV:-}"
+          if [ -z "$RESOLVED_DEFAULT_ENV" ]; then
+            if [ "${{ steps.params.outputs.track }}" = "production" ]; then
+              RESOLVED_DEFAULT_ENV="live"
+            else
+              RESOLVED_DEFAULT_ENV="staging"
+            fi
+          fi
+          DART_DEFINES+=("--dart-define=DEFAULT_APP_ENV=${RESOLVED_DEFAULT_ENV}")
+          export ORG_GRADLE_PROJECT_allowCleartextHttp=false
+          for ps_var in POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
+            ps_val="${!ps_var:-}"
+            case "$ps_val" in
+              http://*)
+                export ORG_GRADLE_PROJECT_allowCleartextHttp=true
+                break
+                ;;
+            esac
           done
           if [ -n "${POWERSYNC_GATEWAY_URL:-}" ] || [ -n "${STAGING_POWERSYNC_GATEWAY_URL:-}" ]; then
             echo "PowerSync replicated mode enabled for this build."
@@ -688,6 +730,7 @@ jobs:
       #       sleep 10
       #     done
       # Gene - Dec, 11, 2026: pass live and staging API/PowerSync dart-defines into iOS IPA build
+      # Gene - Dec, 19, 2026: pass APP_BUILD_NUMBER and optional DEFAULT_APP_ENV into iOS IPA builds
       - name: Build iOS Archive (unsigned)
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL || secrets.API_BASE_URL }}
@@ -696,17 +739,21 @@ jobs:
           STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL || secrets.STAGING_API_BASE_URL }}
           STAGING_POWERSYNC_ENDPOINT: ${{ vars.STAGING_POWERSYNC_ENDPOINT || secrets.STAGING_POWERSYNC_ENDPOINT }}
           STAGING_POWERSYNC_GATEWAY_URL: ${{ vars.STAGING_POWERSYNC_GATEWAY_URL || secrets.STAGING_POWERSYNC_GATEWAY_URL }}
+          DEFAULT_APP_ENV: ${{ vars.DEFAULT_APP_ENV || secrets.DEFAULT_APP_ENV }}
         run: |
           # Gene - Dec, 18, 2026: use resolved iOS version name instead of pubspec.yaml
           # VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           VERSION_NAME="${{ steps.params.outputs.version_name }}"
-          DART_DEFINES=()
+          DART_DEFINES=("--dart-define=APP_BUILD_NUMBER=${{ steps.params.outputs.build_number }}")
           for var_name in API_BASE_URL POWERSYNC_ENDPOINT POWERSYNC_GATEWAY_URL STAGING_API_BASE_URL STAGING_POWERSYNC_ENDPOINT STAGING_POWERSYNC_GATEWAY_URL; do
             val="${!var_name:-}"
             if [ -n "$val" ]; then
               DART_DEFINES+=("--dart-define=${var_name}=${val}")
             fi
           done
+          if [ -n "${DEFAULT_APP_ENV:-}" ]; then
+            DART_DEFINES+=("--dart-define=DEFAULT_APP_ENV=${DEFAULT_APP_ENV}")
+          fi
           if [ -n "${POWERSYNC_GATEWAY_URL:-}" ] || [ -n "${STAGING_POWERSYNC_GATEWAY_URL:-}" ]; then
             echo "Building $VERSION_NAME+${{ steps.params.outputs.build_number }} (PowerSync replicated mode enabled)."
           else

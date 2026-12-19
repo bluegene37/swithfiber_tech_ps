@@ -34,6 +34,9 @@ class InventorySignals {
   AppDatabase? _database;
   InventoryRepository? _repository;
   final List<StreamSubscription<dynamic>> _subs = [];
+  // Gene - Dec, 19, 2026: react to sign-in/team changes so inventory stays scoped to the current account
+  void Function()? _disposeAuthEffect;
+  String? _lastScopeKey;
   bool _disposed = false;
 
   final categories = signal<List<InvCategoryDto>>(const []);
@@ -80,25 +83,70 @@ class InventorySignals {
 
   void attachDatabase(AppDatabase? database) {
     if (_disposed || identical(_database, database)) return;
+    _disposeAuthEffect?.call();
+    _disposeAuthEffect = null;
+    _lastScopeKey = null;
     _cancelSubscriptions();
     _database = database;
     if (database == null) {
       _repository = null;
+      _clearScopedData();
       return;
     }
 
     final repo = database.inventoryRepository;
     _repository = repo;
 
+    /*
     final teamIds = _resolveCurrentTeamIds();
     final userId = _auth.currentUser.value?.effectiveNumericUserId;
     _subscribeAll(repo, database, teamIds: teamIds, userId: userId);
+    */
+    // Gene - Dec, 19, 2026: avoid querying team stock unfiltered before login and re-subscribe when user or teams change
+    _disposeAuthEffect = effect(() {
+      if (_disposed || !identical(_database, database)) return;
+      final user = _auth.currentUser.value;
+      if (user == null) {
+        if (_lastScopeKey != 'signed_out') {
+          _lastScopeKey = 'signed_out';
+          _cancelSubscriptions();
+          _clearScopedData();
+        }
+        return;
+      }
+      final teamIds = _resolveCurrentTeamIds();
+      final sortedIds = (teamIds.toList()..sort()).join(',');
+      final userId = user.effectiveNumericUserId;
+      final nextKey = 'u:$userId|t:$sortedIds';
+      if (nextKey == _lastScopeKey) return;
+      _lastScopeKey = nextKey;
+      _subscribeAll(repo, database, teamIds: teamIds, userId: userId);
+    });
+  }
+
+  // Gene - Dec, 19, 2026: clear cached van stock and drop active streams on logout or account switch
+  void resetForAccountChange() {
+    _cancelSubscriptions();
+    _lastScopeKey = null;
+    _clearScopedData();
+  }
+
+  void _clearScopedData() {
+    if (_disposed) return;
+    teamStock.value = const [];
+    serializedUnits.value = const [];
+    borrowedLogs.value = const [];
+    transferForms.value = const [];
   }
 
   Future<void> refresh() async {
     final repo = _repository;
     final db = _database;
     if (repo == null || db == null) return;
+    if (_auth.currentUser.value == null) {
+      resetForAccountChange();
+      return;
+    }
     final teamIds = await resolveTeamIds();
     final userId = _auth.currentUser.value?.effectiveNumericUserId;
     try {
@@ -240,6 +288,8 @@ class InventorySignals {
 
   void dispose() {
     _disposed = true;
+    _disposeAuthEffect?.call();
+    _disposeAuthEffect = null;
     _cancelSubscriptions();
   }
 }

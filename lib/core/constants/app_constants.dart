@@ -83,6 +83,12 @@ class AppConstants {
   static const String keyReauthPending = 'reauth_pending';
   // Persist technician on-duty toggle for live GPS tracking across restarts.
   static const String keyGpsTrackingOnDuty = 'gps_tracking_on_duty';
+  // Gene - Dec, 19, 2026: store Play prominent location disclosure acceptance and optional build defines
+  static const String keyGpsDisclosureAccepted = 'gps_disclosure_accepted';
+  static const String defaultAppEnvMode =
+      String.fromEnvironment('DEFAULT_APP_ENV', defaultValue: 'staging');
+  static const String appBuildNumber =
+      String.fromEnvironment('APP_BUILD_NUMBER', defaultValue: '');
 
   // PowerSync Self-Hosted Server Config
   // Gene - Nov, 23, 2026: Moved PowerSync endpoint and dev signing key to compile-time --dart-define environment variables so no server IP or secret is hardcoded in source.

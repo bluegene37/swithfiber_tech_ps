@@ -174,6 +174,8 @@ class _LcpNapMapViewState extends State<LcpNapMapView> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => Container(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.75,
@@ -220,6 +222,8 @@ class _LcpNapMapViewState extends State<LcpNapMapView> {
                     ),
                   ),
                   IconButton(
+                    // Gene - Dec, 19, 2026: label close icon for screen readers
+                    tooltip: 'Close',
                     icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
@@ -288,6 +292,8 @@ class _LcpNapMapViewState extends State<LcpNapMapView> {
                               context: context,
                               isScrollControlled: true,
                               backgroundColor: Colors.transparent,
+                              // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+                              showDragHandle: false,
                               builder: (sheetCtx) => LcpNapLocationPickerSheet(
                                 location: site,
                                 signals: widget.signals,

@@ -66,6 +66,8 @@ class ServiceOrderStatusChangeSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => ServiceOrderStatusChangeSheet(
         currentVisitStatus: currentVisitStatus,
         currentRemarks: currentRemarks,
@@ -97,6 +99,8 @@ class ServiceOrderStatusChangeSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => ServiceOrderStatusChangeSheet(
         currentVisitStatus: currentVisitStatus,
         currentRemarks: currentRemarks,

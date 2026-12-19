@@ -2714,6 +2714,8 @@ class _LcpNapDetailScreenState extends State<LcpNapDetailScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => _LcpNapUploadPhotosSheet(
         location: location,
         signals: widget.signals,
@@ -2757,6 +2759,8 @@ class _LcpNapDetailScreenState extends State<LcpNapDetailScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => LcpNapLocationPickerSheet(
         location: location,
         signals: widget.signals,
@@ -2946,6 +2950,8 @@ class _LcpNapDetailScreenState extends State<LcpNapDetailScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
+      showDragHandle: false,
       builder: (ctx) => LcpNapLocationPickerSheet(
         location: location,
         signals: widget.signals,
@@ -3242,6 +3248,8 @@ class _LcpNapUploadPhotosSheetState extends State<_LcpNapUploadPhotosSheet> {
                   ),
                 ),
                 IconButton(
+                  // Gene - Dec, 19, 2026: label close icon for screen readers
+                  tooltip: 'Close',
                   icon: const Icon(Icons.close_rounded),
                   onPressed:
                       _isUploading ? null : () => Navigator.of(context).pop(),

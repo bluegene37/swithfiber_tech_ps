@@ -242,6 +242,7 @@ class _OrderClockHistorySheetState extends State<OrderClockHistorySheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                /*
                 Center(
                   child: Container(
                     width: 40,
@@ -253,6 +254,8 @@ class _OrderClockHistorySheetState extends State<OrderClockHistorySheet> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                */
+                // Gene - Dec, 19, 2026: skip manual handle because the theme shows one already
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
