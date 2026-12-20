@@ -33,6 +33,22 @@ void main() {
       },
     );
 
+    // Gene - Dec, 20, 2026: guard against ITMS-90683 if NSMotionUsageDescription gets removed
+    test(
+      'Info.plist declares active NSMotionUsageDescription for CoreMotion linkage',
+      () {
+        final rawPlist = File('ios/Runner/Info.plist').readAsStringSync();
+        final activePlist =
+            rawPlist.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+
+        final match = RegExp(
+          r'<key>NSMotionUsageDescription</key>\s*<string>([^<]+)</string>',
+        ).firstMatch(activePlist);
+        expect(match, isNotNull);
+        expect(match!.group(1)!.trim(), isNotEmpty);
+      },
+    );
+
     test(
       'AppDelegate pre-registers periodic BGTask and plugin registrant before didFinishLaunching returns',
       () {

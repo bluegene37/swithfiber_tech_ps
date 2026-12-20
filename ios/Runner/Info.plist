@@ -84,6 +84,9 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Motion activity helps detect when you are moving or parked so GPS tracking saves battery during on-duty shifts.</string>
 	-->
+	<!-- Gene - Dec, 20, 2026: declare NSMotionUsageDescription for App Store ITMS-90683 since tracelet_ios links CoreMotion -->
+	<key>NSMotionUsageDescription</key>
+	<string>Motion activity helps detect when you are moving or parked during on-duty shifts so GPS tracking updates accurately and saves battery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Attach existing photos to a job order's completion report.</string>
 	<key>UIApplicationSceneManifest</key>
