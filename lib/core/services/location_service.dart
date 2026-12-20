@@ -55,6 +55,9 @@ class LocationService {
   /// keep the device GPS out of the widget suite.
   static LocationService instance = LocationService();
 
+  // Gene - Dec, 20, 2026: run Tracelet.ready before reading provider state on Android
+  Future<void> Function()? ensureReady;
+
   /// Default fallback coordinates (Binangonan, Rizal plant center)
   static const double fallbackLat = 14.469586;
   static const double fallbackLng = 121.195615;
@@ -127,6 +130,8 @@ class LocationService {
   // Gene - Dec, 19, 2026: query location access, fixes, and distances through tracelet
   Future<bool> checkPermission() async {
     try {
+      // Gene - Dec, 20, 2026: wait for Tracelet.ready so getProviderState doesn't return empty false
+      await ensureReady?.call();
       final provider = await tl.Tracelet.getProviderState();
       if (!provider.enabled) return false;
 

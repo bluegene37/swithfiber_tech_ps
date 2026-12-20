@@ -1054,5 +1054,20 @@ void main() {
       );
       expect(doctorRow, findsOneWidget);
     });
+
+    // Gene - Dec, 20, 2026: ensureReady runs before LocationService.checkPermission queries provider state
+    test('LocationService.checkPermission calls ensureReady before checking provider state',
+        () async {
+      final service = LocationService();
+      var readyCalled = false;
+      service.ensureReady = () async {
+        readyCalled = true;
+        throw StateError('stop before native channel in unit test');
+      };
+
+      final granted = await service.checkPermission();
+      expect(readyCalled, isTrue);
+      expect(granted, isFalse);
+    });
   });
 }

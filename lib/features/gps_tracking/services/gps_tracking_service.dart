@@ -121,6 +121,8 @@ class GpsTrackingService {
   bool _hasPermission = false;
   bool _isAppForeground = true;
   bool _traceletReady = false;
+  // Gene - Dec, 20, 2026: single-flight ready guard so getProviderState runs after Tracelet.ready
+  Future<void>? _traceletReadyFuture;
   bool _traceletRunning = false;
   bool _attemptedBackgroundEscalation = false;
 
@@ -296,7 +298,40 @@ class GpsTrackingService {
       }
     } catch (_) {}
     await _refreshPendingCount();
+    // Gene - Dec, 20, 2026: let LocationService initialize Tracelet before querying provider state
+    if (!_isNoopTestSingleton && _enablePlatformTracking) {
+      LocationService.instance.ensureReady = ensureTraceletReady;
+    }
     _initialized = true;
+  }
+
+  Future<void> ensureTraceletReady() {
+    if (_disposed || _isNoopTestSingleton || !_enablePlatformTracking) {
+      return Future<void>.value();
+    }
+    if (_traceletReady) return Future<void>.value();
+    final existing = _traceletReadyFuture;
+    if (existing != null) return existing;
+    final future = () async {
+      try {
+        _attachTraceletListeners();
+        final cfg = config.value;
+        final distanceFilter = (cfg.minDistanceMeters ~/ 3).clamp(5, 50);
+        final intervalSec = cfg.movingIntervalSeconds.clamp(5, 300);
+        final hbSeconds = cfg.stationaryHeartbeatSeconds.clamp(30, 3600);
+        final maxAccuracy = cfg.maxAccuracyMeters;
+        await tl.Tracelet.ready(_buildTraceletConfig());
+        _traceletReady = true;
+        _activeStreamDistanceFilter = distanceFilter;
+        _activeStreamIntervalSec = intervalSec;
+        _activeStreamHeartbeatSec = hbSeconds;
+        _activeStreamMaxAccuracy = maxAccuracy;
+      } finally {
+        _traceletReadyFuture = null;
+      }
+    }();
+    _traceletReadyFuture = future;
+    return future;
   }
 
   // Gene - Dec, 19, 2026: persist disclosure acceptance before requesting location or notification rights
@@ -1295,6 +1330,7 @@ class GpsTrackingService {
           if (_disposed || !_shouldCollect || !_isAppForeground) return;
         }
         try {
+          /*
           _attachTraceletListeners();
           final traceletCfg = _buildTraceletConfig();
           if (!_traceletReady) {
@@ -1304,6 +1340,13 @@ class GpsTrackingService {
             _activeStreamIntervalSec = intervalSec;
             _activeStreamHeartbeatSec = hbSeconds;
             _activeStreamMaxAccuracy = maxAccuracy;
+          } else if (settingsChanged) {
+          */
+          // Gene - Dec, 20, 2026: reuse shared ensureTraceletReady guard before start/setConfig
+          _attachTraceletListeners();
+          final traceletCfg = _buildTraceletConfig();
+          if (!_traceletReady) {
+            await ensureTraceletReady();
           } else if (settingsChanged) {
             await tl.Tracelet.setConfig(traceletCfg);
             _activeStreamDistanceFilter = distanceFilter;
@@ -1716,6 +1759,8 @@ class GpsTrackingService {
     */
     // Gene - Dec, 19, 2026: check GPS provider and escalate whenInUse to always once per session via tracelet
     try {
+      // Gene - Dec, 20, 2026: call Tracelet.ready before getProviderState so Android doesn't report Location Off
+      await ensureTraceletReady();
       final provider = await tl.Tracelet.getProviderState();
       if (!provider.enabled) return _LocationAccessState.serviceDisabled;
       var auth = await tl.Tracelet.getLocationAuthorization();
