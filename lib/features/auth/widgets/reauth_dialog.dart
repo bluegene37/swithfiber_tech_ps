@@ -194,7 +194,11 @@ class _ReauthDialogState extends State<ReauthDialog> {
           onPressed: _submitting
               ? null
               : () {
+                  /*
                   widget.authSignals.clearReauthPrompt();
+                  */
+                  // Gene - Dec, 20, 2026: close the modal for now while keeping the expired session banner visible
+                  widget.authSignals.dismissReauthDialog();
                   Navigator.of(context).pop(false);
                 },
           child: const Text('Work Offline'),

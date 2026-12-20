@@ -214,6 +214,8 @@ class AuthSignals {
   // Gene - Nov, 28, 2026: Non-destructive in-place re-authentication signals so expired tokens NEVER wipe ps_crud or pending_attachments.
   final reauthRequired = signal<bool>(false);
   final reauthReason = signal<String?>(null);
+  // Gene - Dec, 20, 2026: track dialog dismissal separately so the expired banner stays visible without re-popping
+  final reauthPromptDismissed = signal<bool>(false);
   // Gene - Nov, 28, 2026: Cooldown timestamp when POST /api/Auth/login returns 429 RATE_LIMITED.
   final rateLimitUntil = signal<DateTime?>(null);
   // Gene - Dec, 6, 2026: epoch counter so stale in-flight profile fetches ignore results after logout or account switch
@@ -279,6 +281,9 @@ class AuthSignals {
           }
         }
         currentUser.value = null;
+        // Gene - Dec, 20, 2026: reset reauth flags when no cached session is restored
+        reauthRequired.value = false;
+        reauthPromptDismissed.value = false;
         return;
       }
 
@@ -316,6 +321,8 @@ class AuthSignals {
       if (await _authService.hasReauthPending()) {
         reauthReason.value =
             'Your session expired. Sign in again to resume syncing.';
+        // Gene - Dec, 20, 2026: allow the dialog to open once on startup when reauth is pending
+        reauthPromptDismissed.value = false;
         reauthRequired.value = true;
       } else if (_powerSync.isInitialized) {
         unawaited(_powerSync.reconnect());
@@ -371,6 +378,8 @@ class AuthSignals {
       currentUser.value = user;
       reauthRequired.value = false;
       reauthReason.value = null;
+      // Gene - Dec, 20, 2026: reset dismissal flag after a fresh sign-in
+      reauthPromptDismissed.value = false;
       rateLimitUntil.value = null;
       if (_powerSync.isInitialized) {
         unawaited(_powerSync.reconnect());
@@ -390,6 +399,7 @@ class AuthSignals {
     }
   }
 
+  /*
   // Gene - Nov, 28, 2026: Trigger in-place re-login on 401 without calling logout() or disconnectAndClear(), preserving local SQLite & ps_crud.
   void requireReauth({String? reason}) {
     if (currentUser.value == null) return;
@@ -401,6 +411,28 @@ class AuthSignals {
   void clearReauthPrompt() {
     reauthRequired.value = false;
     reauthReason.value = null;
+    rateLimitUntil.value = null;
+  }
+  */
+  // Gene - Dec, 20, 2026: ignore 401 prompts during login and keep dismissed modals closed across repeated errors
+  void requireReauth({String? reason}) {
+    if (currentUser.value == null || authLoading.value) return;
+    reauthReason.value = reason ??
+        'Your sync session expired. Sign in again to resume uploading.';
+    if (!reauthRequired.value) {
+      reauthPromptDismissed.value = false;
+      reauthRequired.value = true;
+    }
+  }
+
+  void dismissReauthDialog() {
+    reauthPromptDismissed.value = true;
+  }
+
+  void clearReauthPrompt() {
+    reauthRequired.value = false;
+    reauthReason.value = null;
+    reauthPromptDismissed.value = false;
     rateLimitUntil.value = null;
   }
 
@@ -647,6 +679,8 @@ class AuthSignals {
     authError.value = reason;
     reauthRequired.value = false;
     reauthReason.value = null;
+    // Gene - Dec, 20, 2026: clear dismissal flag on logout
+    reauthPromptDismissed.value = false;
     rateLimitUntil.value = null;
     return true;
   }

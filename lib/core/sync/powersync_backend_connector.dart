@@ -553,9 +553,20 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           }
         } on PowerSyncUploadException catch (e) {
           if (e.isUnauthorized) {
+            /*
             await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
             await _storage
                 .delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+            */
+            // Gene - Dec, 20, 2026: only delete gateway token if it wasn't replaced mid-request
+            final currentGw =
+                (await _storage.read(AppConstants.keyPowerSyncGatewayToken))
+                    ?.trim();
+            if (currentGw == gwToken) {
+              await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
+              await _storage
+                  .delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+            }
           }
         } catch (_) {}
       }
@@ -595,6 +606,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         return null;
       }
 
+      /*
       Future<void> retireBearer(String bearer) async {
         if (bearer == latestGwToken) {
           await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
@@ -607,6 +619,35 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         }
         if (bearer == jwtToken) {
           await _storage.delete(AppConstants.keyJwtToken);
+        }
+      }
+      */
+      // Gene - Dec, 20, 2026: re-read stored values before deleting so a fresh login isn't wiped
+      Future<void> retireBearer(String bearer) async {
+        if (bearer == latestGwToken) {
+          final currentGw =
+              (await _storage.read(AppConstants.keyPowerSyncGatewayToken))
+                  ?.trim();
+          if (currentGw == bearer) {
+            await _storage.delete(AppConstants.keyPowerSyncGatewayToken);
+            await _storage
+                .delete(AppConstants.keyPowerSyncGatewayTokenExpiresAt);
+          }
+        }
+        if (bearer == cachedBearer) {
+          final currentPs =
+              (await _storage.read(AppConstants.keyPowerSyncToken))?.trim();
+          if (currentPs == bearer) {
+            await _storage.delete(AppConstants.keyPowerSyncToken);
+            await _storage.delete(AppConstants.keyPowerSyncTokenExpiresAt);
+          }
+        }
+        if (bearer == jwtToken) {
+          final currentJwt =
+              (await _storage.read(AppConstants.keyJwtToken))?.trim();
+          if (currentJwt == bearer) {
+            await _storage.delete(AppConstants.keyJwtToken);
+          }
         }
       }
 
@@ -689,9 +730,16 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       }
 
       if (sawUnauthorized) {
+        /*
         await _storage.clearTokensOnly();
         await _storage.delete(AppConstants.keyPowerSyncUserId);
         onUnauthorized?.call();
+        */
+        // Gene - Dec, 20, 2026: skip token wipe if a fresh login saved a newer token
+        await _clearTokensAndNotifyIfCurrent(
+          failedBearers: uniqueCandidates.toSet(),
+          deletePowerSyncUserId: true,
+        );
       }
       return null;
     }
@@ -986,6 +1034,36 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       'team_transfer_forms' => 'MTF-$id',
       _ => '${entry.table}:$id',
     };
+  }
+
+  // Gene - Dec, 20, 2026: check whether storage already holds a token other than the ones that failed
+  Future<bool> _hasNewerStoredToken(Set<String> failedBearers) async {
+    final gw =
+        (await _storage.read(AppConstants.keyPowerSyncGatewayToken))?.trim() ??
+            '';
+    final jwt = (await _storage.read(AppConstants.keyJwtToken))?.trim() ?? '';
+    final ps =
+        (await _storage.read(AppConstants.keyPowerSyncToken))?.trim() ?? '';
+    for (final token in [gw, jwt, ps]) {
+      if (token.isNotEmpty && !failedBearers.contains(token)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _clearTokensAndNotifyIfCurrent({
+    required Set<String> failedBearers,
+    bool deletePowerSyncUserId = false,
+  }) async {
+    if (await _hasNewerStoredToken(failedBearers)) {
+      return;
+    }
+    await _storage.clearTokensOnly();
+    if (deletePowerSyncUserId) {
+      await _storage.delete(AppConstants.keyPowerSyncUserId);
+    }
+    onUnauthorized?.call();
   }
 
   Future<String> _resolveUploadBearerToken() async {
@@ -1466,6 +1544,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           requestBodySummary: RequestSnapshot.body(summaryMap),
         );
 
+    // Gene - Dec, 20, 2026: track tokens tried for this group so stale 401s don't wipe newer logins
+    final triedBearers = <String>{bearerToken.trim()};
     try {
       Map<String, dynamic>? responseJson;
       try {
@@ -1474,6 +1554,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         if (!e.isUnauthorized) rethrow;
         final refreshed = await _refreshSessionBearerForUpload();
         if (refreshed == null || refreshed.isEmpty) rethrow;
+        triedBearers.add(refreshed.trim());
         onTokenRefreshed(refreshed);
         final retryForm = await buildFormData();
         if (retryForm != null) {
@@ -1564,8 +1645,11 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       );
 
       if (e.isUnauthorized) {
+        /*
         await _storage.clearTokensOnly();
         onUnauthorized?.call();
+        */
+        await _clearTokensAndNotifyIfCurrent(failedBearers: triedBearers);
         rethrow;
       }
 
@@ -1703,6 +1787,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           idempotencyKey: idempotencyKey,
         );
 
+    // Gene - Dec, 20, 2026: track tokens tried for this batch group so stale 401s don't wipe newer logins
+    final triedBearers = <String>{bearerToken.trim()};
     try {
       try {
         await execute(bearerToken);
@@ -1710,6 +1796,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
         if (!e.isUnauthorized) rethrow;
         final refreshed = await _refreshSessionBearerForUpload();
         if (refreshed == null || refreshed.isEmpty) rethrow;
+        triedBearers.add(refreshed.trim());
         onTokenRefreshed(refreshed);
         await execute(refreshed);
       }
@@ -1759,8 +1846,11 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       );
 
       if (e.isUnauthorized) {
+        /*
         await _storage.clearTokensOnly();
         onUnauthorized?.call();
+        */
+        await _clearTokensAndNotifyIfCurrent(failedBearers: triedBearers);
         rethrow;
       }
 

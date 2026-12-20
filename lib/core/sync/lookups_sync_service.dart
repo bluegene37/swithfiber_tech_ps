@@ -41,6 +41,18 @@ class LookupsSyncService {
     return jwt.isNotEmpty ? jwt : null;
   }
 
+  // Gene - Dec, 20, 2026: skip token wipe if a newer login already replaced the failed token
+  Future<void> _handleUnauthorizedIfTokenStillCurrent(
+    Set<String> failedTokens,
+  ) async {
+    final current = await _readBearerToken();
+    if (current != null && !failedTokens.contains(current)) {
+      return;
+    }
+    await _storage.clearTokensOnly();
+    onUnauthorized?.call();
+  }
+
   /// Pulls `GET /api/sync/lookups` using `If-None-Match` ETag header.
   /// Returns `true` when new lookup rows were committed inside a single DB transaction,
   /// `false` on `304 Not Modified`, missing credentials, or recoverable offline errors.
@@ -79,8 +91,12 @@ class LookupsSyncService {
       return true;
     } on PowerSyncUploadException catch (e) {
       if (e.isUnauthorized) {
+        /*
         await _storage.clearTokensOnly();
         onUnauthorized?.call();
+        */
+        // Gene - Dec, 20, 2026: ignore stale 401 after a newer token was saved
+        await _handleUnauthorizedIfTokenStillCurrent({initialToken});
       }
       return false;
     } catch (_) {
@@ -129,8 +145,12 @@ class LookupsSyncService {
       return true;
     } on PowerSyncUploadException catch (e) {
       if (e.isUnauthorized) {
+        /*
         await _storage.clearTokensOnly();
         onUnauthorized?.call();
+        */
+        // Gene - Dec, 20, 2026: ignore stale 401 after a newer token was saved
+        await _handleUnauthorizedIfTokenStillCurrent({initialToken});
       }
       return false;
     } catch (_) {
@@ -185,20 +205,27 @@ class LookupsSyncService {
       );
     } on PowerSyncUploadException catch (e) {
       if (!e.isUnauthorized) rethrow;
+      // Gene - Dec, 20, 2026: track failed tokens so stale 401s don't wipe fresh logins
+      final failedTokens = <String>{bearerToken};
       try {
         final refreshed = await _authService.refreshGatewaySession();
         if (refreshed == null || refreshed.sessionToken.trim().isEmpty) {
           rethrow;
         }
+        final refreshedToken = refreshed.sessionToken.trim();
+        failedTokens.add(refreshedToken);
         return await _gateway.fetchLookups(
-          bearerToken: refreshed.sessionToken,
+          bearerToken: refreshedToken,
           ifNoneMatch: ifNoneMatch,
           tables: tables,
         );
       } on PowerSyncUploadException catch (refreshErr) {
         if (refreshErr.isUnauthorized) {
+          /*
           await _storage.clearTokensOnly();
           onUnauthorized?.call();
+          */
+          await _handleUnauthorizedIfTokenStillCurrent(failedTokens);
         }
         return null;
       }

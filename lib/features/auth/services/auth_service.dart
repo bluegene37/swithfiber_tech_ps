@@ -1,3 +1,5 @@
+// Gene - Dec, 20, 2026: import Options so profile reads can suppress session wipes on 401
+import 'package:dio/dio.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/network/api_client.dart';
 // Gene - Dec, 13, 2026: import ApiException for 429 rate-limit handling on legacy login
@@ -853,7 +855,16 @@ class AuthService {
     int userId, {
     bool persistSession = true,
   }) async {
+    /*
     final response = await _api.get('/Users/$userId');
+    */
+    // Gene - Dec, 20, 2026: keep current session if /Users/{id} returns 401 on SwitchReadApi
+    final response = await _api.get(
+      '/Users/$userId',
+      options: Options(
+        extra: const {ApiClient.suppressUnauthorizedOption: true},
+      ),
+    );
     final data = response.data;
     if (data is! Map<String, dynamic>) {
       throw Exception('Unexpected profile response from server.');

@@ -274,7 +274,12 @@ void main() async {
   // 6. Initialize OS connectivity monitoring, best-effort background sync, and cached lookups refresh.
   NetworkConnectivityService.instance.initialize();
   NetworkConnectivityService.instance.addOnlineListener(() {
+    /*
     if (authSignals.isAuthenticated.value) {
+    */
+    // Gene - Dec, 20, 2026: skip reconnect refresh when session expired until the user signs in
+    if (authSignals.isAuthenticated.value &&
+        !authSignals.reauthRequired.value) {
       // Gene - Dec, 13, 2026: proactively refresh session on connectivity restore before syncing lookups
       unawaited(authService.refreshSessionIfExpiringSoon());
       unawaited(lookupsSyncService.sync());

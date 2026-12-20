@@ -68,10 +68,35 @@ class GpsApiClient {
     };
 
     try {
+      /*
       final response = await _dio.get<dynamic>(
         _endpoint('/v2/gps/config'),
         options: Options(headers: headers),
       );
+      */
+      // Gene - Dec, 20, 2026: don't let /v2/gps/config 401 clear session; retry without auth header
+      Response<dynamic> response;
+      try {
+        response = await _dio.get<dynamic>(
+          _endpoint('/v2/gps/config'),
+          options: Options(
+            headers: headers,
+            extra: const {ApiClient.suppressUnauthorizedOption: true},
+          ),
+        );
+      } on DioException catch (e) {
+        if (e.response?.statusCode != 401) rethrow;
+        response = await _dio.get<dynamic>(
+          _endpoint('/v2/gps/config'),
+          options: Options(
+            headers: headers,
+            extra: const {
+              ApiClient.skipAuthOption: true,
+              ApiClient.suppressUnauthorizedOption: true,
+            },
+          ),
+        );
+      }
       if (response.statusCode == 200 && response.data is Map) {
         return GpsTrackingConfig.fromJson(
           Map<String, dynamic>.from(response.data as Map),
@@ -131,6 +156,8 @@ class GpsApiClient {
           */
           // Gene - Dec, 19, 2026: let 401 reject through Dio so ApiClient refreshes token and retries
           validateStatus: (code) => code != null && code < 500 && code != 401,
+          // Gene - Dec, 20, 2026: keep session tokens intact if GPS endpoint still returns 401 after retry
+          extra: const {ApiClient.suppressUnauthorizedOption: true},
         ),
       );
       final status = response.statusCode ?? 500;

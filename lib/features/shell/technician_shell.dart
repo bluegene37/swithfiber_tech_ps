@@ -188,6 +188,8 @@ class _TechnicianShellState extends State<TechnicianShell>
     // Gene - Nov, 11, 2026: Flush pending offline LCP NAP photo/GPS edits and refresh remote plant records automatically whenever network connectivity returns.
     _removeOnlineListener =
         NetworkConnectivityService.instance.addOnlineListener(() async {
+      // Gene - Dec, 20, 2026: stay quiet when the user chose to work offline after expiry
+      if (widget.authSignals.reauthRequired.value) return;
       unawaited(GpsTrackingService.instance.flushQueue());
       // Gene - Nov, 27, 2026: When PowerSync replicated mode is active, reconnect PowerSync & clear photo caches instead of legacy REST pulls/pushes.
       if (PowerSyncService.instance.isReplicatedMode) {
@@ -313,9 +315,21 @@ class _TechnicianShellState extends State<TechnicianShell>
     unawaited(_refreshPendingUploadsCount());
     unawaited(widget.lookupsSyncService?.sync());
 
+    /*
     _disposeReauthEffect = effect(() {
       final needsReauth = widget.authSignals.reauthRequired.value;
       if (needsReauth) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _showReauthDialogIfNeeded();
+        });
+      }
+    });
+    */
+    // Gene - Dec, 20, 2026: auto-open reauth dialog once per expiry until dismissed or signed in
+    _disposeReauthEffect = effect(() {
+      final needsReauth = widget.authSignals.reauthRequired.value;
+      final dismissed = widget.authSignals.reauthPromptDismissed.value;
+      if (needsReauth && !dismissed) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _showReauthDialogIfNeeded();
         });
@@ -381,6 +395,7 @@ class _TechnicianShellState extends State<TechnicianShell>
     }
   }
 
+  /*
   Future<void> _showReauthDialogIfNeeded() async {
     if (!mounted ||
         _reauthDialogVisible ||
@@ -396,6 +411,30 @@ class _TechnicianShellState extends State<TechnicianShell>
       );
     } finally {
       _reauthDialogVisible = false;
+    }
+  }
+  */
+  // Gene - Dec, 20, 2026: respect modal dismissal and handle backdrop/back presses without looping
+  Future<void> _showReauthDialogIfNeeded({bool force = false}) async {
+    if (!mounted ||
+        _reauthDialogVisible ||
+        !widget.authSignals.reauthRequired.value ||
+        (!force && widget.authSignals.reauthPromptDismissed.value)) {
+      return;
+    }
+    _reauthDialogVisible = true;
+    bool? signedIn;
+    try {
+      signedIn = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => ReauthDialog(authSignals: widget.authSignals),
+      );
+    } finally {
+      _reauthDialogVisible = false;
+    }
+    if (signedIn != true && widget.authSignals.reauthRequired.value) {
+      widget.authSignals.dismissReauthDialog();
     }
   }
 
@@ -419,7 +458,12 @@ class _TechnicianShellState extends State<TechnicianShell>
   */
   // Gene - Oct 3, 2026: Single-flight coordinator with cooldown to prevent network storms, race conditions, and duplicate simultaneous syncs.
   Future<void> _triggerBackgroundSync({bool force = false}) async {
-    if (!mounted || _isBackgroundSyncing) return;
+    // Gene - Dec, 20, 2026: skip background sync and token refresh while waiting for re-login
+    if (!mounted ||
+        _isBackgroundSyncing ||
+        widget.authSignals.reauthRequired.value) {
+      return;
+    }
     final now = DateTime.now();
     if (!force &&
         _lastSyncCompletedAt != null &&
@@ -827,7 +871,11 @@ class _TechnicianShellState extends State<TechnicianShell>
                 if (needsReauth)
                   InkWell(
                     key: const ValueKey('reauth_banner'),
+                    /*
                     onTap: _showReauthDialogIfNeeded,
+                    */
+                    // Gene - Dec, 20, 2026: allow tapping the banner to reopen the dismissed dialog
+                    onTap: () => _showReauthDialogIfNeeded(force: true),
                     borderRadius: BorderRadius.circular(10),
                     child: Container(
                       width: double.infinity,

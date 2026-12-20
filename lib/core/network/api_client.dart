@@ -123,6 +123,8 @@ class ApiClient {
   }
 
   static const String _retriedAuthOption = '_retriedAuth';
+  // Gene - Dec, 20, 2026: remember which token a request sent so stale 401s don't wipe newer logins
+  static const String _sentBearerTokenOption = '_sentBearerToken';
 
   Future<String?> _readBearerToken() async {
     final gatewayToken =
@@ -141,6 +143,8 @@ class ApiClient {
         onRequest: (options, handler) async {
           if (options.extra[skipAuthOption] == true) {
             options.headers.remove('Authorization');
+            // Gene - Dec, 20, 2026: clear tracked bearer token for unauthenticated requests
+            options.extra.remove(_sentBearerTokenOption);
             return handler.next(options);
           }
           final lowerPath = options.path.toLowerCase();
@@ -153,10 +157,20 @@ class ApiClient {
               await onRefreshToken!(force: false);
             } catch (_) {}
           }
+          /*
           // Gene - Nov, 28, 2026: Prefer RS256 gateway session token when present so all API calls carry valid Bearer auth.
           final token = await _readBearerToken();
           if (token != null) {
             options.headers['Authorization'] = 'Bearer $token';
+          }
+          */
+          // Gene - Dec, 20, 2026: track the exact bearer token attached to this request
+          final token = await _readBearerToken();
+          options.extra[_sentBearerTokenOption] = token;
+          if (token != null) {
+            options.headers['Authorization'] = 'Bearer $token';
+          } else {
+            options.headers.remove('Authorization');
           }
           return handler.next(options);
         },
@@ -166,6 +180,7 @@ class ApiClient {
         onError: (DioException error, handler) async {
           final lowerPath = error.requestOptions.path.toLowerCase();
           if (error.response?.statusCode == 401) {
+            /*
             // Gene - Dec, 13, 2026: try one forced token refresh before falling back to non-destructive reauth
             if (onRefreshToken != null &&
                 error.requestOptions.extra[skipAuthOption] != true &&
@@ -203,6 +218,62 @@ class ApiClient {
                 }
               } catch (_) {}
             }
+            */
+            // Gene - Dec, 20, 2026: reuse any newer stored token first and ignore stale 401s after login
+            final skipAuth = error.requestOptions.extra[skipAuthOption] == true;
+            final suppressUnauthorized =
+                error.requestOptions.extra[suppressUnauthorizedOption] == true;
+            final alreadyRetried =
+                error.requestOptions.extra[_retriedAuthOption] == true;
+            final isAuthEndpoint =
+                lowerPath.contains('login') || lowerPath.contains('refresh');
+            final sentToken =
+                (error.requestOptions.extra[_sentBearerTokenOption] as String?)
+                    ?.trim();
+
+            if (!skipAuth &&
+                !alreadyRetried &&
+                !isAuthEndpoint &&
+                error.requestOptions.data is! FormData) {
+              try {
+                final storedBeforeRefresh = await _readBearerToken();
+                String? nextToken;
+                if (storedBeforeRefresh != null &&
+                    storedBeforeRefresh != sentToken) {
+                  nextToken = storedBeforeRefresh;
+                } else if (onRefreshToken != null) {
+                  final refreshed = await onRefreshToken!(force: true);
+                  if (refreshed) {
+                    nextToken = await _readBearerToken();
+                  }
+                }
+                if (nextToken != null) {
+                  error.requestOptions.extra[_retriedAuthOption] = true;
+                  error.requestOptions.extra[_sentBearerTokenOption] =
+                      nextToken;
+                  error.requestOptions.headers['Authorization'] =
+                      'Bearer $nextToken';
+                  try {
+                    final retryResponse = await dio.fetch(error.requestOptions);
+                    return handler.resolve(retryResponse);
+                  } on DioException catch (retryError) {
+                    error = retryError;
+                    if (retryError.response?.statusCode != 401) {
+                      final retryEx = ApiException.fromDioException(retryError);
+                      return handler.reject(
+                        DioException(
+                          requestOptions: retryError.requestOptions,
+                          response: retryError.response,
+                          type: retryError.type,
+                          error: retryEx,
+                          message: retryEx.message,
+                        ),
+                      );
+                    }
+                  }
+                }
+              } catch (_) {}
+            }
             /*
             // Clear credentials on 401 Unauthorized, but keep the configured
             // base URL so the app still points at the right server afterwards.
@@ -214,8 +285,23 @@ class ApiClient {
             await _storage.clearTokensOnly(markReauthPending: true);
             onUnauthorized?.call();
             */
+            /*
             // Gene - Dec, 18, 2026: keep current session intact when a best-effort fallback read gets 401
             if (error.requestOptions.extra[suppressUnauthorizedOption] != true) {
+              await _storage.clearTokensOnly(markReauthPending: true);
+              onUnauthorized?.call();
+            }
+            */
+            final finalSentToken =
+                (error.requestOptions.extra[_sentBearerTokenOption] as String?)
+                    ?.trim();
+            final currentStoredToken = await _readBearerToken();
+            final tokenReplaced = currentStoredToken != null &&
+                currentStoredToken != finalSentToken;
+            if (!skipAuth &&
+                !suppressUnauthorized &&
+                !isAuthEndpoint &&
+                !tokenReplaced) {
               await _storage.clearTokensOnly(markReauthPending: true);
               onUnauthorized?.call();
             }

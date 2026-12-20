@@ -1,4 +1,6 @@
 import 'dart:convert';
+// Gene - Dec, 20, 2026: import Options so RADIUS reads don't wipe session on 401
+import 'package:dio/dio.dart';
 import '../../../core/network/api_client.dart';
 import '../models/radius_user_model.dart';
 
@@ -15,7 +17,16 @@ class RadiusUserService {
 
   /// Fetch all RADIUS subscriber accounts
   Future<List<RadiusUserDto>> fetchRadiusUsers() async {
+    /*
     final response = await _api.get('/RadiusUser');
+    */
+    // Gene - Dec, 20, 2026: keep session intact if RADIUS lookup gets 401
+    final response = await _api.get(
+      '/RadiusUser',
+      options: Options(
+        extra: const {ApiClient.suppressUnauthorizedOption: true},
+      ),
+    );
     dynamic raw = response.data;
     if (raw is String) {
       try {
@@ -36,8 +47,17 @@ class RadiusUserService {
   Future<RadiusUserDto?> fetchRadiusUserByName(String name) async {
     if (name.trim().isEmpty) return null;
     try {
+      /*
       final response =
           await _api.get('/RadiusUser/${Uri.encodeComponent(name)}');
+      */
+      // Gene - Dec, 20, 2026: keep session intact if RADIUS lookup gets 401
+      final response = await _api.get(
+        '/RadiusUser/${Uri.encodeComponent(name)}',
+        options: Options(
+          extra: const {ApiClient.suppressUnauthorizedOption: true},
+        ),
+      );
       dynamic raw = response.data;
       if (raw is String) {
         try {

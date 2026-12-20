@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+// Gene - Dec, 20, 2026: import Options so settings ping doesn't wipe session on 401
+import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -224,7 +226,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     final stopwatch = Stopwatch()..start();
     try {
+      /*
       await ApiClient.instance.get('/Users');
+      */
+      // Gene - Dec, 20, 2026: keep session intact if connectivity ping gets 401
+      await ApiClient.instance.get(
+        '/Users',
+        options: Options(
+          extra: const {ApiClient.suppressUnauthorizedOption: true},
+        ),
+      );
       stopwatch.stop();
       if (!mounted) return;
       setState(() {
