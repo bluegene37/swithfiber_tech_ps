@@ -6,6 +6,26 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.5+100] - 2026-12-22
+
+### Added
+- Offline nearest LCP/NAP finder for field installations.
+
+### Changed
+- Updated status pills to orange and red, showed full subscriber addresses, standardized Job Order labels, updated onsite remarks handling, and stopped writing `JO-` prefixes into `AccountNo`.
+- Kept the TestFlight and Play Closed Testing version at `1.0.5` and bumped `pubspec.yaml` to `1.0.5+100` (CI build `163` on Release run #63).
+
+### Fixed
+- Stopped repeated session-expired popups after login.
+- Added `NSMotionUsageDescription` in `Info.plist` for App Store Connect validation (`ITMS-90683`).
+- Called `Tracelet.ready` before checking GPS provider state.
+
+## [1.0.5+99] - 2026-12-20
+
+### Changed
+- Replaced `geolocator` with `tracelet` for background, closed-app, and reboot technician GPS tracking with circular geofences, OEM battery guidance, and prominent location disclosure.
+- Restored Android foreground location permissions (`FOREGROUND_SERVICE_LOCATION`) and updated CI workflows (`release.yml` and `deploy-testflight.yml`) to read the shared version from `pubspec.yaml`.
+
 ## [1.0.4+98] - 2026-12-19
 
 ### Changed

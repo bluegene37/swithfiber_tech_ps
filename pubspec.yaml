@@ -26,7 +26,9 @@ publish_to: 'none'
 # version: 1.0.4+97
 # Gene - Dec, 20, 2026: move TestFlight and Closed Testing release train to 1.0.5+99
 # version: 1.0.4+98
-version: 1.0.5+99
+# Gene - Dec, 22, 2026: keep 1.0.5 for TestFlight and bump build to 100
+# version: 1.0.5+99
+version: 1.0.5+100
 
 environment:
   sdk: ^3.5.0

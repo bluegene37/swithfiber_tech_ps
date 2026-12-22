@@ -1,4 +1,4 @@
-Closed testing update (v1.0.5+99):
-- Upgrade live GPS dispatch tracking to Tracelet for reliable background, closed-app, and reboot tracking with circular geofences.
-- Add prominent location disclosure, GPS recovery actions, and Android OEM battery-whitelist guide in Settings.
-- Harden offline queue sync, 401 session refresh, MTF upload retries, inventory account scoping, and compact/large-text layouts.
+Closed testing update (v1.0.5+100):
+- Updated status pills (orange/red), full subscriber addresses, Job Order labels, and onsite remarks, and stopped writing JO- prefixes into AccountNo.
+- Added offline nearest LCP/NAP lookup for field installs.
+- Fixed repeated session-expired popups after login and Tracelet GPS provider checks, plus Tracelet background location tracking.
