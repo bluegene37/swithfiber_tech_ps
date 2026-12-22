@@ -1273,19 +1273,31 @@ class _WorkClockHistoryCard extends StatelessWidget {
                           ),
                           if (session.pauseReason != null &&
                               session.pauseReason!.trim().isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppTheme.fillOf(context),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                session.pauseReason!,
-                                style: context.text.labelSmall,
-                              ),
+                            Builder(
+                              builder: (context) {
+                                final pill = AppTheme.outcomePillColors(
+                                  context,
+                                  session.pauseReason!,
+                                );
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: pill.background,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: pill.border),
+                                  ),
+                                  child: Text(
+                                    session.pauseReason!,
+                                    style: context.text.labelSmall!.copyWith(
+                                      color: pill.foreground,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                         ],
                       ),

@@ -362,8 +362,8 @@ void main() {
       await tester.tap(find.text('Card Rescheduled'), warnIfMissed: false);
       expect(tapped, isFalse);
 
-      // Gene - Dec, 12, 2026: JobCard hides street address and phone on rescheduled and completed jobs
-      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      // JobCard keeps address visible while hiding phone on rescheduled and completed jobs
+      expect(find.textContaining('Lot 9, Fiber St'), findsNWidgets(2));
       expect(find.text('09171234567'), findsNothing);
       expect(find.byKey(const ValueKey('job_card_contact_locked_503')),
           findsOneWidget);
@@ -421,8 +421,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // Gene - Dec, 12, 2026: JobHistoryTile omits street address while keeping barangay/city
-      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      // JobHistoryTile keeps complete address visible
+      expect(find.textContaining('Lot 9, Fiber St'), findsOneWidget);
 
       await tester.tap(find.byType(JobHistoryTile));
       await tester.pumpAndSettle();
@@ -430,8 +430,8 @@ void main() {
       expect(find.byType(JobOrderDetailScreen), findsOneWidget);
       expect(find.byKey(const ValueKey('job_detail_locked_banner')),
           findsOneWidget);
-      // Gene - Dec, 12, 2026: completed JO detail hides address, phone, and email
-      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      // Completed JO detail keeps address visible while hiding phone and email
+      expect(find.textContaining('Lot 9, Fiber St'), findsWidgets);
       expect(find.textContaining('09171234567'), findsNothing);
       expect(find.text('ana@example.com'), findsNothing);
       expect(
@@ -516,7 +516,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      // Gene - Dec, 12, 2026: readOnly completed JO detail hides address, phone, and email at 200% text scale
+      // Gene - Dec, 22, 2026: readOnly completed JO detail shows complete address while keeping phone and email hidden at 200% text scale
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('job_detail_contact_locked')),
         200,
@@ -528,7 +528,7 @@ void main() {
             .first,
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Lot 9, Fiber St'), findsNothing);
+      expect(find.textContaining('Lot 9, Fiber St'), findsWidgets);
       expect(find.textContaining('09171234567'), findsNothing);
       expect(find.text('ana@example.com'), findsNothing);
       expect(
@@ -551,8 +551,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      // Gene - Dec, 12, 2026: readOnly finished SO detail hides address, phone, and email
-      expect(find.textContaining('Lot 511, Fiber St'), findsNothing);
+      // Gene - Dec, 22, 2026: readOnly finished SO detail keeps address visible while hiding phone and email
+      expect(find.textContaining('Lot 511, Fiber St'), findsWidgets);
       expect(find.text('09171230511'), findsNothing);
       expect(find.text('fin511@example.com'), findsNothing);
       expect(
@@ -1453,14 +1453,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('job_expand_toggle_801')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('801 Secret Ave'), findsWidgets);
       expect(find.textContaining('09171110801'), findsNothing);
       expect(find.textContaining('09181110801'), findsNothing);
       expect(find.text('jo801@example.com'), findsNothing);
       expect(find.byKey(const ValueKey('job_contact_locked_801')),
           findsOneWidget);
 
-      // Tap Start -> reveals street address, both numbers, and email.
+      // Tap Start -> reveals both numbers and email while keeping address visible.
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('job_start_button_801')));
         for (var i = 0; i < 40; i++) {
@@ -1473,13 +1473,13 @@ void main() {
       });
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('801 Secret Ave'), findsOneWidget);
+      expect(find.textContaining('801 Secret Ave'), findsWidgets);
       expect(find.text('09171110801 · 09181110801'), findsOneWidget);
       expect(find.text('jo801@example.com'), findsOneWidget);
       expect(find.byKey(const ValueKey('job_contact_locked_801')),
           findsNothing);
 
-      // Tap Finish -> hides them again.
+      // Tap Finish -> hides contact again while keeping address visible.
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('job_finish_button_801')));
         for (var i = 0; i < 40; i++) {
@@ -1492,7 +1492,7 @@ void main() {
       });
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('801 Secret Ave'), findsWidgets);
       expect(find.textContaining('09171110801'), findsNothing);
       expect(find.textContaining('09181110801'), findsNothing);
       expect(find.text('jo801@example.com'), findsNothing);
@@ -1540,7 +1540,7 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('801 Secret Ave'), findsNWidgets(2));
       expect(find.textContaining('09171110801'), findsNothing);
       expect(find.byKey(const ValueKey('job_card_contact_locked_801')),
           findsNWidgets(2));
@@ -1577,7 +1577,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('801 Secret Ave'), findsNothing);
+      expect(find.textContaining('801 Secret Ave'), findsWidgets);
       expect(find.textContaining('09171110801'), findsNothing);
       expect(find.textContaining('09181110801'), findsNothing);
       expect(find.text('jo801@example.com'), findsNothing);
@@ -1677,8 +1677,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('SF-2026-0801').first);
       await tester.pump();
-      expect(find.textContaining('801 Secret Ave'), findsNothing);
-      expect(find.textContaining('Start record to view address'), findsOneWidget);
+      expect(find.textContaining('801 Secret Ave'), findsOneWidget);
+      expect(find.textContaining('Start record to view address'), findsNothing);
 
       /*
       await tester.runAsync(() async {
@@ -1805,7 +1805,7 @@ void main() {
       await tester
           .tap(find.byKey(const ValueKey('service_order_expand_toggle_802')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
       expect(find.text('09172220802'), findsNothing);
       expect(find.text('so802@example.com'), findsNothing);
       expect(find.byKey(const ValueKey('service_order_contact_locked_802')),
@@ -1845,7 +1845,7 @@ void main() {
         }
       });
       await tester.pumpAndSettle();
-      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
       expect(find.text('09172220802'), findsNothing);
       expect(find.text('so802@example.com'), findsNothing);
       expect(find.byKey(const ValueKey('service_order_contact_locked_802')),
@@ -1877,7 +1877,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
       expect(find.text('09172220802'), findsNothing);
       expect(find.text('so802@example.com'), findsNothing);
       expect(find.byKey(const ValueKey('service_order_detail_contact_locked')),
@@ -1949,11 +1949,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.byKey(const ValueKey('repair_map_pin_802')));
       await tester.pump();
-      expect(find.textContaining('802 Hidden Alley'), findsNothing);
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
       expect(find.byKey(const ValueKey('repairs_map_address_locked')),
-          findsOneWidget);
+          findsNothing);
 
-      // 4. TechnicianShell alert banners omit street address for unstarted JO and SO
+      // 4. TechnicianShell alert banners include complete address for unstarted JO and SO
       tester.view.reset();
       await tester.pumpWidget(MaterialApp(
         theme: AppTheme.lightTheme,
@@ -1975,16 +1975,16 @@ void main() {
       );
       await tester.pump();
       expect(find.text('NEW DISPATCH'), findsOneWidget);
-      expect(find.textContaining('803 Alert St'), findsNothing);
-      expect(find.textContaining('Brgy. San Roque'), findsOneWidget);
+      expect(find.textContaining('803 Alert St'), findsOneWidget);
+      expect(find.textContaining('San Roque'), findsWidgets);
       jobsSignals.dismissAlert();
       await tester.pump();
 
       soSignals.newOrderAlert.value = unstartedSo;
       await tester.pump();
       expect(find.text('NEW SERVICE ORDER'), findsOneWidget);
-      expect(find.textContaining('802 Hidden Alley'), findsNothing);
-      expect(find.textContaining('Brgy. San Isidro'), findsOneWidget);
+      expect(find.textContaining('802 Hidden Alley'), findsOneWidget);
+      expect(find.textContaining('San Isidro'), findsWidgets);
       soSignals.dismissAlert();
       await tester.pump();
 

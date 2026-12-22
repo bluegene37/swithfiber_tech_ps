@@ -347,7 +347,7 @@ class SyncWorker {
         await _errorLog?.markResolved('JOB_ORDER', dto.id);
         return _JobPushOutcome.removed;
       }
-      failures.add('${dto.ticketNumber}: '
+      failures.add('${dto.displayTicketNumber}: '
           'HTTP ${err.statusCode ?? "?"} ${err.message}');
       await _record(dto, err.statusCode, err.message, payloadBytes,
           body: body,
@@ -356,7 +356,7 @@ class SyncWorker {
           response: err.details);
       return _JobPushOutcome.failed;
     } catch (e) {
-      failures.add('${dto.ticketNumber}: $e');
+      failures.add('${dto.displayTicketNumber}: $e');
       await _record(dto, null, e.toString(), payloadBytes, body: body);
       return _JobPushOutcome.failed;
     }
@@ -379,7 +379,7 @@ class SyncWorker {
       await _errorLog?.log(
         entityType: 'JOB_ORDER',
         entityId: dto.id,
-        reference: dto.ticketNumber,
+        reference: dto.displayTicketNumber,
         operation: dto.status.toLowerCase(),
         statusCode: statusCode,
         message: message,

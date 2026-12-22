@@ -68,6 +68,15 @@ class AppTheme {
   static const Color dangerSubtle = Color(0xFFFBEAE8);
   static const Color infoSubtle = Color(0xFFE8EEFB);
 
+  // Dedicated semantic Orange tokens for Rescheduled status/outcomes.
+  static const Color rescheduledOrange = Color(0xFFEA580C);
+  static const Color rescheduledSubtle = Color(0xFFFFF7ED);
+  static const Color rescheduledSubtleBorder = Color(0xFFFDBA74);
+  static const Color rescheduledInk = Color(0xFFC2410C);
+  static const Color rescheduledSubtleBgDark = Color(0xFF431407);
+  static const Color rescheduledSubtleBorderDark = Color(0xFF9A3412);
+  static const Color rescheduledInkDark = Color(0xFFFB923C);
+
   // Gene - Nov, 26, 2026: Distinct Violet accent tokens for Service Orders (Repairs) so they match Job Order layout while staying visually distinguishable.
   static const Color serviceOrderAccent = Color(0xFF6D28D9);
   static const Color serviceOrderSubtleBg = Color(0xFFF3EEFF);
@@ -126,7 +135,41 @@ class AppTheme {
       _isDark(c) ? warningSubtleBgDark : warningSubtle;
   static Color warningSubtleBorderOf(BuildContext c) =>
       _isDark(c) ? warningSubtleBorderDark : warningSubtleBorder;
+  static Color rescheduledSubtleOf(BuildContext c) =>
+      _isDark(c) ? rescheduledSubtleBgDark : rescheduledSubtle;
+  static Color rescheduledBorderOf(BuildContext c) =>
+      _isDark(c) ? rescheduledSubtleBorderDark : rescheduledSubtleBorder;
+  static Color rescheduledInkOf(BuildContext c) =>
+      _isDark(c) ? rescheduledInkDark : rescheduledInk;
   static Color fillOf(BuildContext c) => _isDark(c) ? fillDark : fillLight;
+
+  /// Resolves semantic pill colors for outcome / pause reason labels.
+  static ({Color background, Color border, Color foreground}) outcomePillColors(
+    BuildContext context,
+    String rawLabel,
+  ) {
+    final norm = rawLabel.trim().toLowerCase();
+    if (norm.contains('reschedul')) {
+      return (
+        background: rescheduledSubtleOf(context),
+        border: rescheduledBorderOf(context),
+        foreground: rescheduledInkOf(context),
+      );
+    }
+    if (norm.contains('fail') || norm.contains('cancel')) {
+      return (
+        background: _isDark(context) ? primarySubtleBgDark : dangerSubtle,
+        border:
+            _isDark(context) ? primarySubtleBorderDark : primarySubtleBorder,
+        foreground: dangerInkOf(context),
+      );
+    }
+    return (
+      background: fillOf(context),
+      border: hairlineOf(context),
+      foreground: inkOf(context),
+    );
+  }
 
   /// Primary text ("ink") and page surface for the active theme.
   static Color inkOf(BuildContext c) => _isDark(c) ? white : darkSlate;

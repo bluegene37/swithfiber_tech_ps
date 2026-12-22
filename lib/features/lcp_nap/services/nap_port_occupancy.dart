@@ -190,7 +190,7 @@ Map<int, OccupiedPortInfo> computeNapPortOccupancy({
         portNumber: portNum,
         portLabel: job.portId!.trim(),
         subscriberName: job.customerName,
-        reference: job.ticketNumber,
+        reference: job.displayTicketNumber,
         status: job.status,
       ),
     );

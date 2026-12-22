@@ -296,7 +296,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     for (final label in [
-      'Today',
+      'Job Orders',
       'Repairs',
       'Plant',
       'Tools',

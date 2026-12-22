@@ -33,7 +33,9 @@ void main() {
     final offenders = <String>[];
 
     for (final file in libFiles) {
-      if (file.path.endsWith('core/theme/app_theme.dart')) continue;
+      if (file.path.replaceAll('\\', '/').endsWith('core/theme/app_theme.dart')) {
+        continue;
+      }
       final lines = file.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         final line = lines[i];

@@ -1,3 +1,4 @@
+import 'dart:async';
 // Gene - Oct 13, 2026: Commented out unused dart:convert import since radius username decoding is handled in JobOrderDto
 // import 'dart:convert';
 import 'package:flutter/cupertino.dart';
@@ -8,6 +9,7 @@ import 'package:signals_flutter/signals_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/services/port_availability_service.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 /*
@@ -32,10 +34,8 @@ import '../../work_clocks/widgets/work_clock_stop_sheet.dart';
 import '../widgets/job_contact.dart';
 import '../widgets/job_navigation.dart';
 import '../../diagnostics/widgets/radius_connection_card.dart';
-/*
 import '../../lcp_nap/models/lcp_nap_model.dart';
-*/
-// Gene - Oct 13, 2026: Commented out unused lcp_nap_model import as nearest NAP details were decoupled from location card.
+import '../../lcp_nap/services/nearest_nap_finder.dart';
 import '../../lcp_nap/signals/lcp_nap_signals.dart';
 // Gene - Dec, 13, 2026: import TeamsSignals and AssignedToSection for v14 JO detail assignees card
 import '../../teams/signals/teams_signals.dart';
@@ -114,7 +114,7 @@ class JobOrderDetailScreen extends StatelessWidget {
       initialPauseReason: job.hasCompletedReport
           ? WorkClockPauseReasons.completed
           : null,
-      orderLabel: job.ticketNumber,
+      orderLabel: job.displayTicketNumber,
       elapsedSeconds: active?.elapsedSecondsAt(DateTime.now().toUtc()),
     );
     if (picked == null || !context.mounted) return;
@@ -219,7 +219,7 @@ class JobOrderDetailScreen extends StatelessWidget {
             // Ticket number only; the plan is in the subscriber card. Keeps
             // the bar to one line at 200% text.
             title: Text(
-              job.ticketNumber,
+              job.displayTicketNumber,
               style:
                   context.text.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
               maxLines: 1,
@@ -248,17 +248,13 @@ class JobOrderDetailScreen extends StatelessWidget {
                 child: Center(
                   child: StatusStamp(
                     label: job.status,
-                    /*
-                    color: job.isHistory
-                        ? AppTheme.successInkOf(context)
-                        : AppTheme.infoInkOf(context),
-                    */
-                    // Gene - Dec, 14, 2026: color Failed stamp red instead of green
                     color: job.isFailed
                         ? AppTheme.dangerInkOf(context)
-                        : (job.isHistory
-                            ? AppTheme.successInkOf(context)
-                            : AppTheme.infoInkOf(context)),
+                        : (job.isRescheduled
+                            ? AppTheme.rescheduledInkOf(context)
+                            : (job.isHistory
+                                ? AppTheme.successInkOf(context)
+                                : AppTheme.infoInkOf(context))),
                   ),
                 ),
               ),
@@ -439,7 +435,7 @@ class JobOrderDetailScreen extends StatelessWidget {
                   child: WorkClockCard(
                     entityType: WorkClockEntityType.jobOrder,
                     entityId: job.id,
-                    orderLabel: '${job.ticketNumber} · ${job.customerName}',
+                    orderLabel: '${job.displayTicketNumber} · ${job.customerName}',
                     workClockSignals: wc,
                     canStartClock: !readOnly && job.canActivate,
                     hasOtherActiveOrder: hasOther,
@@ -491,8 +487,8 @@ class JobOrderDetailScreen extends StatelessWidget {
                         key: ValueKey('job_detail_reschedule_button_${job.id}'),
                         label: 'Rescheduled',
                         icon: Icons.event_repeat_rounded,
-                        inkColor: AppTheme.warningInkOf(context),
-                        borderColor: AppTheme.warning.withValues(alpha: 0.5),
+                        inkColor: AppTheme.rescheduledInkOf(context),
+                        borderColor: AppTheme.rescheduledBorderOf(context),
                         onPressed: () => _handleChangeStatus(
                           context,
                           job,
@@ -705,8 +701,7 @@ class JobOrderDetailScreen extends StatelessWidget {
               .copyWith(color: AppTheme.secondaryInkOf(context)),
         ),
         */
-        // Gene - Dec, 12, 2026: show header address only when record is started
-        if (canAct && address.isNotEmpty) ...[
+        if (address.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(
             address,
@@ -1120,7 +1115,7 @@ class JobOrderDetailScreen extends StatelessWidget {
             ],
 
             if (job.isRescheduledOrder)
-              _buildRescheduledNote(context, isDark)
+              _buildRescheduledNote(context, job, isDark)
             else if (readOnly)
               _buildViewOnlyNote(context, isDark)
             else if (job.canActivate) ...[
@@ -1280,6 +1275,7 @@ class JobOrderDetailScreen extends StatelessWidget {
       context,
       current: job.jobStatus ?? JobStatus.scheduled,
       currentRemarks: job.statusRemarks,
+      currentOnsiteRemarks: job.onsiteRemarks,
       allowComplete: _canCompleteJob(job),
       allowOpenStatuses: _canActOnJob(job),
       initialStatus: initialStatus,
@@ -1292,7 +1288,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     }
     if (!_canActOnJob(job)) return;
     final unchanged = change.status == (job.jobStatus ?? JobStatus.scheduled) &&
-        (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '');
+        (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '') &&
+        (change.onsiteRemarks ?? '') == (job.onsiteRemarks?.trim() ?? '');
     if (unchanged) return;
 
     if (change.status == JobStatus.failed) {
@@ -1305,7 +1302,7 @@ class JobOrderDetailScreen extends StatelessWidget {
         context,
         title: 'Mark as Failed?',
         message:
-            '${job.ticketNumber} for ${job.customerName} will be marked Failed$reasonNote and moved to your job history. This cannot be undone from the app.',
+            '${job.displayTicketNumber} for ${job.customerName} will be marked Failed$reasonNote and moved to your job history. This cannot be undone from the app.',
         confirmLabel: 'Mark Failed',
         destructive: true,
       );
@@ -1316,13 +1313,14 @@ class JobOrderDetailScreen extends StatelessWidget {
       job,
       status: change.status,
       statusRemarks: change.statusRemarks,
+      onsiteRemarks: change.onsiteRemarks,
     );
     if (!context.mounted) return;
 
     final feedback = switch (change.status) {
       JobStatus.rescheduled => 'Marked Rescheduled · ${change.statusRemarks}',
       JobStatus.failed =>
-        '${job.ticketNumber} marked Failed · ${change.statusRemarks}. Moved to History.',
+        '${job.displayTicketNumber} marked Failed · ${change.statusRemarks}. Moved to History.',
       JobStatus.inProgress => 'Marked In Progress',
       _ => 'Back to Scheduled',
     };
@@ -1492,35 +1490,32 @@ class JobOrderDetailScreen extends StatelessWidget {
     final title = job.isRescheduled
         ? 'Rescheduled'
         : (job.isFailed ? 'Failed' : 'Site Exception: ${exception!.label}');
-    final detail = (job.isRescheduled || job.isFailed)
-        ? (job.statusRemarks?.trim().isNotEmpty == true
-            ? job.statusRemarks!.trim()
-            : (job.onsiteRemarks?.trim().isNotEmpty == true
-                ? job.onsiteRemarks!.trim()
-                : null))
-        : (job.onsiteRemarks?.trim().isNotEmpty == true
-            ? job.onsiteRemarks!.trim()
-            : null);
+    final statusNote = job.statusRemarks?.trim();
+    final onsiteNote = job.onsiteRemarks?.trim();
+    final detailLines = <String>[
+      if (statusNote != null && statusNote.isNotEmpty) statusNote,
+      if (onsiteNote != null &&
+          onsiteNote.isNotEmpty &&
+          onsiteNote != statusNote)
+        onsiteNote,
+    ];
+    final detail = detailLines.isEmpty ? null : detailLines.join('\n');
     final ink = isReschedule
-        ? AppTheme.warningInkOf(context)
+        ? AppTheme.rescheduledInkOf(context)
         : AppTheme.dangerInkOf(context);
 
     return Container(
       key: const ValueKey('job_exception_banner'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark
-            ? (isReschedule ? const Color(0xFF3B2506) : const Color(0xFF3B1215))
-            : (isReschedule ? AppTheme.warningSubtle : AppTheme.dangerSubtle),
+        color: isReschedule
+            ? AppTheme.rescheduledSubtleOf(context)
+            : (isDark ? const Color(0xFF3B1215) : AppTheme.dangerSubtle),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isDark
-              ? (isReschedule
-                  ? const Color(0xFF78350F)
-                  : const Color(0xFF7F1D1D))
-              : (isReschedule
-                  ? const Color(0xFFFDE68A)
-                  : const Color(0xFFFECACA)),
+          color: isReschedule
+              ? AppTheme.rescheduledBorderOf(context)
+              : (isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA)),
         ),
       ),
       child: Row(
@@ -1530,7 +1525,7 @@ class JobOrderDetailScreen extends StatelessWidget {
             isReschedule
                 ? Icons.event_repeat_rounded
                 : Icons.warning_amber_rounded,
-            color: isReschedule ? AppTheme.warning : AppTheme.danger,
+            color: isReschedule ? AppTheme.rescheduledOrange : AppTheme.danger,
             size: 22,
           ),
           const SizedBox(width: 10),
@@ -1680,27 +1675,36 @@ class JobOrderDetailScreen extends StatelessWidget {
               ),
             ],
             */
-            // Gene - Dec, 12, 2026: hide subscriber address, phone numbers, email, and landmarks until record is started
-            if (canAct) ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.location_on_rounded,
-                    size: 20,
-                    color: AppTheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '${job.address}${job.barangay != null ? ', ${job.barangay}' : ''}${job.city != null ? ', ${job.city}' : ''}',
-                      style: context.text.bodyMedium,
+            () {
+              final place = LocationService.formatDisplayPlace(
+                job.address,
+                barangay: job.barangay,
+                city: job.city,
+              );
+              if (place.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.location_on_rounded,
+                      size: 20,
+                      color: AppTheme.primary,
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        place,
+                        style: context.text.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }(),
+            if (canAct) ...[
               if (job.contactNumber?.trim().isNotEmpty == true) ...[
-                const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1768,10 +1772,10 @@ class JobOrderDetailScreen extends StatelessWidget {
                   Expanded(
                     child: Text(
                       (readOnly || job.isViewOnlyOrder)
-                          ? 'Address and contact details are hidden for this record.'
+                          ? 'Contact details are hidden for this record.'
                           : job.isTimingFinished
-                              ? 'Tap Start Again on the list to view address and contact details.'
-                              : 'Start this record on the list to view address and contact details.',
+                              ? 'Tap Start Again on the list to view contact details.'
+                              : 'Start this record on the list to view contact details.',
                       style: context.text.bodySmall!.copyWith(
                         color: AppTheme.secondaryInkOf(context),
                       ),
@@ -2515,6 +2519,13 @@ class JobOrderDetailScreen extends StatelessWidget {
                 isDark,
               ),
             ],
+            const SizedBox(height: 14),
+            _NearestLcpNapCard(
+              job: job,
+              jobsSignals: jobsSignals,
+              lcpNapSignals: lcpNapSignals,
+              isDark: isDark,
+            ),
           ],
         ),
       ),
@@ -3457,17 +3468,17 @@ class JobOrderDetailScreen extends StatelessWidget {
     final isResched = job.isRescheduledOrder;
     final isFailed = job.isFailed;
     final ink = isResched
-        ? AppTheme.warningInkOf(context)
+        ? AppTheme.rescheduledInkOf(context)
         : (isFailed
             ? AppTheme.dangerInkOf(context)
             : AppTheme.secondaryInkOf(context));
     final bg = isResched
-        ? (isDark ? const Color(0xFF3B2506) : AppTheme.warningSubtle)
+        ? AppTheme.rescheduledSubtleOf(context)
         : (isFailed
             ? (isDark ? const Color(0xFF3B1215) : AppTheme.dangerSubtle)
             : (isDark ? AppTheme.darkInput : AppTheme.lightBg));
     final border = isResched
-        ? (isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A))
+        ? AppTheme.rescheduledBorderOf(context)
         : (isFailed
             ? (isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA))
             : (isDark ? AppTheme.borderDark : AppTheme.borderLight));
@@ -3508,28 +3519,51 @@ class JobOrderDetailScreen extends StatelessWidget {
   }
 
   // Gene - Oct 6, 2026: Notice explaining that a rescheduled job is view-only and cannot be reported on or completed.
-  Widget _buildRescheduledNote(BuildContext context, bool isDark) {
+  Widget _buildRescheduledNote(
+      BuildContext context, JobOrderDto job, bool isDark) {
+    final statusNote = job.statusRemarks?.trim();
+    final onsiteNote = job.onsiteRemarks?.trim();
+    final ink = AppTheme.rescheduledInkOf(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF3B2506) : AppTheme.warningSubtle,
+        color: AppTheme.rescheduledSubtleOf(context),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A),
+          color: AppTheme.rescheduledBorderOf(context),
         ),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.event_repeat_rounded,
-              size: 20, color: AppTheme.warningInkOf(context)),
+          Icon(Icons.event_repeat_rounded, size: 20, color: ink),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              'View only. This job order is rescheduled and cannot be completed or reported on.',
-              style: context.text.bodySmall!.copyWith(
-                color: AppTheme.warningInkOf(context),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (statusNote != null && statusNote.isNotEmpty) ...[
+                  Text(
+                    statusNote,
+                    style: context.text.titleSmall!.copyWith(color: ink),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                if (onsiteNote != null &&
+                    onsiteNote.isNotEmpty &&
+                    onsiteNote != statusNote) ...[
+                  Text(
+                    'Onsite remarks: $onsiteNote',
+                    style: context.text.bodySmall!.copyWith(color: ink),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                Text(
+                  'View only. This job order is rescheduled and cannot be completed or reported on.',
+                  style: context.text.bodySmall!.copyWith(color: ink),
+                ),
+              ],
             ),
           ),
         ],
@@ -3656,7 +3690,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
-      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+      message: '${job.displayTicketNumber} for ${job.customerName} will be marked '
           'Completed and moved to your job history. This cannot be undone '
           'from the app.',
       confirmLabel: 'Complete',
@@ -3679,8 +3713,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(reachedServer
-            ? '${job.ticketNumber} marked as completed. It now appears in History.'
-            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+            ? '${job.displayTicketNumber} marked as completed. It now appears in History.'
+            : '${job.displayTicketNumber} is saved on this phone and queued for sync.'
                 '${detail == null ? '' : '\n$detail'}'),
         backgroundColor: reachedServer
             ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
@@ -3698,7 +3732,7 @@ class JobOrderDetailScreen extends StatelessWidget {
   void _copyJobSummary(BuildContext context, JobOrderDto job, bool isDark) {
     // Gene - Dec, 8, 2026: block copying ticket summary on view-only or locked jobs
     if (!_canActOnJob(job)) return;
-    final text = 'Switch Fiber JO: ${job.ticketNumber}\n'
+    final text = 'Switch Fiber JO: ${job.displayTicketNumber}\n'
         'Customer: ${job.customerName}\n'
         'Plan: ${job.planName ?? "Fiber"}\n'
         'Address: ${job.address}, ${job.barangay ?? ""}\n'
@@ -4389,6 +4423,355 @@ class _SmsComposeSheetState extends State<_SmsComposeSheet> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NearestLcpNapCard extends StatefulWidget {
+  final JobOrderDto job;
+  final JobsSignals jobsSignals;
+  final LcpNapSignals? lcpNapSignals;
+  final bool isDark;
+
+  const _NearestLcpNapCard({
+    required this.job,
+    required this.jobsSignals,
+    this.lcpNapSignals,
+    required this.isDark,
+  });
+
+  @override
+  State<_NearestLcpNapCard> createState() => _NearestLcpNapCardState();
+}
+
+class _NearestLcpNapCardState extends State<_NearestLcpNapCard> {
+  List<NearestNapMatch> _matches = const [];
+  bool _loading = true;
+  bool _usingDeviceGps = false;
+  int _loadEpoch = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_resolveNearest());
+  }
+
+  @override
+  void didUpdateWidget(covariant _NearestLcpNapCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.job.id != widget.job.id ||
+        oldWidget.job.latLng != widget.job.latLng ||
+        oldWidget.lcpNapSignals != widget.lcpNapSignals) {
+      unawaited(_resolveNearest());
+    }
+  }
+
+  Future<void> _resolveNearest() async {
+    final epoch = ++_loadEpoch;
+    final jobPos = widget.job.latLng;
+    final devicePos = LocationService.instance.lastKnownPosition;
+    final target = jobPos ??
+        (devicePos != null
+            ? LatLng(devicePos.latitude, devicePos.longitude)
+            : null);
+    final usingDeviceGps = jobPos == null && devicePos != null;
+
+    if (target == null) {
+      if (mounted && epoch == _loadEpoch) {
+        setState(() {
+          _matches = const [];
+          _usingDeviceGps = false;
+          _loading = false;
+        });
+      }
+      return;
+    }
+
+    List<LcpNapDto> locations =
+        widget.lcpNapSignals?.allLocations.value ?? const [];
+    if (locations.isEmpty) {
+      try {
+        locations = await widget
+            .jobsSignals.repository.database.lcpNapLocationsDao
+            .getAllLocations();
+      } catch (_) {
+        locations = const [];
+      }
+    }
+    if (!mounted || epoch != _loadEpoch) return;
+
+    final ranked = NearestNapFinder.findNearest(
+      target: target,
+      locations: locations,
+      limit: 3,
+    );
+
+    setState(() {
+      _matches = ranked;
+      _usingDeviceGps = usingDeviceGps;
+      _loading = false;
+    });
+
+    if (ranked.isEmpty) return;
+
+    final enriched = List<NearestNapMatch>.from(ranked);
+    for (var i = 0; i < ranked.length; i++) {
+      final m = ranked[i];
+      try {
+        final avail = await PortAvailabilityService.instance.getPortsForBox(
+          lcp: m.nap.lcp,
+          nap: m.nap.nap,
+          excludeJobOrderId: widget.job.id,
+        );
+        if (!mounted || epoch != _loadEpoch) return;
+        if (avail != null) {
+          enriched[i] = m.copyWith(
+            freePorts: avail.availableCount,
+            portTotal: avail.portTotal,
+          );
+        } else if (m.nap.portTotal > 0) {
+          enriched[i] = m.copyWith(portTotal: m.nap.portTotal);
+        }
+      } catch (_) {
+        if (m.nap.portTotal > 0) {
+          enriched[i] = m.copyWith(portTotal: m.nap.portTotal);
+        }
+      }
+    }
+
+    if (mounted && epoch == _loadEpoch) {
+      setState(() => _matches = enriched);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppTheme.successInkOf(context);
+    final bg = widget.isDark
+        ? const Color(0xFF064E3B).withValues(alpha: 0.28)
+        : AppTheme.successSubtle;
+    final border = widget.isDark
+        ? const Color(0xFF10B981).withValues(alpha: 0.4)
+        : const Color(0xFFA7F3D0);
+
+    return Container(
+      key: const ValueKey('job_detail_nearest_lcp_nap_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(Icons.hub_rounded, size: 20, color: accent),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Nearest LCP / NAP',
+                      style: context.text.titleSmall!.copyWith(color: accent),
+                    ),
+                    if (_usingDeviceGps)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardOf(context),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: border),
+                        ),
+                        child: Text(
+                          'Using your GPS',
+                          style: context.text.labelSmall!.copyWith(
+                            color: AppTheme.secondaryInkOf(context),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_loading)
+            Text(
+              'Finding nearest LCP / NAP boxes...',
+              style: context.text.bodySmall!.copyWith(
+                color: AppTheme.secondaryInkOf(context),
+              ),
+            )
+          else if (_matches.isEmpty)
+            Text(
+              'No nearby LCP / NAP boxes available for current coordinates.',
+              style: context.text.bodySmall!.copyWith(
+                color: AppTheme.secondaryInkOf(context),
+              ),
+            )
+          else
+            Column(
+              children: [
+                for (var i = 0; i < _matches.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  _NearestNapItemRow(
+                    match: _matches[i],
+                    accent: accent,
+                    border: border,
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NearestNapItemRow extends StatelessWidget {
+  final NearestNapMatch match;
+  final Color accent;
+  final Color border;
+
+  const _NearestNapItemRow({
+    required this.match,
+    required this.accent,
+    required this.border,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final nap = match.nap;
+    final place = LocationService.formatDisplayPlace(
+      nap.street,
+      barangay: nap.barangay,
+      city: nap.city,
+    );
+    final distLabel = LocationService.instance.formatDistance(match.distanceMeters);
+    final total = match.portTotal ?? nap.portTotal;
+    final portsLabel = match.freePorts != null
+        ? '${match.freePorts}/$total free'
+        : (total > 0 ? '$total ports' : null);
+    final hasFree = match.freePorts == null || match.freePorts! > 0;
+
+    return Container(
+      key: ValueKey('nearest_nap_item_${nap.id}'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppTheme.cardOf(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.hairlineOf(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                nap.lcpNap,
+                style: context.text.titleSmall,
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppTheme.successSubtle,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: border),
+                ),
+                child: Text(
+                  distLabel,
+                  style: context.text.labelSmall!.copyWith(
+                    color: AppTheme.successInk,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (portsLabel != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: hasFree
+                        ? AppTheme.fillOf(context)
+                        : AppTheme.dangerSubtle,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: hasFree
+                          ? AppTheme.hairlineOf(context)
+                          : AppTheme.primarySubtleBorder,
+                    ),
+                  ),
+                  child: Text(
+                    portsLabel,
+                    style: context.text.labelSmall!.copyWith(
+                      color: hasFree
+                          ? AppTheme.inkOf(context)
+                          : AppTheme.dangerInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (place.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              place,
+              style: context.text.bodySmall!.copyWith(
+                color: AppTheme.secondaryInkOf(context),
+              ),
+            ),
+          ],
+          if (nap.latLng != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: ValueKey('nearest_nap_directions_${nap.id}'),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: accent, width: 1),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                ),
+                icon: Icon(
+                  CupertinoIcons.arrow_turn_up_right,
+                  size: 24,
+                  color: accent,
+                ),
+                label: Text(
+                  'Directions',
+                  style: context.text.labelLarge!.copyWith(color: accent),
+                ),
+                onPressed: () {
+                  final p = nap.latLng!;
+                  MapNavigationService.navigateToCoordinates(
+                    latitude: p.latitude,
+                    longitude: p.longitude,
+                    destinationLabel: nap.lcpNap,
+                  );
+                },
+              ),
+            ),
+          ],
         ],
       ),
     );

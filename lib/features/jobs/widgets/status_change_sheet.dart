@@ -11,7 +11,14 @@ class StatusChange {
   /// [JobStatus.rescheduled]; null otherwise.
   final String? statusRemarks;
 
-  const StatusChange({required this.status, this.statusRemarks});
+  /// Optional extra field notes recorded alongside Rescheduled or Failed.
+  final String? onsiteRemarks;
+
+  const StatusChange({
+    required this.status,
+    this.statusRemarks,
+    this.onsiteRemarks,
+  });
 }
 
 /// Bottom sheet where the technician moves an open job between Scheduled
@@ -21,49 +28,18 @@ class StatusChange {
 class StatusChangeSheet extends StatefulWidget {
   final JobStatus current;
   final String? currentRemarks;
+  final String? currentOnsiteRemarks;
   // Gene - Dec, 13, 2026: allow choosing Completed once report is saved and timing is finished
   final bool allowComplete;
   final bool allowOpenStatuses;
   // Gene - Dec, 14, 2026: optional status to highlight when opening from a card button
   final JobStatus? initialStatus;
 
-  /*
   const StatusChangeSheet({
     super.key,
     required this.current,
     this.currentRemarks,
-    this.allowComplete = false,
-    this.allowOpenStatuses = true,
-  });
-
-  /// Presents the sheet; resolves to the chosen change, or null when closed
-  /// without saving.
-  static Future<StatusChange?> show(
-    BuildContext context, {
-    required JobStatus current,
-    String? currentRemarks,
-    bool allowComplete = false,
-    bool allowOpenStatuses = true,
-  }) {
-    return showModalBottomSheet<StatusChange>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      // Gene - Dec, 19, 2026: hide theme handle on transparent sheet so only the inner handle shows
-      showDragHandle: false,
-      builder: (ctx) => StatusChangeSheet(
-        current: current,
-        currentRemarks: currentRemarks,
-        allowComplete: allowComplete,
-        allowOpenStatuses: allowOpenStatuses,
-      ),
-    );
-  }
-  */
-  const StatusChangeSheet({
-    super.key,
-    required this.current,
-    this.currentRemarks,
+    this.currentOnsiteRemarks,
     this.allowComplete = false,
     this.allowOpenStatuses = true,
     this.initialStatus,
@@ -75,6 +51,7 @@ class StatusChangeSheet extends StatefulWidget {
     BuildContext context, {
     required JobStatus current,
     String? currentRemarks,
+    String? currentOnsiteRemarks,
     bool allowComplete = false,
     bool allowOpenStatuses = true,
     JobStatus? initialStatus,
@@ -88,6 +65,7 @@ class StatusChangeSheet extends StatefulWidget {
       builder: (ctx) => StatusChangeSheet(
         current: current,
         currentRemarks: currentRemarks,
+        currentOnsiteRemarks: currentOnsiteRemarks,
         allowComplete: allowComplete,
         allowOpenStatuses: allowOpenStatuses,
         initialStatus: initialStatus,
@@ -143,6 +121,14 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
   late String? _reason = RescheduleReasons.all.contains(widget.currentRemarks)
       ? widget.currentRemarks
       : null;
+  late final TextEditingController _onsiteRemarksController =
+      TextEditingController(text: widget.currentOnsiteRemarks ?? '');
+
+  @override
+  void dispose() {
+    _onsiteRemarksController.dispose();
+    super.dispose();
+  }
 
   JobStatus _resolveInitialStatus() {
     if (!widget.allowOpenStatuses && widget.allowComplete) {
@@ -171,9 +157,12 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
   bool get _canSave => !_needsReason || _reason != null;
 
   void _save() {
+    final trimmedOnsite = _onsiteRemarksController.text.trim();
     Navigator.of(context).pop(StatusChange(
       status: _status,
       statusRemarks: _needsReason ? _reason : null,
+      onsiteRemarks:
+          _needsReason && trimmedOnsite.isNotEmpty ? trimmedOnsite : null,
     ));
   }
 
@@ -336,6 +325,22 @@ class _StatusChangeSheetState extends State<StatusChangeSheet> {
                                   selected: _reason == reason,
                                   onTap: () => setState(() => _reason = reason),
                                 ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 10, 20, 14),
+                                child: TextFormField(
+                                  key: const ValueKey(
+                                      'jo_status_onsite_remarks_field'),
+                                  controller: _onsiteRemarksController,
+                                  maxLines: 3,
+                                  maxLength: 255,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Onsite Remarks',
+                                    hintText: 'Add extra field notes (optional)...',
+                                    alignLabelWithHint: true,
+                                  ),
+                                ),
+                              ),
                             ],
                           )
                         : const SizedBox(width: double.infinity),

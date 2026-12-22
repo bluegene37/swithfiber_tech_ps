@@ -46,27 +46,19 @@ class StatusBadge extends StatelessWidget {
             icon: exception == SiteException.failed
                 ? Icons.error_rounded
                 : Icons.event_repeat_rounded,
-            bg: isDark
-                ? (exception == SiteException.failed
+            bg: exception == SiteException.failed
+                ? (isDark
                     ? const Color(0xFFDC2626).withValues(alpha: 0.25)
-                    : const Color(0xFF7C3AED).withValues(alpha: 0.25))
-                : (exception == SiteException.failed
-                    ? AppTheme.dangerSubtle
-                    : const Color(0xFFF5F3FF)),
-            fg: isDark
-                ? (exception == SiteException.failed
-                    ? const Color(0xFFF87171)
-                    : const Color(0xFFA78BFA))
-                : (exception == SiteException.failed
-                    ? const Color(0xFF8B1A25)
-                    : const Color(0xFF5B21B6)),
-            border: isDark
-                ? (exception == SiteException.failed
+                    : AppTheme.dangerSubtle)
+                : AppTheme.rescheduledSubtleOf(context),
+            fg: exception == SiteException.failed
+                ? (isDark ? const Color(0xFFF87171) : const Color(0xFF8B1A25))
+                : AppTheme.rescheduledInkOf(context),
+            border: exception == SiteException.failed
+                ? (isDark
                     ? const Color(0xFFDC2626).withValues(alpha: 0.4)
-                    : const Color(0xFF7C3AED).withValues(alpha: 0.4))
-                : (exception == SiteException.failed
-                    ? const Color(0xFFFCA5A5)
-                    : const Color(0xFFDDD6FE)),
+                    : const Color(0xFFFCA5A5))
+                : AppTheme.rescheduledBorderOf(context),
           ),
       ],
     );
@@ -110,27 +102,17 @@ class StatusBadge extends StatelessWidget {
         JobStatus.inProgress => const Color(0xFF0284C7).withValues(alpha: 0.25),
         JobStatus.activated => const Color(0xFF4F46E5).withValues(alpha: 0.25),
         JobStatus.completed => const Color(0xFF059669).withValues(alpha: 0.25),
-        JobStatus.rescheduled => AppTheme.warning.withValues(alpha: 0.25),
+        JobStatus.rescheduled => AppTheme.rescheduledSubtleBgDark,
         JobStatus.failed => const Color(0xFFDC2626).withValues(alpha: 0.25),
         null => const Color(0xFF0369A1).withValues(alpha: 0.25),
       };
     }
-    /*
     return switch (s) {
       JobStatus.scheduled => const Color(0xFFF0F9FF),
       JobStatus.inProgress => const Color(0xFFE0F2FE),
       JobStatus.activated => const Color(0xFFEFF6FF),
       JobStatus.completed => AppTheme.successSubtle,
-      JobStatus.rescheduled => AppTheme.warningSubtle,
-      null => const Color(0xFFF0F9FF),
-    };
-    */
-    return switch (s) {
-      JobStatus.scheduled => const Color(0xFFF0F9FF),
-      JobStatus.inProgress => const Color(0xFFE0F2FE),
-      JobStatus.activated => const Color(0xFFEFF6FF),
-      JobStatus.completed => AppTheme.successSubtle,
-      JobStatus.rescheduled => AppTheme.warningSubtle,
+      JobStatus.rescheduled => AppTheme.rescheduledSubtle,
       JobStatus.failed => AppTheme.dangerSubtle,
       null => const Color(0xFFF0F9FF),
     };
@@ -153,27 +135,17 @@ class StatusBadge extends StatelessWidget {
         JobStatus.inProgress => const Color(0xFF38BDF8),
         JobStatus.activated => const Color(0xFF818CF8),
         JobStatus.completed => const Color(0xFF4ADE80),
-        JobStatus.rescheduled => const Color(0xFFFBBF24),
+        JobStatus.rescheduled => AppTheme.rescheduledInkDark,
         JobStatus.failed => const Color(0xFFF87171),
         null => const Color(0xFF38BDF8),
       };
     }
-    /*
     return switch (s) {
       JobStatus.scheduled => const Color(0xFF0369A1),
       JobStatus.inProgress => const Color(0xFF0284C7),
       JobStatus.activated => const Color(0xFF1E40AF),
       JobStatus.completed => const Color(0xFF166534),
-      JobStatus.rescheduled => const Color(0xFF92400E),
-      null => const Color(0xFF0369A1),
-    };
-    */
-    return switch (s) {
-      JobStatus.scheduled => const Color(0xFF0369A1),
-      JobStatus.inProgress => const Color(0xFF0284C7),
-      JobStatus.activated => const Color(0xFF1E40AF),
-      JobStatus.completed => const Color(0xFF166534),
-      JobStatus.rescheduled => const Color(0xFF92400E),
+      JobStatus.rescheduled => AppTheme.rescheduledInk,
       JobStatus.failed => const Color(0xFF8B1A25),
       null => const Color(0xFF0369A1),
     };
@@ -196,27 +168,17 @@ class StatusBadge extends StatelessWidget {
         JobStatus.inProgress => const Color(0xFF0284C7).withValues(alpha: 0.4),
         JobStatus.activated => const Color(0xFF4F46E5).withValues(alpha: 0.4),
         JobStatus.completed => const Color(0xFF059669).withValues(alpha: 0.4),
-        JobStatus.rescheduled => AppTheme.warning.withValues(alpha: 0.4),
+        JobStatus.rescheduled => AppTheme.rescheduledSubtleBorderDark,
         JobStatus.failed => const Color(0xFFDC2626).withValues(alpha: 0.4),
         null => const Color(0xFF0284C7).withValues(alpha: 0.4),
       };
     }
-    /*
     return switch (s) {
       JobStatus.scheduled => const Color(0xFFBAE6FD),
       JobStatus.inProgress => const Color(0xFFBAE6FD),
       JobStatus.activated => const Color(0xFFBFDBFE),
       JobStatus.completed => const Color(0xFF86EFAC),
-      JobStatus.rescheduled => const Color(0xFFFDE68A),
-      null => const Color(0xFFBAE6FD),
-    };
-    */
-    return switch (s) {
-      JobStatus.scheduled => const Color(0xFFBAE6FD),
-      JobStatus.inProgress => const Color(0xFFBAE6FD),
-      JobStatus.activated => const Color(0xFFBFDBFE),
-      JobStatus.completed => const Color(0xFF86EFAC),
-      JobStatus.rescheduled => const Color(0xFFFDE68A),
+      JobStatus.rescheduled => AppTheme.rescheduledSubtleBorder,
       JobStatus.failed => const Color(0xFFFCA5A5),
       null => const Color(0xFFBAE6FD),
     };

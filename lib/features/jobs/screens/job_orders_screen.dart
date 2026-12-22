@@ -10,6 +10,7 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 // Gene - Dec, 18, 2026: load Application house front photo fallback when JO lacks one
 import '../../../core/services/application_photo_service.dart';
+import '../../../core/services/location_service.dart';
 // Gene - Nov, 28, 2026: Import PowerSyncService so _syncNow triggers live PowerSync reconnect in replicated mode.
 import '../../../core/sync/powersync_service.dart';
 import '../../../core/widgets/adaptive_dialogs.dart';
@@ -83,22 +84,28 @@ class JobOrdersScreen extends StatefulWidget {
     this.onSelectJobForReport,
   });
 
-  /// `4 jobs · 1 done today · next Batingan`
+  /// `4 Job Orders · 1 done today · next 123 Main St, Batingan`
   static String summaryLine({
     required int scheduled,
     required int doneToday,
     required JobOrderDto? next,
   }) {
     final jobs = scheduled == 0
-        ? 'No scheduled jobs'
-        : '$scheduled ${scheduled == 1 ? 'job' : 'jobs'}';
+        ? 'No Job Orders'
+        : '$scheduled ${scheduled == 1 ? 'Job Order' : 'Job Orders'}';
     final done = '$doneToday done today';
     final where = next == null
         ? null
-        : (next.barangay?.isNotEmpty == true
-            ? next.barangay!
-            : (next.city?.isNotEmpty == true ? next.city! : null));
-    return [jobs, done, if (where != null) 'next $where'].join(' · ');
+        : LocationService.formatDisplayPlace(
+            next.address,
+            barangay: next.barangay,
+            city: next.city,
+          );
+    return [
+      jobs,
+      done,
+      if (where != null && where.isNotEmpty) 'next $where',
+    ].join(' · ');
   }
 
   /// Exposed for testing and queue calculation.
@@ -235,7 +242,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
-      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+      message: '${job.displayTicketNumber} for ${job.customerName} will be marked '
           'Completed and moved to your job history. This cannot be undone '
           'from the app.',
       confirmLabel: 'Complete',
@@ -255,8 +262,8 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(reachedServer
-            ? '${job.ticketNumber} marked as completed. It now appears in History.'
-            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+            ? '${job.displayTicketNumber} marked as completed. It now appears in History.'
+            : '${job.displayTicketNumber} is saved on this phone and queued for sync.'
                 '${detail == null ? '' : '\n$detail'}'),
         backgroundColor: reachedServer
             ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
@@ -302,7 +309,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
-      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+      message: '${job.displayTicketNumber} for ${job.customerName} will be marked '
           'Completed and moved to your job history. This cannot be undone '
           'from the app.',
       confirmLabel: 'Complete',
@@ -322,8 +329,8 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(reachedServer
-            ? '${job.ticketNumber} marked as completed. It now appears in History.'
-            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+            ? '${job.displayTicketNumber} marked as completed. It now appears in History.'
+            : '${job.displayTicketNumber} is saved on this phone and queued for sync.'
                 '${detail == null ? '' : '\n$detail'}'),
         backgroundColor: reachedServer
             ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
@@ -372,7 +379,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
-      message: '${job.ticketNumber} for ${job.customerName} will be marked '
+      message: '${job.displayTicketNumber} for ${job.customerName} will be marked '
           'Completed and moved to your job history. This cannot be undone '
           'from the app.',
       confirmLabel: 'Complete',
@@ -392,8 +399,8 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(reachedServer
-            ? '${job.ticketNumber} marked as completed. It now appears in History.'
-            : '${job.ticketNumber} is saved on this phone and queued for sync.'
+            ? '${job.displayTicketNumber} marked as completed. It now appears in History.'
+            : '${job.displayTicketNumber} is saved on this phone and queued for sync.'
                 '${detail == null ? '' : '\n$detail'}'),
         backgroundColor: reachedServer
             ? (isDark ? AppTheme.darkCard : AppTheme.darkSlate)
@@ -416,13 +423,15 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
       context,
       current: job.jobStatus ?? JobStatus.scheduled,
       currentRemarks: job.statusRemarks,
+      currentOnsiteRemarks: job.onsiteRemarks,
       initialStatus: initialStatus,
       allowComplete: false,
       allowOpenStatuses: true,
     );
     if (change == null || !context.mounted) return;
     final unchanged = change.status == (job.jobStatus ?? JobStatus.scheduled) &&
-        (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '');
+        (change.statusRemarks ?? '') == (job.statusRemarks?.trim() ?? '') &&
+        (change.onsiteRemarks ?? '') == (job.onsiteRemarks?.trim() ?? '');
     if (unchanged) return;
 
     if (change.status == JobStatus.failed) {
@@ -434,7 +443,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
         context,
         title: 'Mark as Failed?',
         message:
-            '${job.ticketNumber} for ${job.customerName} will be marked Failed$reasonNote and moved to your job history. This cannot be undone from the app.',
+            '${job.displayTicketNumber} for ${job.customerName} will be marked Failed$reasonNote and moved to your job history. This cannot be undone from the app.',
         confirmLabel: 'Mark Failed',
         destructive: true,
       );
@@ -445,6 +454,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
       job,
       status: change.status,
       statusRemarks: change.statusRemarks,
+      onsiteRemarks: change.onsiteRemarks,
     );
     if (!context.mounted) return;
     if (change.status == JobStatus.failed && _selectedJobId == job.id) {
@@ -454,7 +464,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
     final feedback = switch (change.status) {
       JobStatus.rescheduled => 'Marked Rescheduled · ${change.statusRemarks}',
       JobStatus.failed =>
-        '${job.ticketNumber} marked Failed · ${change.statusRemarks}. Moved to History.',
+        '${job.displayTicketNumber} marked Failed · ${change.statusRemarks}. Moved to History.',
       JobStatus.inProgress => 'Marked In Progress',
       _ => 'Back to Scheduled',
     };
@@ -738,88 +748,96 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
   Widget _buildMaster(BuildContext context, JobsSignals signals) {
     final queueControls = _buildQueueControls(context, signals);
     final pinControlsAboveBody = _showDone || _showMap;
+    final largeText = MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;
+    final glancePanel = SignalBuilder(
+      builder: (context) {
+        final scheduled = signals.filteredJobs.value;
+        final scheduledCount = signals.scheduledCount.value;
+        final doneToday = signals.assignedJobs.value
+            .where((j) => j.isHistory && _isToday(j.historyDate))
+            .length;
+        final next = scheduled.isEmpty ? null : pickNext(scheduled);
+        final pending = signals.unsyncedCount.value;
+        final syncing = signals.repository.syncWorker.isSyncing.value ||
+            signals.isRefreshing.value;
+
+        return TodayGlancePanel(
+          jobCount: scheduledCount,
+          singularLabel: 'Job Order',
+          pluralLabel: 'Job Orders',
+          summary: JobOrdersScreen.summaryLine(
+            scheduled: scheduledCount,
+            doneToday: doneToday,
+            next: next,
+          ),
+          actions: [
+            IconButton(
+              tooltip: _showSearch ? 'Hide search' : 'Search jobs',
+              isSelected: _showSearch,
+              onPressed: _toggleSearch,
+              icon: const Icon(CupertinoIcons.search),
+            ),
+            IconButton(
+              tooltip: _showMap ? 'Show list' : 'Show map',
+              isSelected: _showMap,
+              onPressed: () => setState(() {
+                _showMap = !_showMap;
+                if (_showMap) _showDone = false;
+              }),
+              icon: Icon(
+                  _showMap ? CupertinoIcons.list_bullet : CupertinoIcons.map),
+            ),
+            // Gene - Nov, 26, 2026: Added Timing History button in TodayGlancePanel actions.
+            IconButton(
+              key: const ValueKey('jobs_timing_history_button'),
+              tooltip: 'Timing history',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => WorkTimingHistoryScreen(
+                      dao: signals.timingHistory ??
+                          widget.serviceOrdersSignals?.timingHistory,
+                      workClockSignals:
+                          widget.workClockSignals ?? signals.workClocks,
+                      jobsSignals: signals,
+                      serviceOrdersSignals: widget.serviceOrdersSignals,
+                      lcpNapSignals: widget.lcpNapSignals,
+                      teamsSignals: widget.teamsSignals,
+                      initialOrderType: WorkClockEntityType.jobOrder,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.history_rounded),
+            ),
+            IconButton(
+              tooltip: 'Sync & refresh queue',
+              onPressed: syncing ? null : () => _syncNow(context, signals),
+              icon: Badge(
+                isLabelVisible: pending > 0,
+                label: Text('$pending'),
+                backgroundColor: AppTheme.primary,
+                child: syncing
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(CupertinoIcons.arrow_2_circlepath),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    final scrollGlanceInBody = !pinControlsAboveBody && largeText;
+    final bodyHeaders = <Widget>[
+      if (scrollGlanceInBody) glancePanel,
+      ...queueControls,
+    ];
     return Column(
       children: [
-        SignalBuilder(
-          builder: (context) {
-            final scheduled = signals.filteredJobs.value;
-            final scheduledCount = signals.scheduledCount.value;
-            final doneToday = signals.assignedJobs.value
-                .where((j) => j.isHistory && _isToday(j.historyDate))
-                .length;
-            final next = scheduled.isEmpty ? null : pickNext(scheduled);
-            final pending = signals.unsyncedCount.value;
-            final syncing = signals.repository.syncWorker.isSyncing.value ||
-                signals.isRefreshing.value;
-
-            return TodayGlancePanel(
-              jobCount: scheduledCount,
-              summary: JobOrdersScreen.summaryLine(
-                scheduled: scheduledCount,
-                doneToday: doneToday,
-                next: next,
-              ),
-              actions: [
-                IconButton(
-                  tooltip: _showSearch ? 'Hide search' : 'Search jobs',
-                  isSelected: _showSearch,
-                  onPressed: _toggleSearch,
-                  icon: const Icon(CupertinoIcons.search),
-                ),
-                IconButton(
-                  tooltip: _showMap ? 'Show list' : 'Show map',
-                  isSelected: _showMap,
-                  onPressed: () => setState(() {
-                    _showMap = !_showMap;
-                    if (_showMap) _showDone = false;
-                  }),
-                  icon: Icon(_showMap
-                      ? CupertinoIcons.list_bullet
-                      : CupertinoIcons.map),
-                ),
-                // Gene - Nov, 26, 2026: Added Timing History button in TodayGlancePanel actions.
-                IconButton(
-                  key: const ValueKey('jobs_timing_history_button'),
-                  tooltip: 'Timing history',
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => WorkTimingHistoryScreen(
-                          dao: signals.timingHistory ??
-                              widget.serviceOrdersSignals?.timingHistory,
-                          workClockSignals:
-                              widget.workClockSignals ?? signals.workClocks,
-                          jobsSignals: signals,
-                          serviceOrdersSignals: widget.serviceOrdersSignals,
-                          lcpNapSignals: widget.lcpNapSignals,
-                          teamsSignals: widget.teamsSignals,
-                          initialOrderType: WorkClockEntityType.jobOrder,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.history_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Sync & refresh queue',
-                  onPressed: syncing ? null : () => _syncNow(context, signals),
-                  icon: Badge(
-                    isLabelVisible: pending > 0,
-                    label: Text('$pending'),
-                    backgroundColor: AppTheme.primary,
-                    child: syncing
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(CupertinoIcons.arrow_2_circlepath),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+        if (!scrollGlanceInBody) glancePanel,
 
         if (_showSearch)
           Padding(
@@ -1020,7 +1038,7 @@ class _JobOrdersScreenState extends State<JobOrdersScreen> {
           child: _buildBody(
             context,
             signals,
-            headerWidgets: pinControlsAboveBody ? const [] : queueControls,
+            headerWidgets: pinControlsAboveBody ? const [] : bodyHeaders,
           ),
         ),
       ],
@@ -1723,16 +1741,16 @@ class _JobRow extends StatelessWidget {
 
   /// `202609051153198108414 (3980)`: the application ticket and the record id.
   static String ticketLine(JobOrderDto job) =>
-      '${job.ticketNumber} (${job.id})';
+      '${job.displayTicketNumber} (${job.id})';
 
   @override
   Widget build(BuildContext context) {
     final (label, rail, ink) = jobStatusWord(context, job);
-    final place = [
-      job.address.trim(),
-      if (job.barangay?.isNotEmpty == true) job.barangay!,
-      if (job.city?.isNotEmpty == true) job.city!,
-    ].where((s) => s.isNotEmpty).join(', ');
+    final place = LocationService.formatDisplayPlace(
+      job.address,
+      barangay: job.barangay,
+      city: job.city,
+    );
     final napText = _assigned(job.nap) ??
         (job.napId != null && job.napId! > 0 ? 'NAP ${job.napId}' : null);
     final plant = [
@@ -1867,7 +1885,7 @@ class _JobRow extends StatefulWidget {
 
   /// `202609051153198108414 (3980)`: the application ticket and the record id.
   static String ticketLine(JobOrderDto job) =>
-      '${job.ticketNumber} (${job.id})';
+      '${job.displayTicketNumber} (${job.id})';
 
   @override
   State<_JobRow> createState() => _JobRowState();
@@ -1980,11 +1998,11 @@ class _JobRowState extends State<_JobRow> {
   Widget build(BuildContext context) {
     final job = widget.job;
     final (label, rail, ink) = jobStatusWord(context, job);
-    final place = [
-      job.address.trim(),
-      if (job.barangay?.isNotEmpty == true) job.barangay!,
-      if (job.city?.isNotEmpty == true) job.city!,
-    ].where((s) => s.isNotEmpty).join(', ');
+    final place = LocationService.formatDisplayPlace(
+      job.address,
+      barangay: job.barangay,
+      city: job.city,
+    );
     final napText = _JobRow._assigned(job.nap) ??
         (job.napId != null && job.napId! > 0 ? 'NAP ${job.napId}' : null);
     final plant = [
@@ -2015,6 +2033,7 @@ class _JobRowState extends State<_JobRow> {
               ? AssignmentBadge(summary: widget.assignmentSummary!)
               : null,
       title: job.customerName,
+      subtitle: place.isEmpty ? null : place,
       data: _JobRow.ticketLine(job),
       trailing: IconButton(
         key: ValueKey('job_expand_toggle_${job.id}'),
@@ -2090,6 +2109,7 @@ class _JobRowState extends State<_JobRow> {
               ? AssignmentBadge(summary: widget.assignmentSummary!)
               : null,
       title: job.customerName,
+      subtitle: place.isEmpty ? null : place,
       data: _JobRow.ticketLine(job),
       /*
       trailing: IconButton(
@@ -2248,14 +2268,11 @@ class _JobRowState extends State<_JobRow> {
             )
           : null,
       */
-      // Gene - Dec, 12, 2026: hide address, phone, and email until the record is started
       extra: _isExpanded
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!isActionLocked && place.isNotEmpty)
-                  _DetailLine(icon: Icons.location_on_outlined, text: place),
                 if (plant.isNotEmpty)
                   _DetailLine(
                       icon: Icons.hub_outlined, text: plant, mono: true),
@@ -2273,10 +2290,10 @@ class _JobRowState extends State<_JobRow> {
                     key: ValueKey('job_contact_locked_${job.id}'),
                     icon: Icons.lock_outline_rounded,
                     text: job.isViewOnlyOrder
-                        ? 'Address & contact hidden'
+                        ? 'Contact details hidden'
                         : job.isTimingFinished
-                            ? 'Tap Start Again to view address & contact'
-                            : 'Start record to view address & contact',
+                            ? 'Tap Start Again to view contact'
+                            : 'Start record to view contact',
                   ),
                 // Gene - Dec, 14, 2026: show Land Mark and Front of House photos whenever JO dropdown is expanded
                 OrderReferencePhotosStrip(
@@ -2528,9 +2545,8 @@ class _JobRowState extends State<_JobRow> {
                             key: ValueKey('job_reschedule_button_${job.id}'),
                             label: 'Rescheduled',
                             icon: Icons.event_repeat_rounded,
-                            inkColor: AppTheme.warningInkOf(context),
-                            borderColor:
-                                AppTheme.warning.withValues(alpha: 0.5),
+                            inkColor: AppTheme.rescheduledInkOf(context),
+                            borderColor: AppTheme.rescheduledBorderOf(context),
                             onPressed: busy
                                 ? null
                                 : () {
@@ -2840,7 +2856,11 @@ class _ContactLines extends StatelessWidget {
     return ('Pending sync', AppTheme.warning, AppTheme.warningInkOf(context));
   }
   if (j.isRescheduled) {
-    return ('Rescheduled', AppTheme.warning, AppTheme.warningInkOf(context));
+    return (
+      'Rescheduled',
+      AppTheme.rescheduledOrange,
+      AppTheme.rescheduledInkOf(context),
+    );
   }
   // Gene - Dec, 14, 2026: style Failed status before checking onsite fallbacks
   if (j.isFailed) {
@@ -2861,7 +2881,11 @@ class _ContactLines extends StatelessWidget {
     case 'failed':
       return ('Failed', AppTheme.danger, AppTheme.dangerInkOf(context));
     case 'reschedule':
-      return ('Reschedule', AppTheme.warning, AppTheme.warningInkOf(context));
+      return (
+        'Reschedule',
+        AppTheme.rescheduledOrange,
+        AppTheme.rescheduledInkOf(context),
+      );
     case 'in progress':
     case 'inprogress':
       return ('In progress', AppTheme.info, AppTheme.infoInkOf(context));

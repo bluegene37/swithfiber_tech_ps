@@ -412,9 +412,9 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(StatusChangeSheet),
-          matching: find.byType(TextField),
+          matching: find.byKey(const ValueKey('jo_status_onsite_remarks_field')),
         ),
-        findsNothing,
+        findsOneWidget,
       );
       final saveBtn = find.byKey(const ValueKey('status_change_save'));
       expect(tester.widget<ElevatedButton>(saveBtn).onPressed, isNull);
@@ -1095,7 +1095,7 @@ void main() {
         final errors = <String>[];
         final origOnError = FlutterError.onError;
         FlutterError.onError = (details) {
-          errors.add(details.exceptionAsString());
+          errors.add(details.toString());
         };
         try {
           for (final screen in [

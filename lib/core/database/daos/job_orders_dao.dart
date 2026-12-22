@@ -213,6 +213,7 @@ class JobOrdersDao {
     int id, {
     required String status,
     required String? statusRemarks,
+    String? onsiteRemarks,
     DateTime? startTimeStamp,
     DateTime? endTimeStamp,
     DateTime? modifiedDate,
@@ -222,6 +223,7 @@ class JobOrdersDao {
       _patch(id, {
         'status': status,
         'status_remarks': statusRemarks,
+        if (onsiteRemarks != null) 'onsite_remarks': onsiteRemarks,
         if (startTimeStamp != null) 'start_timestamp': dateText(startTimeStamp),
         if (endTimeStamp != null) 'end_timestamp': dateText(endTimeStamp),
         if (modifiedDate != null) 'modified_date': dateText(modifiedDate),

@@ -35,11 +35,11 @@ class JobCard extends StatelessWidget {
     // Gene - Dec, 8, 2026: lock card navigation, call, and detail tap on rescheduled, completed, or unstarted jobs
     final isActionLocked = !job.isWorkUnlocked;
     final canCall = !isActionLocked && (job.contactNumber?.isNotEmpty == true);
-    final location = [
+    final location = LocationService.formatDisplayPlace(
       job.address,
-      if (job.barangay?.isNotEmpty == true) job.barangay!,
-      if (job.city?.isNotEmpty == true) job.city!,
-    ].join(', ');
+      barangay: job.barangay,
+      city: job.city,
+    );
 
     // Calculate distance from technician if coordinates available
     String? distanceStr;
@@ -99,7 +99,7 @@ class JobCard extends StatelessWidget {
                             runSpacing: 4,
                             children: [
                               Text(
-                                job.ticketNumber,
+                                job.displayTicketNumber,
                                 style: context.text.titleSmall?.copyWith(
                                   fontFamily: 'JetBrains Mono',
                                   fontWeight: FontWeight.w700,
@@ -292,8 +292,7 @@ class JobCard extends StatelessWidget {
                       ),
                     ],
                     */
-                    // Gene - Dec, 12, 2026: hide address and phone on JobCard until record is started
-                    if (!isActionLocked) ...[
+                    if (location.isNotEmpty) ...[
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -316,8 +315,10 @@ class JobCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ],
+                    if (!isActionLocked) ...[
                       if (job.contactNumber?.isNotEmpty == true) ...[
-                        const SizedBox(height: 4),
+                        if (location.isNotEmpty) const SizedBox(height: 4),
                         Row(
                           children: [
                             Icon(CupertinoIcons.phone, size: 18, color: muted),
@@ -335,7 +336,8 @@ class JobCard extends StatelessWidget {
                           ],
                         ),
                       ],
-                    ] else
+                    ] else ...[
+                      if (location.isNotEmpty) const SizedBox(height: 4),
                       Row(
                         key: ValueKey('job_card_contact_locked_${job.id}'),
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,10 +348,10 @@ class JobCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               job.isViewOnlyOrder
-                                  ? 'Address & contact hidden'
+                                  ? 'Contact details hidden'
                                   : job.isTimingFinished
-                                      ? 'Tap Start Again to view address & contact'
-                                      : 'Start record to view address & contact',
+                                      ? 'Tap Start Again to view contact'
+                                      : 'Start record to view contact',
                               style: context.text.bodySmall?.copyWith(
                                 color: muted,
                               ),
@@ -359,6 +361,7 @@ class JobCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ],
                   ],
                 ),
               ),

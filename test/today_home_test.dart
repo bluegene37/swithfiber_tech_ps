@@ -102,7 +102,7 @@ void main() {
     // Without a GPS fix the next job is the list's first; its barangay varies
     // with the list order, the counts do not.
     expect(
-        find.textContaining('3 jobs · 1 done today · next '), findsOneWidget);
+        find.textContaining('3 Job Orders · 1 done today · next '), findsOneWidget);
 
     /*
     // Every job is the same card with the same three actions, so the
@@ -163,19 +163,18 @@ void main() {
     expect(find.byIcon(Icons.call_outlined), findsNWidgets(3));
     expect(find.byIcon(Icons.alternate_email_rounded), findsNWidgets(3));
     */
-    // Gene - Dec, 12, 2026: unstarted expanded cards hide address, phones, email, and Copy contact while keeping Barangay and plant info
+    // Unstarted expanded cards show complete address while hiding phones, email, and Copy contact.
     expect(find.text('SF-2026-1 (1)'), findsOneWidget);
-    expect(find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsNothing);
+    expect(find.text('Lot 1, Fiber Street, Batingan, Binangonan'),
+        findsOneWidget);
     expect(find.text('09171234567 · 09181234567'), findsNothing);
     expect(find.text('sub1@example.com'), findsNothing);
     expect(find.byTooltip('Copy contact'), findsNothing);
-    expect(find.byIcon(Icons.location_on_outlined), findsNothing);
     expect(find.byIcon(Icons.call_outlined), findsNothing);
     expect(find.byIcon(Icons.alternate_email_rounded), findsNothing);
     expect(find.byKey(const ValueKey('job_contact_locked_1')), findsOneWidget);
     expect(find.byKey(const ValueKey('job_contact_locked_2')), findsOneWidget);
     expect(find.byKey(const ValueKey('job_contact_locked_3')), findsOneWidget);
-    expect(find.textContaining('Brgy.'), findsWidgets);
 
     // The others are rows with a status word, never a pill.
     expect(find.text('Rosario Villanueva'), findsOneWidget);
@@ -246,16 +245,16 @@ void main() {
     expect(
       JobOrdersScreen.summaryLine(
           scheduled: 4, doneToday: 1, next: job(1, 'x', barangay: 'Tayuman')),
-      '4 jobs · 1 done today · next Tayuman',
+      '4 Job Orders · 1 done today · next Lot 1, Fiber Street, Tayuman, Binangonan',
     );
     expect(
       JobOrdersScreen.summaryLine(
           scheduled: 1, doneToday: 0, next: job(1, 'x')),
-      '1 job · 0 done today · next Batingan',
+      '1 Job Order · 0 done today · next Lot 1, Fiber Street, Batingan, Binangonan',
     );
     expect(
       JobOrdersScreen.summaryLine(scheduled: 0, doneToday: 6, next: null),
-      'No scheduled jobs · 6 done today',
+      'No Job Orders · 6 done today',
     );
   });
 
@@ -318,17 +317,18 @@ void main() {
     expect(find.text('DETAILS'), findsOneWidget);
     expect(selectedJob, isNull);
 
-    // Initially collapsed: secondary address is not visible
+    // Full address is always visible even when collapsed; expanded reference/contact details remain hidden.
     expect(
-        find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsNothing);
+        find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('job_reference_photos_1')), findsNothing);
 
     // Tap on the customer name on the card body
     await tester.tap(find.text('Blaine Ivory Medel'));
     await tester.pump();
 
-    // Now expanded: secondary address is visible, but navigation was NOT triggered
+    // Now expanded: expanded details are visible, and navigation was NOT triggered
     expect(
-        find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsOneWidget);
+        find.byKey(const ValueKey('job_reference_photos_1')), findsOneWidget);
     expect(find.text('DETAILS'), findsOneWidget);
     expect(selectedJob, isNull);
 
@@ -347,11 +347,12 @@ void main() {
     expect(selectedJob, isNotNull);
     expect(selectedJob!.id, 1);
 
-    // Tapping the card body again collapses the secondary address
+    // Tapping the card body again collapses expanded reference photos while keeping full address visible.
     await tester.tap(find.text('Blaine Ivory Medel'));
     await tester.pump();
+    expect(find.byKey(const ValueKey('job_reference_photos_1')), findsNothing);
     expect(
-        find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsNothing);
+        find.text('Lot 1, Fiber Street, Batingan, Binangonan'), findsOneWidget);
     expect(find.text('DETAILS'), findsOneWidget);
   });
 

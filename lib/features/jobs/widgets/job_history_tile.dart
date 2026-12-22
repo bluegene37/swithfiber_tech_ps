@@ -81,9 +81,8 @@ class JobHistoryTile extends StatelessWidget {
       city: job.city,
     );
     */
-    // Gene - Dec, 12, 2026: omit street address on history tile so only barangay and city show
     final place = LocationService.formatDisplayPlace(
-      null,
+      job.address,
       barangay: job.barangay,
       city: job.city,
     );
@@ -119,7 +118,7 @@ class JobHistoryTile extends StatelessWidget {
           : null,
       title: job.customerName,
       subtitle: place.isEmpty ? null : place,
-      data: job.ticketNumber,
+      data: job.displayTicketNumber,
       footnote: footnote.isEmpty ? null : footnote,
       statusLabel: label,
       onTap: onTap,
@@ -138,13 +137,24 @@ class JobHistoryTile extends StatelessWidget {
     case SiteException.failed:
       return ('Failed', AppTheme.danger, AppTheme.dangerInkOf(context));
     case SiteException.reschedule:
-      return ('Reschedule', AppTheme.warning, AppTheme.warningInkOf(context));
+      return (
+        'Reschedule',
+        AppTheme.rescheduledOrange,
+        AppTheme.rescheduledInkOf(context),
+      );
     case null:
       break;
   }
   // Gene - Dec, 14, 2026: style Failed jobs in history list
   if (j.isFailed) {
     return ('Failed', AppTheme.danger, AppTheme.dangerInkOf(context));
+  }
+  if (j.isRescheduled) {
+    return (
+      'Rescheduled',
+      AppTheme.rescheduledOrange,
+      AppTheme.rescheduledInkOf(context),
+    );
   }
   if (j.isCompleted) {
     return ('Completed', AppTheme.success, AppTheme.successInkOf(context));

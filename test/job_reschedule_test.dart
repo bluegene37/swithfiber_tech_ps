@@ -214,12 +214,13 @@ void main() {
       for (final reason in RescheduleReasons.all) {
         expect(find.text(reason), findsOneWidget);
       }
-      // No free-text box anywhere in the sheet.
+      // Optional Onsite Remarks box appears below the reason list.
       expect(
           find.descendant(
               of: find.byType(StatusChangeSheet),
-              matching: find.byType(TextField)),
-          findsNothing);
+              matching: find.byKey(
+                  const ValueKey('jo_status_onsite_remarks_field'))),
+          findsOneWidget);
       final save = find.byKey(const ValueKey('status_change_save'));
       expect(tester.widget<ElevatedButton>(save).onPressed, isNull,
           reason: 'Rescheduled without a reason cannot be saved');

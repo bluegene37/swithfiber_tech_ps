@@ -304,7 +304,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       final todayTab = find.ancestor(
-        of: find.text('Today'),
+        of: find.text('Job Orders'),
         matching: find.byType(GestureDetector),
       );
       final repairsTab = find.ancestor(
@@ -638,6 +638,11 @@ void main() {
 
       final jobOverflows = await pumpAt200(JobOrdersScreen(jobsSignals: jobs));
       expect(jobOverflows, isEmpty, reason: jobOverflows.join('\n'));
+      await tester.scrollUntilVisible(
+        find.text('NEW'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('NEW'), findsOneWidget);
 
       final orderOverflows =

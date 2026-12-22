@@ -653,7 +653,7 @@ class JobRepository {
       timingEntryId = await timingHistory?.recordFinish(
         orderType: WorkTimingEntry.orderTypeJobOrder,
         orderId: id,
-        orderReference: existing.ticketNumber,
+        orderReference: existing.displayTicketNumber,
         customerName: existing.customerName,
         userId: resolvedTechId,
         userName: userName ?? resolveTimingUserName(fallbackEmail: email),
@@ -823,6 +823,7 @@ class JobRepository {
     int id, {
     required JobStatus status,
     String? statusRemarks,
+    String? onsiteRemarks,
     String? techId,
     String? userName,
     String? technicianEmail,
@@ -843,6 +844,12 @@ class JobRepository {
         status == JobStatus.rescheduled || status == JobStatus.failed;
     if (closesWork) {
       final parsedUid = int.tryParse(techId?.trim() ?? '');
+      final stopParts = <String>[
+        if (statusRemarks != null && statusRemarks.trim().isNotEmpty)
+          statusRemarks.trim(),
+        if (onsiteRemarks != null && onsiteRemarks.trim().isNotEmpty)
+          onsiteRemarks.trim(),
+      ];
       try {
         await workClocks.stopActiveClockForOrder(
           entityType: WorkClockEntityType.jobOrder,
@@ -850,7 +857,7 @@ class JobRepository {
           pauseReason: status == JobStatus.failed
               ? WorkClockPauseReasons.failed
               : WorkClockPauseReasons.rescheduled,
-          stopNotes: statusRemarks,
+          stopNotes: stopParts.isEmpty ? null : stopParts.join(' · '),
           userId: parsedUid,
         );
       } catch (_) {}
@@ -860,6 +867,7 @@ class JobRepository {
       id,
       status: status.wireValue,
       statusRemarks: closesWork ? statusRemarks : '',
+      onsiteRemarks: closesWork ? onsiteRemarks : null,
       modifiedDate: closesWork ? DateTime.now() : null,
       modifiedBy: _resolveModifiedBy(technicianEmail),
       isSynced: false,
@@ -909,7 +917,7 @@ class JobRepository {
       timingEntryId = await timingHistory?.recordFinish(
         orderType: WorkTimingEntry.orderTypeJobOrder,
         orderId: id,
-        orderReference: existing.ticketNumber,
+        orderReference: existing.displayTicketNumber,
         customerName: existing.customerName,
         userId: resolvedTechId,
         userName: userName ?? resolveTimingUserName(fallbackEmail: email),

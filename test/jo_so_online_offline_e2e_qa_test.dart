@@ -875,8 +875,12 @@ void main() {
     PhotoStorageService.instance.setDirectoryForTesting(null);
     RemotePhotoCacheService.instance.setCacheDirectoryForTesting(null);
     DraftStorageService.instance.resetForTesting();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      try {
+        await tempDir.delete(recursive: true);
+      } catch (_) {}
     }
   });
 

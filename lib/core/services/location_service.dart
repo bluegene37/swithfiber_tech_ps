@@ -235,18 +235,39 @@ class LocationService {
     final segments = <String>[];
     final seenTokens = <String>{};
 
+    String stripBarangayPrefix(String value) => value
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^(?:brgy\.?|barangay)\s+'), '')
+        .trim();
+
     void addPart(String? raw) {
       final clean = raw?.trim() ?? '';
       if (clean.isEmpty) return;
       final token = clean.toLowerCase();
-      if (seenTokens.contains(token)) return;
+      final core = stripBarangayPrefix(clean);
+      if (seenTokens.contains(token) || (core.isNotEmpty && seenTokens.contains(core))) {
+        return;
+      }
+      final prefixPattern = core.isNotEmpty
+          ? RegExp(
+              '(?:^|[\\s,])(?:brgy\\.?|barangay)\\s+${RegExp.escape(core)}\$',
+              caseSensitive: false,
+            )
+          : null;
       final alreadyCovered = segments.any(
-        (existing) => existing.toLowerCase().split(',').any(
-              (sub) => sub.trim() == token,
-            ),
+        (existing) => existing.toLowerCase().split(',').any((sub) {
+          final subTrim = sub.trim();
+          final subCore = stripBarangayPrefix(subTrim);
+          if (subTrim == token || (core.isNotEmpty && subCore == core)) {
+            return true;
+          }
+          return prefixPattern != null && prefixPattern.hasMatch(subTrim);
+        }),
       );
       if (alreadyCovered) return;
       seenTokens.add(token);
+      if (core.isNotEmpty) seenTokens.add(core);
       segments.add(clean);
     }
 

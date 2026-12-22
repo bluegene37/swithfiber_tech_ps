@@ -66,9 +66,8 @@ class ServiceOrderHistoryTile extends StatelessWidget {
       city: order.city,
     );
     */
-    // Gene - Dec, 12, 2026: omit street address on service history tile so only barangay and city show
     final place = LocationService.formatDisplayPlace(
-      null,
+      order.address,
       barangay: order.barangay,
       city: order.city,
     );
@@ -133,6 +132,15 @@ class ServiceOrderHistoryTile extends StatelessWidget {
         ? visit
         : (support.isNotEmpty ? support : 'Failed');
     return (label, AppTheme.danger, AppTheme.dangerInkOf(context));
+  }
+
+  if (visitLower.contains('reschedul') || supportLower.contains('reschedul')) {
+    final label = visitLower.contains('reschedul') ? visit : support;
+    return (
+      label.isNotEmpty ? label : 'Rescheduled',
+      AppTheme.rescheduledOrange,
+      AppTheme.rescheduledInkOf(context),
+    );
   }
 
   final label = (visit.isNotEmpty &&

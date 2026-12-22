@@ -883,15 +883,12 @@ void main() {
         listScroll.position.jumpTo(listScroll.position.maxScrollExtent - 250);
         await tester.pump();
         final loadMoreBtn = find.byKey(const ValueKey('job_history_load_more'));
-        await tester.scrollUntilVisible(
-          loadMoreBtn,
-          100,
-          scrollable: find.descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          ),
-        );
+        if (loadMoreBtn.evaluate().isEmpty) {
+          listScroll.position.jumpTo(listScroll.position.maxScrollExtent);
+          await tester.pump();
+        }
         if (loadMoreBtn.evaluate().isNotEmpty) {
+          await tester.ensureVisible(loadMoreBtn);
           await tester.tap(loadMoreBtn);
         }
         /*

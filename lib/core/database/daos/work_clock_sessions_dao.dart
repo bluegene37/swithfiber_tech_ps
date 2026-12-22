@@ -24,7 +24,7 @@ class WorkClockSessionsDao {
       'u.username AS user_username, '
       'u.email AS user_email, '
       'COALESCE('
-      '  jo.ticket_number, '
+      "  NULLIF(TRIM(jo.ticket_number), ''), "
       "  CASE WHEN so.id IS NOT NULL THEN 'SO-' || printf('%04d', CAST(so.id AS INTEGER)) END, "
       "  CASE WHEN w.entity_type = 'SERVICE_ORDER' "
       "       THEN 'SO-' || printf('%04d', CAST(w.entity_id AS INTEGER)) "

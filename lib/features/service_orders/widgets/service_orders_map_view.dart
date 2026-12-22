@@ -405,30 +405,25 @@ class _ServiceOrdersMapViewState extends State<ServiceOrdersMapView> {
                           ),
                         ],
                         */
-                        // Gene - Dec, 12, 2026: hide repair address on map popup until ticket is started
-                        if (selected.isWorkUnlocked &&
-                            selected.address.trim().isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
+                        () {
+                          final formattedPlace = LocationService.formatDisplayPlace(
                             selected.address,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.text.bodySmall,
-                          ),
-                        ] else if (!selected.isWorkUnlocked) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            (selected.isRescheduled || selected.isHistory)
-                                ? 'Address hidden'
-                                : 'Start record to view address',
-                            key: const ValueKey('repairs_map_address_locked'),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.text.bodySmall!.copyWith(
-                              color: AppTheme.secondaryInkOf(context),
+                            barangay: selected.barangay,
+                            city: selected.city,
+                          );
+                          if (formattedPlace.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              formattedPlace,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.bodySmall,
                             ),
-                          ),
-                        ],
+                          );
+                        }(),
                         if (distanceText != null) ...[
                           const SizedBox(height: 4),
                           Text(

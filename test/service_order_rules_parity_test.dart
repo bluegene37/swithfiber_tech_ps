@@ -719,8 +719,8 @@ void main() {
       expect(find.byKey(const ValueKey('service_order_status_change')),
           findsNothing);
       expect(find.text('Complete service order'), findsNothing);
-      // Gene - Dec, 12, 2026: rescheduling hides address, phone, and email immediately
-      expect(find.textContaining('123 Fiber St'), findsNothing);
+      // Rescheduling keeps complete address visible while hiding phone and email.
+      expect(find.textContaining('123 Fiber St'), findsOneWidget);
       expect(find.text('09170000101'), findsNothing);
       expect(find.text('subscriber@example.com'), findsNothing);
       expect(

@@ -134,8 +134,12 @@ void main() {
     PhotoStorageService.instance.setDirectoryForTesting(null);
     RemotePhotoCacheService.instance.setCacheDirectoryForTesting(null);
     DraftStorageService.instance.resetForTesting();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     if (tempDir.existsSync()) {
-      tempDir.deleteSync(recursive: true);
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
     }
   });
 
@@ -211,7 +215,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('job_contact_locked_701')), findsOneWidget);
-      expect(find.textContaining('701 Secret Rd'), findsNothing);
+      expect(find.textContaining('701 Secret Rd'), findsWidgets);
       expect(
         find.byKey(const ValueKey('job_reference_photos_701')),
         findsOneWidget,

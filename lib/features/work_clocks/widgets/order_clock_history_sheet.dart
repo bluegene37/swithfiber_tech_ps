@@ -632,9 +632,16 @@ class _SessionHistoryTile extends StatelessWidget {
                   color: AppTheme.secondaryInkOf(context),
                 ),
               if (pauseLabel != null)
-                _StatusTag(
-                  label: pauseLabel,
-                  color: AppTheme.secondaryInkOf(context),
+                Builder(
+                  builder: (context) {
+                    final pill = AppTheme.outcomePillColors(context, pauseLabel);
+                    return _StatusTag(
+                      label: pauseLabel,
+                      color: pill.foreground,
+                      backgroundColor: pill.background,
+                      borderColor: pill.border,
+                    );
+                  },
                 ),
               if (!session.isSynced)
                 _StatusTag(
@@ -762,17 +769,24 @@ class _FallbackHistoryTile extends StatelessWidget {
 class _StatusTag extends StatelessWidget {
   final String label;
   final Color color;
+  final Color? backgroundColor;
+  final Color? borderColor;
 
-  const _StatusTag({required this.label, required this.color});
+  const _StatusTag({
+    required this.label,
+    required this.color,
+    this.backgroundColor,
+    this.borderColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppTheme.cardOf(context),
+        color: backgroundColor ?? AppTheme.cardOf(context),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppTheme.hairlineOf(context)),
+        border: Border.all(color: borderColor ?? AppTheme.hairlineOf(context)),
       ),
       child: Text(
         label,

@@ -471,7 +471,8 @@ class JobsSignals {
 
       // Search Query (Ticket #, Customer Name, Address, Barangay)
       if (query.isNotEmpty) {
-        final matchesTicket = job.ticketNumber.toLowerCase().contains(query);
+        final matchesTicket =
+            job.displayTicketNumber.toLowerCase().contains(query);
         final matchesCustomer = job.customerName.toLowerCase().contains(query);
         final matchesAddress = job.address.toLowerCase().contains(query);
         final matchesBarangay =
@@ -511,7 +512,8 @@ class JobsSignals {
 
       // Search Query (Ticket #, Customer Name, Address, Barangay)
       if (query.isNotEmpty) {
-        final matchesTicket = job.ticketNumber.toLowerCase().contains(query);
+        final matchesTicket =
+            job.displayTicketNumber.toLowerCase().contains(query);
         final matchesCustomer = job.customerName.toLowerCase().contains(query);
         final matchesAddress = job.address.toLowerCase().contains(query);
         final matchesBarangay =
@@ -741,7 +743,7 @@ class JobsSignals {
         return false;
       }
       if (query.isEmpty) return true;
-      return job.ticketNumber.toLowerCase().contains(query) ||
+      return job.displayTicketNumber.toLowerCase().contains(query) ||
           job.customerName.toLowerCase().contains(query) ||
           job.address.toLowerCase().contains(query) ||
           (job.barangay ?? '').toLowerCase().contains(query) ||
@@ -1188,12 +1190,14 @@ class JobsSignals {
     JobOrderDto job, {
     required JobStatus status,
     String? statusRemarks,
+    String? onsiteRemarks,
     String? techId,
   }) async {
     await repository.changeStatus(
       job.id,
       status: status,
       statusRemarks: statusRemarks,
+      onsiteRemarks: onsiteRemarks,
       techId: _resolveTechId(techId),
       userName: _resolveTechName(),
       technicianEmail: technicianEmail.value,
@@ -1286,7 +1290,7 @@ class JobsSignals {
         entityId: job.id,
         startNotes: startNotes,
         userId: parsedExplicitUid,
-        orderReference: job.ticketNumber,
+        orderReference: job.displayTicketNumber,
         customerName: job.customerName,
       );
       if (res.isNotAssigned) {

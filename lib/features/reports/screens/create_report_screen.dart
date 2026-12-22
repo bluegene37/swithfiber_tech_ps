@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 // Gene - Oct 13, 2026: Added services.dart import for FilteringTextInputFormatter in dynamic materials input.
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:signals_flutter/signals_flutter.dart';
 // Gene - Nov, 23, 2026: Added AppConstants, SecureStorageService, and AuthSignals for Visit By auto-fill & same-day Visit With memory.
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/image_capture_service.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/services/photo_storage_service.dart';
 // Gene - Dec, 13, 2026: import online/offline LCP-NAP-PORT availability service
 import '../../../core/services/port_availability_service.dart';
@@ -30,6 +32,7 @@ import '../../catalogs/services/catalog_service.dart';
 import '../../catalogs/widgets/router_model_picker.dart';
 import '../../jobs/models/job_order_model.dart';
 import '../../jobs/signals/jobs_signals.dart';
+import '../../lcp_nap/services/nearest_nap_finder.dart';
 import '../../../core/widgets/serial_scanner_sheet.dart';
 import '../../inventory/models/inventory_models.dart';
 import '../../inventory/repositories/inventory_repository.dart';
@@ -150,6 +153,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   BoxPortAvailability? _boxAvailability;
   bool _loadingPortAvailability = false;
   int _availabilityEpoch = 0;
+  List<NearestNapMatch> _nearestNaps = const [];
+  bool _nearestNapsFromDeviceGps = false;
 
   // Gene - Dec, 17, 2026: v16 inventory catalog, team van balances, SKU bindings, and serial match state
   List<InvCategoryDto> _invCategories = const [];
@@ -232,6 +237,30 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     }
   }
 
+  Future<void> _loadNearestNaps() async {
+    final job = widget.reportSignals.selectedJobOrder.value;
+    final pos = LocationService.instance.lastKnownPosition;
+    final target = job?.latLng ??
+        (pos != null ? LatLng(pos.latitude, pos.longitude) : null);
+    if (target == null) return;
+    final fromDeviceGps = job?.latLng == null && pos != null;
+    try {
+      final locs = await widget
+          .jobsSignals.repository.database.lcpNapLocationsDao
+          .getAllLocations();
+      if (!mounted) return;
+      final matches = NearestNapFinder.findNearest(
+        target: target,
+        locations: locs,
+        limit: 3,
+      );
+      setState(() {
+        _nearestNaps = matches;
+        _nearestNapsFromDeviceGps = fromDeviceGps;
+      });
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
@@ -260,6 +289,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     }
     // Gene - Dec, 13, 2026: refresh used_ports on open and load initial box occupancy if LCP + NAP are set
     unawaited(_portService.refreshUsedPorts());
+    unawaited(_loadNearestNaps());
     /*
     final initLcp = rep.lcp.value?.trim() ?? '';
     final initNap = rep.nap.value?.trim() ?? '';
@@ -1664,7 +1694,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                   )
                 else ...[
                   Text(
-                    job.ticketNumber,
+                    job.displayTicketNumber,
                     style: context.text.titleSmall!.copyWith(
                       fontFamily: 'JetBrains Mono',
                       fontWeight: FontWeight.w700,
@@ -1766,7 +1796,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        job.ticketNumber,
+                        job.displayTicketNumber,
                         style: context.text.labelSmall!.copyWith(
                           fontFamily: 'JetBrains Mono',
                           fontWeight: FontWeight.w700,
@@ -1943,7 +1973,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        job.ticketNumber,
+                        job.displayTicketNumber,
                         style: context.text.labelSmall!.copyWith(
                           fontFamily: 'JetBrains Mono',
                           fontWeight: FontWeight.w700,
@@ -2652,6 +2682,83 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
             ),
             const SizedBox(height: 14),
 
+            if (_nearestNaps.isNotEmpty) ...[
+              Container(
+                key: const ValueKey('report_nearest_naps_bar'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.fillOf(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.hairlineOf(context)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.near_me_rounded,
+                          size: 20,
+                          color: AppTheme.successInkOf(context),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'NEAREST LCP / NAP',
+                          style: context.text.labelMedium!.copyWith(
+                            color: AppTheme.secondaryInkOf(context),
+                          ),
+                        ),
+                        if (_nearestNapsFromDeviceGps) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '· Using your GPS',
+                            style: context.text.labelSmall!.copyWith(
+                              color: AppTheme.secondaryInkOf(context),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final match in _nearestNaps)
+                          ActionChip(
+                            key: ValueKey(
+                                'nearest_nap_suggestion_${match.nap.id}'),
+                            avatar: Icon(
+                              Icons.hub_rounded,
+                              size: 20,
+                              color: AppTheme.successInkOf(context),
+                            ),
+                            label: Text(
+                              '${match.nap.lcpNap} · ${LocationService.instance.formatDistance(match.distanceMeters)}',
+                              style: context.text.labelMedium,
+                            ),
+                            onPressed: () {
+                              rep.lcp.value = match.nap.lcp;
+                              rep.nap.value = match.nap.nap;
+                              _markDirtyAndSave();
+                              unawaited(
+                                _refreshBoxPortAvailability(
+                                  match.nap.lcp,
+                                  match.nap.nap,
+                                  resetIfInvalid: true,
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
             // 1. LCP Cabinet: Searchable sheet, required before NAP
             SignalBuilder(
               builder: (context) {
@@ -2777,6 +2884,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             final nap = rep.nap.value?.trim() ?? '';
                             if (lcp.isNotEmpty && nap.isNotEmpty) {
                               unawaited(_portService.refreshUsedPorts());
+    unawaited(_loadNearestNaps());
                               unawaited(
                                 _refreshBoxPortAvailability(
                                   lcp,
@@ -3234,6 +3342,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       final selectedLcp = rep.lcp.value?.trim() ?? '';
       if (selectedLcp.isNotEmpty) {
         unawaited(_portService.refreshUsedPorts());
+    unawaited(_loadNearestNaps());
         unawaited(
           _refreshBoxPortAvailability(
             selectedLcp,

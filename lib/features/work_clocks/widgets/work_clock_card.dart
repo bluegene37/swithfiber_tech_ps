@@ -987,18 +987,28 @@ class _WorkClockSessionRow extends StatelessWidget {
         if (session.pauseReason != null &&
             session.pauseReason!.trim().isNotEmpty) ...[
           const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppTheme.fillOf(context),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              session.pauseReason!,
-              style: context.text.labelSmall!.copyWith(
-                color: AppTheme.inkOf(context),
-              ),
-            ),
+          Builder(
+            builder: (context) {
+              final pill = AppTheme.outcomePillColors(
+                context,
+                session.pauseReason!,
+              );
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: pill.background,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: pill.border),
+                ),
+                child: Text(
+                  session.pauseReason!,
+                  style: context.text.labelSmall!.copyWith(
+                    color: pill.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              );
+            },
           ),
         ],
         if (session.startNotes != null &&

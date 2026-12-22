@@ -61,9 +61,9 @@ void main() {
     expect(find.text('SF-2026-0099 (99)'), findsOneWidget);
     expect(find.text('SCHEDULED'), findsOneWidget);
 
-    // Secondary details should be collapsed (hidden)
+    // Complete address is always visible on the card, while secondary specs remain collapsed.
     expect(find.text('123 Sampaguita Street, San Antonio, Pasig City'),
-        findsNothing);
+        findsOneWidget);
     expect(find.text('Fiber 200 Mbps'), findsNothing);
     expect(find.text('09171234567'), findsNothing);
 
@@ -96,9 +96,9 @@ void main() {
     await tester.tap(expandToggle);
     await tester.pumpAndSettle();
 
-    // Details are hidden once more, but action buttons remain visible
+    // Secondary details are hidden once more, while address and action buttons remain visible
     expect(find.text('123 Sampaguita Street, San Antonio, Pasig City'),
-        findsNothing);
+        findsOneWidget);
     expect(find.text('Fiber 200 Mbps'), findsNothing);
     expect(find.text('NAVIGATE'), findsOneWidget);
     expect(find.text('DETAILS'), findsOneWidget);

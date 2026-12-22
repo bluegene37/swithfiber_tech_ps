@@ -1095,6 +1095,16 @@ class JobOrderDto {
     return null;
   }
 
+  static bool _isFabricatedJoTicket(String value) =>
+      value.trim().toUpperCase().startsWith('JO-');
+
+  /// Display-only ticket fallback; never written back into `ticket_number` or `accountNo`.
+  String get displayTicketNumber {
+    final t = ticketNumber.trim();
+    if (t.isNotEmpty && !t.toUpperCase().startsWith('JO-')) return t;
+    return 'JO-$id';
+  }
+
   /// The subscriber or installation location fix, parsed from addressCoordinates or rawJson if present.
   LatLng? get latLng {
     final coords = _addressCoordinates;
@@ -1163,6 +1173,21 @@ class JobOrderDto {
         }
       } catch (_) {}
     }
+    final addrMatch = RegExp(
+      r'GPS\s*:\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(address);
+    if (addrMatch != null) {
+      final latD = double.tryParse(addrMatch.group(1)!);
+      final lngD = double.tryParse(addrMatch.group(2)!);
+      if (latD != null &&
+          lngD != null &&
+          latD.abs() <= 90 &&
+          lngD.abs() <= 180 &&
+          !(latD == 0 && lngD == 0)) {
+        return LatLng(latD, lngD);
+      }
+    }
     return null;
   }
 
@@ -1192,9 +1217,16 @@ class JobOrderDto {
                 ?.toString()
                 .trim() ??
             '';
-    final ticketNumber = rawAccountNo.isNotEmpty
-        ? rawAccountNo
-        : (rawTicket.isNotEmpty ? rawTicket : 'JO-$id');
+    final cleanAccountNo =
+        rawAccountNo.isNotEmpty && !_isFabricatedJoTicket(rawAccountNo)
+            ? rawAccountNo
+            : '';
+    final cleanTicket =
+        rawTicket.isNotEmpty && !_isFabricatedJoTicket(rawTicket)
+            ? rawTicket
+            : '';
+    final ticketNumber =
+        cleanAccountNo.isNotEmpty ? cleanAccountNo : cleanTicket;
 
     final rawFullName = (json['fullName'] ??
                 json['FullName'] ??
@@ -1849,7 +1881,7 @@ class JobOrderDto {
 
     return {
       'id': idText(id),
-      'ticket_number': ticketNumber,
+      'ticket_number': _isFabricatedJoTicket(ticketNumber) ? '' : ticketNumber.trim(),
       'customer_name': customerName,
       'contact_number': contactNumber,
       'address': address,
@@ -2715,14 +2747,24 @@ class JobOrderDto {
     }
 
     // 9. Account No
+    final existingAcc = payload['accountNo']?.toString().trim() ?? '';
+    if (_isFabricatedJoTicket(existingAcc)) {
+      payload.remove('accountNo');
+    }
     if (payload['accountNo'] == null ||
         payload['accountNo'].toString().trim().isEmpty) {
-      final acc = payload['AccountNo']?.toString() ??
-          payload['ticketNumber']?.toString() ??
-          payload['TicketNumber']?.toString() ??
-          ticketNumber;
-      if (acc.trim().isNotEmpty) {
-        payload['accountNo'] = acc.trim();
+      final candidates = [
+        payload['AccountNo']?.toString(),
+        payload['ticketNumber']?.toString(),
+        payload['TicketNumber']?.toString(),
+        ticketNumber,
+      ];
+      for (final c in candidates) {
+        final trimmed = c?.trim() ?? '';
+        if (trimmed.isNotEmpty && !_isFabricatedJoTicket(trimmed)) {
+          payload['accountNo'] = trimmed;
+          break;
+        }
       }
     }
 
@@ -2812,6 +2854,7 @@ class JobOrderDto {
     if (trimmed.isEmpty) return false;
     if (trimmed == '0' || trimmed == '1' || trimmed == '2') return false;
     if (trimmed.contains('picsum.photos')) return false;
+    if (trimmed.toLowerCase().startsWith(r'd:\switch\images\')) return true;
     return !PhotoStorageService.instance.isCapturedImage(trimmed);
   }
 

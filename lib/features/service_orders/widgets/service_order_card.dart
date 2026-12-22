@@ -674,7 +674,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
       for (final job in jobs) {
         final ticket = job.ticketNumber.trim().toLowerCase();
         final appId = job.applicationId?.trim().toLowerCase() ?? '';
-        if (acct == ticket || (appId.isNotEmpty && acct == appId)) {
+        if ((ticket.isNotEmpty && acct == ticket) ||
+            (appId.isNotEmpty && acct == appId)) {
           return job;
         }
       }
@@ -1055,8 +1056,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
         rawStatus.toLowerCase().startsWith('reschedule')
             ? rawStatus
             : 'Rescheduled',
-        AppTheme.warning,
-        AppTheme.warningInkOf(context),
+        AppTheme.rescheduledOrange,
+        AppTheme.rescheduledInkOf(context),
       );
     }
     if (order.isUrgent) {
@@ -1234,6 +1235,7 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
         ],
       ),
       title: order.fullName,
+      subtitle: place.isEmpty ? null : place,
       data: '$soCode (${order.accountNumber})',
       statusLabel: statusLabel,
       isNew: isNew,
@@ -1404,11 +1406,6 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!isActionLocked && place.isNotEmpty)
-                  _ServiceDetailLine(
-                    icon: Icons.location_on_outlined,
-                    text: place,
-                  ),
                 if (plant.isNotEmpty)
                   _ServiceDetailLine(
                     icon: Icons.hub_outlined,
@@ -1443,10 +1440,10 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                     text: (widget.readOnly ||
                             order.isHistory ||
                             order.isRescheduled)
-                        ? 'Address & contact hidden'
+                        ? 'Contact details hidden'
                         : order.isTimingFinished
-                            ? 'Tap Start Again to view address & contact'
-                            : 'Start record to view address & contact',
+                            ? 'Tap Start Again to view contact'
+                            : 'Start record to view contact',
                   ),
                 // Gene - Dec, 14, 2026: show Front of House and Land Mark photos whenever SO dropdown is expanded
                 () {
@@ -1668,9 +1665,8 @@ class _ServiceOrderCardState extends State<ServiceOrderCard> {
                               'service_order_reschedule_button_${order.id}'),
                           label: 'Rescheduled',
                           icon: Icons.event_repeat_rounded,
-                          inkColor: AppTheme.warningInkOf(context),
-                          borderColor:
-                              AppTheme.warning.withValues(alpha: 0.5),
+                          inkColor: AppTheme.rescheduledInkOf(context),
+                          borderColor: AppTheme.rescheduledBorderOf(context),
                           onPressed: isBusy
                               ? null
                               : () {

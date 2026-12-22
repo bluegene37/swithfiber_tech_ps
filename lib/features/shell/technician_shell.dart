@@ -10,6 +10,7 @@ import '../../core/database/daos/pending_attachments_dao.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/network_connectivity_service.dart';
 import '../../core/services/badge_service.dart';
+import '../../core/services/location_service.dart';
 import '../../core/sync/lookups_sync_service.dart';
 // Gene - Nov, 27, 2026: Added PowerSyncService import to skip legacy REST polling timer when replicated sync is active.
 import '../../core/sync/powersync_service.dart';
@@ -1144,7 +1145,7 @@ class _TechnicianShellState extends State<TechnicianShell>
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
-                                job.ticketNumber,
+                                job.displayTicketNumber,
                                 style: context.text.labelMedium!.copyWith(
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -1230,47 +1231,26 @@ class _TechnicianShellState extends State<TechnicianShell>
 
         final badgeTitle = isJob ? 'NEW DISPATCH' : 'NEW SERVICE ORDER';
         final ticketOrAccount = isJob
-            ? currentJob!.ticketNumber
+            ? currentJob!.displayTicketNumber
             : (currentOrder!.accountNumber.isNotEmpty
                 ? currentOrder.accountNumber
                 : 'SO #${currentOrder.id}');
         final clientName =
             isJob ? currentJob!.customerName : currentOrder!.fullName;
-        /*
         final subtitleText = isJob
-            ? [
+            ? LocationService.formatDisplayPlace(
                 currentJob!.address,
-                if (currentJob.barangay?.isNotEmpty == true)
-                  currentJob.barangay!,
-              ].join(', ')
+                barangay: currentJob.barangay,
+                city: currentJob.city,
+              )
             : [
-                currentOrder!.concern,
-                if (currentOrder.address.isNotEmpty) currentOrder.address,
-              ].join(' • ');
-        */
-        // Gene - Dec, 12, 2026: omit street address from new dispatch alert banner unless started
-        final subtitleText = isJob
-            ? (currentJob!.isWorkUnlocked
-                ? [
-                    currentJob.address,
-                    if (currentJob.barangay?.isNotEmpty == true)
-                      currentJob.barangay!,
-                  ].join(', ')
-                : [
-                    if (currentJob.barangay?.trim().isNotEmpty == true)
-                      'Brgy. ${currentJob.barangay!.trim()}',
-                    'Start record to view address',
-                  ].join(' · '))
-            : (currentOrder!.isWorkUnlocked
-                ? [
-                    currentOrder.concern,
-                    if (currentOrder.address.isNotEmpty) currentOrder.address,
-                  ].join(' • ')
-                : [
-                    currentOrder.concern,
-                    if (currentOrder.barangay?.trim().isNotEmpty == true)
-                      'Brgy. ${currentOrder.barangay!.trim()}',
-                  ].where((s) => s.trim().isNotEmpty).join(' • '));
+                currentOrder!.concern.trim(),
+                LocationService.formatDisplayPlace(
+                  currentOrder.address,
+                  barangay: currentOrder.barangay,
+                  city: currentOrder.city,
+                ),
+              ].where((s) => s.isNotEmpty).join(' • ');
 
         return Positioned(
           top: topPadding + 10,
@@ -1466,7 +1446,7 @@ class _TechnicianShellState extends State<TechnicianShell>
                 index: _tabScheduled,
                 icon: CupertinoIcons.calendar,
                 activeIcon: CupertinoIcons.calendar_today,
-                label: 'Today',
+                label: 'Job Orders',
                 badgeSignal: jobs.unreadScheduledCount,
                 badgeColor: AppTheme.primary,
                 isDark: isDark,

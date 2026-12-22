@@ -489,7 +489,7 @@ class _JobsMapViewState extends State<JobsMapView> {
                               ],
                             ),
                             child: Text(
-                              job.ticketNumber,
+                              job.displayTicketNumber,
                               // Map furniture sits in a fixed-size box, so it
                               // keeps one line at one size. Letting it wrap or
                               // follow the system font scale overflowed the
@@ -740,7 +740,7 @@ class _JobsMapViewState extends State<JobsMapView> {
                       color: AppTheme.primarySubtleBorder, width: 0.5),
                 ),
                 child: Text(
-                  job.ticketNumber,
+                  job.displayTicketNumber,
                   style: context.text.labelLarge!.copyWith(
                     color: AppTheme.brandInkOf(context),
                   ),
@@ -796,11 +796,8 @@ class _JobsMapViewState extends State<JobsMapView> {
             overflow: TextOverflow.ellipsis,
           ),
           */
-          // Gene - Dec, 12, 2026: hide job address on map popup until record is started
           Text(
-            isActionLocked
-                ? '${job.planName ?? "Fiber Plan"} • ${job.isViewOnlyOrder ? "Address hidden" : "Start record to view address"}'
-                : '${job.planName ?? "Fiber Plan"} • ${job.address}',
+            '${job.planName ?? "Fiber Plan"} • ${LocationService.formatDisplayPlace(job.address, barangay: job.barangay, city: job.city).isNotEmpty ? LocationService.formatDisplayPlace(job.address, barangay: job.barangay, city: job.city) : job.address}',
             key: ValueKey('jobs_map_subtitle_${job.id}'),
             style: context.text.bodySmall,
             maxLines: 1,

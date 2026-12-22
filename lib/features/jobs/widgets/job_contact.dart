@@ -8,7 +8,7 @@ import '../models/job_order_model.dart';
 /// point the technician can edit in the messaging app, not a script.
 String smsTemplateFor(JobOrderDto job) =>
     'Good day ${job.customerName}, Switch Fiber Technician is arriving '
-    'shortly for ticket ${job.ticketNumber}.';
+    'shortly for ticket ${job.displayTicketNumber}.';
 
 /// Opens the dialer on the job's contact number, or lets the technician pick
 /// between primary and alternate numbers when both are present.
@@ -101,7 +101,7 @@ Future<void> _contact(
   final numbers = contactNumbersFor(job);
   if (numbers.isEmpty) {
     messenger.showSnackBar(SnackBar(
-      content: Text('No contact number on ${job.ticketNumber}.'),
+      content: Text('No contact number on ${job.displayTicketNumber}.'),
       behavior: SnackBarBehavior.floating,
     ));
     return;

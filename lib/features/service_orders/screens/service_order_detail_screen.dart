@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/draft_storage_service.dart';
 import '../../../core/services/image_capture_service.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/services/map_navigation_service.dart';
 import '../../../core/services/photo_storage_service.dart';
 // Gene - Dec, 13, 2026: import online/offline port availability service for SO relocation port picker
@@ -2095,7 +2096,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             : (order.isHistory || order.isDone
                 ? AppTheme.successInkOf(context)
                 : (order.isRescheduled
-                    ? AppTheme.warningInkOf(context)
+                    ? AppTheme.rescheduledInkOf(context)
                     : AppTheme.infoInkOf(context)));
 
         return PopScope(
@@ -3086,12 +3087,16 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             ] else
               const SizedBox(height: 6),
             */
-            // Gene - Dec, 12, 2026: hide address, phone, and email on ServiceOrderDetailScreen until ticket is started
-            if (canAct) ...[
-              if (order.address.trim().isNotEmpty ||
-                  order.barangay?.trim().isNotEmpty == true ||
-                  order.city?.trim().isNotEmpty == true) ...[
-                Row(
+            () {
+              final place = LocationService.formatDisplayPlace(
+                order.address,
+                barangay: order.barangay,
+                city: order.city,
+              );
+              if (place.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Padding(
@@ -3102,26 +3107,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        [
-                          if (order.address.trim().isNotEmpty)
-                            order.address.trim(),
-                          if (order.barangay?.trim().isNotEmpty == true &&
-                              !order.address.toLowerCase().contains(
-                                  order.barangay!.trim().toLowerCase()))
-                            order.barangay!.trim(),
-                          if (order.city?.trim().isNotEmpty == true &&
-                              !order.address
-                                  .toLowerCase()
-                                  .contains(order.city!.trim().toLowerCase()))
-                            order.city!.trim(),
-                        ].join(', '),
+                        place,
                         style: context.text.bodyMedium,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-              ],
+              );
+            }(),
+            if (canAct) ...[
               if (order.contactNumber.trim().isNotEmpty ||
                   order.emailAddress.trim().isNotEmpty) ...[
                 Wrap(
@@ -3180,10 +3174,10 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       (widget.readOnly ||
                               order.isHistory ||
                               order.isRescheduled)
-                          ? 'Address and contact details are hidden for this record.'
+                          ? 'Contact details are hidden for this record.'
                           : order.isTimingFinished
-                              ? 'Tap Start Again on the list to view address and contact details.'
-                              : 'Start this record on the list to view address and contact details.',
+                              ? 'Tap Start Again on the list to view contact details.'
+                              : 'Start this record on the list to view contact details.',
                       style: context.text.bodySmall!.copyWith(
                         color: AppTheme.secondaryInkOf(context),
                       ),
@@ -3450,15 +3444,15 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         : (order.supportRemarks?.trim().isNotEmpty == true
             ? order.supportRemarks!.trim()
             : null);
-    final warningInk = AppTheme.warningInkOf(context);
+    final rescheduledInk = AppTheme.rescheduledInkOf(context);
     return Container(
       key: const ValueKey('service_order_rescheduled_banner'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF3B2506) : AppTheme.warningSubtle,
+        color: AppTheme.rescheduledSubtleOf(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A),
+          color: AppTheme.rescheduledBorderOf(context),
         ),
       ),
       child: Row(
@@ -3466,7 +3460,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
         children: [
           Icon(
             Icons.event_repeat_rounded,
-            color: AppTheme.warning,
+            color: AppTheme.rescheduledOrange,
             size: 22,
           ),
           const SizedBox(width: 10),
@@ -3476,19 +3470,19 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               children: [
                 Text(
                   'Rescheduled',
-                  style: context.text.titleSmall!.copyWith(color: warningInk),
+                  style: context.text.titleSmall!.copyWith(color: rescheduledInk),
                 ),
                 if (detail != null) ...[
                   const SizedBox(height: 4),
                   Text(
                     detail,
-                    style: context.text.bodySmall!.copyWith(color: warningInk),
+                    style: context.text.bodySmall!.copyWith(color: rescheduledInk),
                   ),
                 ],
                 const SizedBox(height: 4),
                 Text(
                   'View only. This service order is rescheduled and cannot be completed or reported on.',
-                  style: context.text.bodySmall!.copyWith(color: warningInk),
+                  style: context.text.bodySmall!.copyWith(color: rescheduledInk),
                 ),
               ],
             ),
@@ -3611,7 +3605,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                       : (order.isHistory
                           ? AppTheme.successInkOf(context)
                           : (order.isRescheduled
-                              ? AppTheme.warningInkOf(context)
+                              ? AppTheme.rescheduledInkOf(context)
                               : AppTheme.serviceOrderInkOf(context))),
                 ),
               ],
@@ -3675,7 +3669,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               Text(
                 'View only. This service order is rescheduled and cannot be completed or reported on.',
                 style: context.text.bodySmall!.copyWith(
-                  color: AppTheme.warningInkOf(context),
+                  color: AppTheme.rescheduledInkOf(context),
                 ),
               ),
             ] else if (widget.readOnly || order.isHistory) ...[

@@ -34,8 +34,8 @@ class TodayGlancePanel extends StatelessWidget {
     required this.summary,
     this.actions = const [],
     this.now,
-    this.singularLabel = 'job today',
-    this.pluralLabel = 'jobs today',
+    this.singularLabel = 'Job Order',
+    this.pluralLabel = 'Job Orders',
     this.typeBadge,
     this.countColor,
   });

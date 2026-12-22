@@ -1897,46 +1897,20 @@ void main() {
       ));
       await tester.pump();
 
-      // Uses StatusRailRow with 4 actions and collapsed secondary details.
+      // Uses StatusRailRow with 4 actions, visible address, and collapsed secondary details.
       expect(find.byType(StatusRailRow), findsOneWidget);
       expect(find.text('SO-0305 (ACC-305)'), findsOneWidget);
-      expect(find.text('305 Rizal Blvd'), findsNothing);
+      expect(find.text('305 Rizal Blvd'), findsOneWidget);
       expect(find.text('NAVIGATE'), findsOneWidget);
       expect(find.text('CALL'), findsOneWidget);
       expect(find.text('SMS'), findsOneWidget);
       expect(find.text('DETAILS'), findsOneWidget);
 
-      /*
-      // Expand chevron reveals address & plant specs.
+      // Expand before Start keeps address visible while hiding phone/email; Start reveals contact, Finish hides contact again.
       await tester
           .tap(find.byKey(const ValueKey('service_order_expand_toggle_305')));
       await tester.pumpAndSettle();
       expect(find.text('305 Rizal Blvd'), findsOneWidget);
-      expect(
-          find.text('LCP LCP-10 · NAP NAP-04 · PORT Port 2'), findsOneWidget);
-
-      // Start -> shows Finish label; Finish -> shows Start Again label.
-      final soStartBtn =
-          find.byKey(const ValueKey('service_order_start_button_305'));
-      await tester.ensureVisible(soStartBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(soStartBtn);
-      await tester.pumpAndSettle();
-      expect(find.text('Finish'), findsOneWidget);
-
-      final soStopBtn =
-          find.byKey(const ValueKey('service_order_finish_button_305'));
-      await tester.ensureVisible(soStopBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(soStopBtn);
-      await tester.pumpAndSettle();
-      expect(find.text('Start Again'), findsOneWidget);
-      */
-      // Gene - Dec, 12, 2026: expand before Start hides address/phone/email, Start reveals them, Finish hides them again
-      await tester
-          .tap(find.byKey(const ValueKey('service_order_expand_toggle_305')));
-      await tester.pumpAndSettle();
-      expect(find.text('305 Rizal Blvd'), findsNothing);
       expect(find.text('09173053050'), findsNothing);
       expect(find.text('carlos@example.com'), findsNothing);
       expect(
@@ -1958,7 +1932,7 @@ void main() {
       expect(find.text('09173053050'), findsOneWidget);
       expect(find.text('carlos@example.com'), findsOneWidget);
 
-      // Finish -> hides address, phone, email again and shows Start Again label.
+      // Finish -> keeps full address visible while hiding phone and email again and showing Start Again label.
       final soStopBtn =
           find.byKey(const ValueKey('service_order_finish_button_305'));
       await tester.ensureVisible(soStopBtn);
@@ -1966,7 +1940,7 @@ void main() {
       await tester.tap(soStopBtn);
       await tester.pumpAndSettle();
       expect(find.text('Start Again'), findsOneWidget);
-      expect(find.text('305 Rizal Blvd'), findsNothing);
+      expect(find.text('305 Rizal Blvd'), findsOneWidget);
       expect(find.text('09173053050'), findsNothing);
       expect(find.text('carlos@example.com'), findsNothing);
       expect(
