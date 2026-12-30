@@ -1,4 +1,4 @@
-Closed testing update (v1.0.5+100):
-- Updated status pills (orange/red), full subscriber addresses, Job Order labels, and onsite remarks, and stopped writing JO- prefixes into AccountNo.
-- Added offline nearest LCP/NAP lookup for field installs.
-- Fixed repeated session-expired popups after login and Tracelet GPS provider checks, plus Tracelet background location tracking.
+Closed testing update (v1.0.5+101):
+- Added offline status banner and tappable Pending Sync Queue sheet with live upload counts and Last Synced time.
+- Added cabinet-filtered NAP picker, free-port badges on nearest NAP chips, and Locate Me GPS refresh.
+- Improved camera capture and NAP port performance, preserved tab scroll/filter state, and hardened offline sync recovery and TLS pinning.

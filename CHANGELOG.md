@@ -6,6 +6,19 @@ All notable changes to Switch Fiber Tech are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.5+101] - 2026-12-30
+
+### Added
+- Offline status banner and tappable Pending Sync Queue sheet with live queue counts, relative last-synced timestamps, and manual Sync Now trigger.
+- Cabinet-filtered NAP selector, free-port capacity badges on nearest-NAP chips, and GPS Locate Me refresh on Completion Reports.
+
+### Changed
+- Enforced SHA-256 TLS certificate pinning parity on the PowerSync Gateway HTTP client.
+- Precomputed `O(1)` NAP port occupancy index, removed Base64 round-trips during camera capture, memoized `PhotoCaptureTile` bytes/EXIF, and preserved tab state via lazy `IndexedStack`.
+
+### Fixed
+- Cleaned orphaned `pending_attachments` on permanent `4xx` sync errors, prevented foreground/WorkManager upload races, and preserved `assignedTeamId` and `modifiedBy` during photo offload.
+
 ## [1.0.5+100] - 2026-12-22
 
 ### Added
