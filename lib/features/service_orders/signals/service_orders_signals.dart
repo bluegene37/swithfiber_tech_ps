@@ -167,6 +167,7 @@ class ServiceOrdersSignals {
   late final WorkClockSignals workClocks;
   final bool _ownsWorkClocks;
   void Function()? _disposeClockOverlayEffect;
+  bool _isDisposed = false;
 
   ServiceOrdersSignals({
     ServiceOrdersApi? api,
@@ -560,6 +561,7 @@ class ServiceOrdersSignals {
   void _initClockOverlayEffect() {
     _disposeClockOverlayEffect?.call();
     _disposeClockOverlayEffect = effect(() {
+      if (_isDisposed) return;
       workClocks.allSessions.value;
       AuthSignals.instance.currentUser.value;
       final current = allOrders.peek();
@@ -585,9 +587,10 @@ class ServiceOrdersSignals {
   }
 
   void _initDriftStream() {
-    if (dao == null) return;
+    if (dao == null || _isDisposed) return;
     _driftSubscription?.cancel();
     _driftSubscription = dao!.watchAllOrders().listen((rawRows) {
+      if (_isDisposed) return;
       final rows = _applyClockOverlays(rawRows);
       /*
       final email = technicianEmail.value?.trim();
@@ -669,6 +672,9 @@ class ServiceOrdersSignals {
       if (newOpenOrders.isNotEmpty) {
         _triggerAlert(newOpenOrders.last);
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      if (_isDisposed) return;
+      syncError.value = 'Failed to watch service orders: $error';
     });
   }
 
@@ -740,6 +746,7 @@ class ServiceOrdersSignals {
   }
 
   Future<void> dispose() async {
+    _isDisposed = true;
     _disposeClockOverlayEffect?.call();
     _disposeClockOverlayEffect = null;
     if (_ownsWorkClocks) {
@@ -755,8 +762,11 @@ class ServiceOrdersSignals {
   /// Whether a sync request is in-flight
   final isSyncing = signal<bool>(false);
 
-  /// Error message from last sync attempt if any
+  /// Error message from last sync attempt or stream failure if any
   final syncError = signal<String?>(null);
+
+  /// Alias for [syncError] matching sibling signal containers.
+  Signal<String?> get errorMessage => syncError;
 
   /// Search query (subscriber name, account number, address)
   final searchQuery = signal<String>('');
@@ -773,7 +783,8 @@ class ServiceOrdersSignals {
   /// Logged-in technician email for matching
   final technicianEmail = signal<String?>(null);
   // Gene - Dec, 13, 2026: assignment filter bar selection (All / Direct / Team / specific team)
-  final assignmentFilter = signal<AssignmentFilter>(const AssignmentFilter.all());
+  final assignmentFilter =
+      signal<AssignmentFilter>(const AssignmentFilter.all());
 
   void setAssignmentFilter(AssignmentFilter filter) {
     assignmentFilter.value = filter;
@@ -2384,9 +2395,8 @@ class ServiceOrdersSignals {
 
     final cleanRemarks = visitRemarks?.trim();
     final cleanVisitBy = visitBy?.trim();
-    final nextVisitStatus = isReschedule
-        ? 'Rescheduled'
-        : (isFailed ? 'Failed' : normalized);
+    final nextVisitStatus =
+        isReschedule ? 'Rescheduled' : (isFailed ? 'Failed' : normalized);
     final updated = order.copyWith(
       visitStatus: nextVisitStatus,
       visitBy: closesWork && cleanVisitBy != null && cleanVisitBy.isNotEmpty
@@ -2399,8 +2409,7 @@ class ServiceOrdersSignals {
           : order.visitRemarks,
       supportStatus: lower == 'in progress'
           ? 'In Progress'
-          : (order.supportStatus.toLowerCase() == 'in progress' &&
-                  !isReschedule
+          : (order.supportStatus.toLowerCase() == 'in progress' && !isReschedule
               ? 'Open'
               : order.supportStatus),
       modifiedBy: resolvedUserName,

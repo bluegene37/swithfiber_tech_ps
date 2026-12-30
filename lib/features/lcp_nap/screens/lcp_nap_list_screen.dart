@@ -342,6 +342,12 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
             widget.serviceOrdersSignals?.allOrders.value ?? const [];
         final hasOccupancy =
             widget.jobsSignals != null || widget.serviceOrdersSignals != null;
+        final occupiedIndex = (hasOccupancy || _onlyNearbyFreePorts)
+            ? buildOccupiedPortsIndex(
+                jobs: jobs,
+                serviceOrders: serviceOrders,
+              )
+            : null;
         final myPos = LocationService.instance.lastKnownPosition;
 
         double? metersTo(LcpNapDto nap) {
@@ -359,10 +365,7 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
         if (_onlyNearbyFreePorts) {
           final freeSites = [
             for (final loc in locations)
-              if (countFreePorts(loc,
-                      jobs: jobs, serviceOrders: serviceOrders) >
-                  0)
-                loc,
+              if (countFreePorts(loc, occupiedIndex: occupiedIndex) > 0) loc,
           ]..sort((a, b) {
               final da = metersTo(a);
               final db = metersTo(b);
@@ -431,8 +434,7 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
                 final meters = metersTo(nap);
                 final free = countFreePorts(
                   nap,
-                  jobs: jobs,
-                  serviceOrders: serviceOrders,
+                  occupiedIndex: occupiedIndex,
                 );
                 return LcpNapCard(
                   location: nap,
@@ -476,8 +478,7 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
                   freePorts: hasOccupancy
                       ? countFreePorts(
                           nap,
-                          jobs: jobs,
-                          serviceOrders: serviceOrders,
+                          occupiedIndex: occupiedIndex,
                         )
                       : null,
                   distanceLabel: meters == null
@@ -707,7 +708,7 @@ class _LcpNapListScreenState extends State<LcpNapListScreen> {
 
   Widget _buildEmptyState(BuildContext context, LcpNapSignals signals) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,

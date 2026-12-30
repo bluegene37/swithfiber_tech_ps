@@ -803,8 +803,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (repo == null) return;
     try {
       final isPullout = _isPulloutCategory(_repairCategory);
-      final existing =
-          await repo.getOrderMaterials('SERVICE_ORDER', order.id);
+      final existing = await repo.getOrderMaterials('SERVICE_ORDER', order.id);
       final drafts = isPullout
           ? <OrderMaterialDraft>[]
           : await repo.buildConsumableDrafts(
@@ -1663,6 +1662,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     setState(() => _isSubmitting = false);
 
     if (success) {
+      HapticFeedback.mediumImpact().catchError((_) {});
       // Gene - Nov, 23, 2026: Clear saved draft before popping after successful service order save.
       _draftDebounce?.cancel();
       await DraftStorageService.instance.clearDraft(_draftKey);
@@ -2276,8 +2276,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
 
                   // Gene - Dec, 13, 2026: shared WorkClock v2 card for Service Order timing and session history
                   Watch((context) {
-                    final wc = widget.workClockSignals ??
-                        widget.signals.workClocks;
+                    final wc =
+                        widget.workClockSignals ?? widget.signals.workClocks;
                     final hasOther = wc.myActiveSessions.value.any(
                       (s) => !(s.isServiceOrder && s.entityId == order.id),
                     );
@@ -2352,8 +2352,7 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                             label: 'Failed',
                             icon: Icons.cancel_outlined,
                             inkColor: AppTheme.dangerInkOf(context),
-                            borderColor:
-                                AppTheme.danger.withValues(alpha: 0.5),
+                            borderColor: AppTheme.danger.withValues(alpha: 0.5),
                             onPressed: () => _handleChangeStatus(
                               order,
                               initialVisitStatus: 'Failed',
@@ -2366,7 +2365,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                   // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
                   SignalBuilder(
                     builder: (context) {
-                      final ts = widget.teamsSignals ?? widget.signals.teamsSignals;
+                      final ts =
+                          widget.teamsSignals ?? widget.signals.teamsSignals;
                       final summary = ts != null
                           ? ts.resolveOrderAssignment(
                               entityType: 'SERVICE_ORDER',
@@ -2489,7 +2489,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                               minWidth: AppTheme.minTarget,
                               minHeight: AppTheme.minTarget,
                             ),
-                            onPressed: (order.radiusUsername.isEmpty || !canEdit)
+                            onPressed: (order.radiusUsername.isEmpty ||
+                                    !canEdit)
                                 ? null
                                 : () {
                                     Clipboard.setData(
@@ -3365,7 +3366,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                     ? SizedBox(
                         height: AppTheme.primaryButtonHeight,
                         child: OutlinedButton.icon(
-                          key: const ValueKey('service_order_detail_call_button'),
+                          key: const ValueKey(
+                              'service_order_detail_call_button'),
                           onPressed: () => launchUrl(
                               Uri.parse('tel:${order.contactNumber}')),
                           icon: const Icon(Icons.call_rounded, size: 22),
@@ -3470,19 +3472,22 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
               children: [
                 Text(
                   'Rescheduled',
-                  style: context.text.titleSmall!.copyWith(color: rescheduledInk),
+                  style:
+                      context.text.titleSmall!.copyWith(color: rescheduledInk),
                 ),
                 if (detail != null) ...[
                   const SizedBox(height: 4),
                   Text(
                     detail,
-                    style: context.text.bodySmall!.copyWith(color: rescheduledInk),
+                    style:
+                        context.text.bodySmall!.copyWith(color: rescheduledInk),
                   ),
                 ],
                 const SizedBox(height: 4),
                 Text(
                   'View only. This service order is rescheduled and cannot be completed or reported on.',
-                  style: context.text.bodySmall!.copyWith(color: rescheduledInk),
+                  style:
+                      context.text.bodySmall!.copyWith(color: rescheduledInk),
                 ),
               ],
             ),
@@ -3773,9 +3778,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
     if (change.visitStatus == 'Failed') {
       final soCode = 'SO-${order.id.toString().padLeft(4, '0')}';
       final reasonText = change.visitRemarks?.trim();
-      final reasonNote = (reasonText != null && reasonText.isNotEmpty)
-          ? ' ($reasonText)'
-          : '';
+      final reasonNote =
+          (reasonText != null && reasonText.isNotEmpty) ? ' ($reasonText)' : '';
       final confirmed = await showConfirmDialog(
         context,
         title: 'Mark as Failed?',
@@ -3834,11 +3838,11 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
       await DraftStorageService.instance.clearDraft(_draftKey);
       if (!mounted) return;
     }
+    HapticFeedback.mediumImpact().catchError((_) {});
 
     final feedback = switch (change.visitStatus) {
       'Rescheduled' => 'Marked Rescheduled · ${change.visitRemarks}',
-      'Failed' =>
-        'Marked Failed · ${change.visitRemarks}. Moved to History.',
+      'Failed' => 'Marked Failed · ${change.visitRemarks}. Moved to History.',
       _ => 'Marked ${change.visitStatus}',
     };
     messenger.showSnackBar(
@@ -4629,100 +4633,146 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
             */
             // Gene - Dec, 15, 2026: show Plant / Plan Reassignment for Transfer LCP/NAP and Retain
             if (_showsPlantReassignment(_repairCategory)) ...[
-            const SizedBox(height: 12),
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? AppTheme.darkInput : AppTheme.lightBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: borderColor, width: 0.5),
-              ),
-              child: Column(
-                children: [
-                  InkWell(
-                    key: const ValueKey(
-                        'service_order_plant_reassignment_toggle'),
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () {
-                      final expanding = !_plantReassignmentExpanded;
-                      setState(() => _plantReassignmentExpanded = expanding);
-                      if (expanding) {
-                        unawaited(_portService.refreshUsedPorts());
-                        unawaited(
-                          _refreshNewBoxAvailability(
-                            order,
-                            resetIfInvalid: false,
-                          ),
-                        );
-                      }
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 12),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.swap_calls_rounded,
-                              size: 20, color: AppTheme.primary),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Plant / Plan Reassignment (Transfer / Upgrade)',
-                              style: context.text.titleSmall!.copyWith(
-                                fontWeight: FontWeight.w600,
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? AppTheme.darkInput : AppTheme.lightBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: borderColor, width: 0.5),
+                ),
+                child: Column(
+                  children: [
+                    InkWell(
+                      key: const ValueKey(
+                          'service_order_plant_reassignment_toggle'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        final expanding = !_plantReassignmentExpanded;
+                        setState(() => _plantReassignmentExpanded = expanding);
+                        if (expanding) {
+                          unawaited(_portService.refreshUsedPorts());
+                          unawaited(
+                            _refreshNewBoxAvailability(
+                              order,
+                              resetIfInvalid: false,
+                            ),
+                          );
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 12),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.swap_calls_rounded,
+                                size: 20, color: AppTheme.primary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Plant / Plan Reassignment (Transfer / Upgrade)',
+                                style: context.text.titleSmall!.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          Icon(
-                            _plantReassignmentExpanded
-                                ? Icons.expand_less_rounded
-                                : Icons.expand_more_rounded,
-                            size: 24,
-                          ),
-                        ],
+                            Icon(
+                              _plantReassignmentExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 24,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  if (_plantReassignmentExpanded)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                      child: Column(
-                        children: [
-                          const Divider(height: 1),
-                          const SizedBox(height: 12),
-                          PickerField(
-                            key: const ValueKey('service_order_new_lcp_field'),
-                            label: 'New LCP Cabinet',
-                            value: _newLcp?.trim(),
-                            placeholder:
-                                'Keep current (${order.lcp ?? "None"})',
-                            icon: Icons.storage_rounded,
-                            onTap: () async {
-                              final picked =
-                                  await SearchablePickerSheet.show<String>(
-                                context,
-                                title: 'Select New LCP',
-                                icon: Icons.storage_rounded,
-                                searchHint: 'Filter LCP cabinets...',
-                                items: lcpItems,
-                                titleOf: (v) => v,
-                                matches: (v, q) => v.toLowerCase().contains(q),
-                                isSelected: (v) =>
-                                    v.toLowerCase() ==
-                                    (_newLcp ?? '').trim().toLowerCase(),
-                                emptyMessage: (q) => 'No LCP matching "$q"',
-                              );
-                              if (picked != null && mounted) {
-                                final changed = picked.trim().toLowerCase() !=
-                                    (_newLcp ?? '').trim().toLowerCase();
-                                setState(() {
-                                  _newLcp = picked;
+                    if (_plantReassignmentExpanded)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                        child: Column(
+                          children: [
+                            const Divider(height: 1),
+                            const SizedBox(height: 12),
+                            PickerField(
+                              key:
+                                  const ValueKey('service_order_new_lcp_field'),
+                              label: 'New LCP Cabinet',
+                              value: _newLcp?.trim(),
+                              placeholder:
+                                  'Keep current (${order.lcp ?? "None"})',
+                              icon: Icons.storage_rounded,
+                              onTap: () async {
+                                final picked =
+                                    await SearchablePickerSheet.show<String>(
+                                  context,
+                                  title: 'Select New LCP',
+                                  icon: Icons.storage_rounded,
+                                  searchHint: 'Filter LCP cabinets...',
+                                  items: lcpItems,
+                                  titleOf: (v) => v,
+                                  matches: (v, q) =>
+                                      v.toLowerCase().contains(q),
+                                  isSelected: (v) =>
+                                      v.toLowerCase() ==
+                                      (_newLcp ?? '').trim().toLowerCase(),
+                                  emptyMessage: (q) => 'No LCP matching "$q"',
+                                );
+                                if (picked != null && mounted) {
+                                  final changed = picked.trim().toLowerCase() !=
+                                      (_newLcp ?? '').trim().toLowerCase();
+                                  setState(() {
+                                    _newLcp = picked;
+                                    if (changed) {
+                                      _newNap = null;
+                                      _newPort = null;
+                                      _newBoxAvailability = null;
+                                    }
+                                  });
+                                  _markDirtyAndSave();
                                   if (changed) {
-                                    _newNap = null;
-                                    _newPort = null;
-                                    _newBoxAvailability = null;
+                                    unawaited(
+                                      _refreshNewBoxAvailability(
+                                        order,
+                                        resetIfInvalid: true,
+                                      ),
+                                    );
                                   }
-                                });
-                                _markDirtyAndSave();
-                                if (changed) {
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            PickerField(
+                              key:
+                                  const ValueKey('service_order_new_nap_field'),
+                              label: 'New NAP Box',
+                              value: _newNap?.trim(),
+                              placeholder:
+                                  'Keep current (${order.nap ?? "None"})',
+                              icon: Icons.alt_route_rounded,
+                              onTap: () async {
+                                final picked =
+                                    await SearchablePickerSheet.show<String>(
+                                  context,
+                                  title: 'Select New NAP',
+                                  icon: Icons.alt_route_rounded,
+                                  searchHint: 'Filter NAP boxes...',
+                                  items: napItems,
+                                  titleOf: (v) => v,
+                                  matches: (v, q) =>
+                                      v.toLowerCase().contains(q),
+                                  isSelected: (v) =>
+                                      v.toLowerCase() ==
+                                      (_newNap ?? '').trim().toLowerCase(),
+                                  emptyMessage: (q) => 'No NAP matching "$q"',
+                                );
+                                if (picked != null && mounted) {
+                                  final changed = picked.trim().toLowerCase() !=
+                                      (_newNap ?? '').trim().toLowerCase();
+                                  setState(() {
+                                    _newNap = picked;
+                                    if (changed) _newPort = null;
+                                  });
+                                  _markDirtyAndSave();
+                                  unawaited(_portService.refreshUsedPorts());
                                   unawaited(
                                     _refreshNewBoxAvailability(
                                       order,
@@ -4730,232 +4780,197 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                                     ),
                                   );
                                 }
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 10),
-                          PickerField(
-                            key: const ValueKey('service_order_new_nap_field'),
-                            label: 'New NAP Box',
-                            value: _newNap?.trim(),
-                            placeholder:
-                                'Keep current (${order.nap ?? "None"})',
-                            icon: Icons.alt_route_rounded,
-                            onTap: () async {
-                              final picked =
-                                  await SearchablePickerSheet.show<String>(
-                                context,
-                                title: 'Select New NAP',
-                                icon: Icons.alt_route_rounded,
-                                searchHint: 'Filter NAP boxes...',
-                                items: napItems,
-                                titleOf: (v) => v,
-                                matches: (v, q) => v.toLowerCase().contains(q),
-                                isSelected: (v) =>
-                                    v.toLowerCase() ==
-                                    (_newNap ?? '').trim().toLowerCase(),
-                                emptyMessage: (q) => 'No NAP matching "$q"',
-                              );
-                              if (picked != null && mounted) {
-                                final changed = picked.trim().toLowerCase() !=
-                                    (_newNap ?? '').trim().toLowerCase();
-                                setState(() {
-                                  _newNap = picked;
-                                  if (changed) _newPort = null;
-                                });
-                                _markDirtyAndSave();
-                                unawaited(_portService.refreshUsedPorts());
-                                unawaited(
-                                  _refreshNewBoxAvailability(
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            PickerField(
+                              key: const ValueKey(
+                                  'service_order_new_port_field'),
+                              label: 'New NAP Port',
+                              value: _newPort?.trim(),
+                              placeholder:
+                                  'Keep current (${order.port ?? "None"})',
+                              icon: Icons.settings_ethernet_rounded,
+                              onTap: () async {
+                                if (_newBoxAvailability == null &&
+                                    _effectiveNewLcp(order).isNotEmpty &&
+                                    _effectiveNewNap(order).isNotEmpty) {
+                                  await _refreshNewBoxAvailability(
                                     order,
-                                    resetIfInvalid: true,
-                                  ),
-                                );
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 10),
-                          PickerField(
-                            key: const ValueKey('service_order_new_port_field'),
-                            label: 'New NAP Port',
-                            value: _newPort?.trim(),
-                            placeholder:
-                                'Keep current (${order.port ?? "None"})',
-                            icon: Icons.settings_ethernet_rounded,
-                            onTap: () async {
-                              if (_newBoxAvailability == null &&
-                                  _effectiveNewLcp(order).isNotEmpty &&
-                                  _effectiveNewNap(order).isNotEmpty) {
-                                await _refreshNewBoxAvailability(
-                                  order,
-                                  resetIfInvalid: false,
-                                );
-                                if (!mounted) return;
-                              }
-                              final boxAvail = _newBoxAvailability;
-                              if (boxAvail != null &&
-                                  boxAvail.ports.isNotEmpty) {
-                                final pickedItem =
-                                    await SearchablePickerSheet.show<
-                                        PortStatusItem>(
+                                    resetIfInvalid: false,
+                                  );
+                                  if (!mounted) return;
+                                }
+                                final boxAvail = _newBoxAvailability;
+                                if (boxAvail != null &&
+                                    boxAvail.ports.isNotEmpty) {
+                                  final pickedItem = await SearchablePickerSheet
+                                      .show<PortStatusItem>(
+                                    context,
+                                    title: 'Select New Port',
+                                    icon: Icons.settings_ethernet_rounded,
+                                    searchHint: 'Filter ports...',
+                                    items: boxAvail.ports,
+                                    titleOf: (p) => p.port,
+                                    subtitleOf: (p) => p.disabled
+                                        ? (p.billingStatus?.isNotEmpty == true
+                                            ? 'Occupied (${p.billingStatus})'
+                                            : 'Occupied')
+                                        : 'Available',
+                                    matches: (p, q) =>
+                                        p.port.toLowerCase().contains(q),
+                                    isSelected: (p) =>
+                                        PortAvailabilityService.samePort(
+                                      p.port,
+                                      _newPort,
+                                    ),
+                                    isDisabled: (p) => p.disabled,
+                                    badgeOf: (p) =>
+                                        p.disabled ? 'In Use' : null,
+                                    headerBanner: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: boxAvail.isFull
+                                            ? (isDark
+                                                ? AppTheme.fillDark
+                                                : AppTheme.dangerSubtle)
+                                            : AppTheme.fillOf(context),
+                                        borderRadius: BorderRadius.circular(
+                                          AppTheme.radiusStamp,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        boxAvail.isFull
+                                            ? 'NAP Full (0 of ${boxAvail.portTotal} ports available)'
+                                            : '${boxAvail.availableCount} of ${boxAvail.portTotal} ports available (${boxAvail.lcpNap})',
+                                        style: context.text.bodySmall!.copyWith(
+                                          color: boxAvail.isFull
+                                              ? AppTheme.dangerInkOf(context)
+                                              : AppTheme.secondaryInkOf(
+                                                  context),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    emptyMessage: (q) =>
+                                        'No port matching "$q"',
+                                  );
+                                  if (pickedItem != null &&
+                                      !pickedItem.disabled &&
+                                      mounted) {
+                                    setState(() => _newPort = pickedItem.port);
+                                    _markDirtyAndSave();
+                                  }
+                                  return;
+                                }
+
+                                final picked =
+                                    await SearchablePickerSheet.show<String>(
                                   context,
                                   title: 'Select New Port',
                                   icon: Icons.settings_ethernet_rounded,
                                   searchHint: 'Filter ports...',
-                                  items: boxAvail.ports,
-                                  titleOf: (p) => p.port,
-                                  subtitleOf: (p) => p.disabled
-                                      ? (p.billingStatus?.isNotEmpty == true
-                                          ? 'Occupied (${p.billingStatus})'
-                                          : 'Occupied')
-                                      : 'Available',
-                                  matches: (p, q) =>
-                                      p.port.toLowerCase().contains(q),
-                                  isSelected: (p) =>
-                                      PortAvailabilityService.samePort(
-                                    p.port,
-                                    _newPort,
-                                  ),
-                                  isDisabled: (p) => p.disabled,
-                                  badgeOf: (p) => p.disabled ? 'In Use' : null,
-                                  headerBanner: Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: boxAvail.isFull
-                                          ? (isDark
-                                              ? AppTheme.fillDark
-                                              : AppTheme.dangerSubtle)
-                                          : AppTheme.fillOf(context),
-                                      borderRadius: BorderRadius.circular(
-                                        AppTheme.radiusStamp,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      boxAvail.isFull
-                                          ? 'NAP Full (0 of ${boxAvail.portTotal} ports available)'
-                                          : '${boxAvail.availableCount} of ${boxAvail.portTotal} ports available (${boxAvail.lcpNap})',
-                                      style: context.text.bodySmall!.copyWith(
-                                        color: boxAvail.isFull
-                                            ? AppTheme.dangerInkOf(context)
-                                            : AppTheme.secondaryInkOf(context),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
+                                  items: portItems,
+                                  titleOf: (v) => v,
+                                  matches: (v, q) =>
+                                      v.toLowerCase().contains(q),
+                                  isSelected: (v) =>
+                                      v.toLowerCase() ==
+                                      (_newPort ?? '').trim().toLowerCase(),
                                   emptyMessage: (q) => 'No port matching "$q"',
                                 );
-                                if (pickedItem != null &&
-                                    !pickedItem.disabled &&
-                                    mounted) {
-                                  setState(() => _newPort = pickedItem.port);
+                                if (picked != null && mounted) {
+                                  setState(() => _newPort = picked);
                                   _markDirtyAndSave();
                                 }
-                                return;
-                              }
-
-                              final picked =
-                                  await SearchablePickerSheet.show<String>(
-                                context,
-                                title: 'Select New Port',
-                                icon: Icons.settings_ethernet_rounded,
-                                searchHint: 'Filter ports...',
-                                items: portItems,
-                                titleOf: (v) => v,
-                                matches: (v, q) => v.toLowerCase().contains(q),
-                                isSelected: (v) =>
-                                    v.toLowerCase() ==
-                                    (_newPort ?? '').trim().toLowerCase(),
-                                emptyMessage: (q) => 'No port matching "$q"',
-                              );
-                              if (picked != null && mounted) {
-                                setState(() => _newPort = picked);
-                                _markDirtyAndSave();
-                              }
-                            },
-                          ),
-                          if (_loadingNewPortAvailability)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Checking port availability...',
-                                  style: context.text.bodySmall,
+                              },
+                            ),
+                            if (_loadingNewPortAvailability)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'Checking port availability...',
+                                    style: context.text.bodySmall,
+                                  ),
                                 ),
-                              ),
-                            )
-                          else if (_newBoxAvailability != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  _newBoxAvailability!.isFull
-                                      ? 'NAP Full (0 of ${_newBoxAvailability!.portTotal} ports available)'
-                                      : '${_newBoxAvailability!.availableCount} of ${_newBoxAvailability!.portTotal} ports available',
-                                  style: context.text.bodySmall!.copyWith(
-                                    color: _newBoxAvailability!.isFull
-                                        ? AppTheme.dangerInkOf(context)
-                                        : AppTheme.secondaryInkOf(context),
-                                    fontWeight: _newBoxAvailability!.isFull
-                                        ? FontWeight.w600
-                                        : null,
+                              )
+                            else if (_newBoxAvailability != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    _newBoxAvailability!.isFull
+                                        ? 'NAP Full (0 of ${_newBoxAvailability!.portTotal} ports available)'
+                                        : '${_newBoxAvailability!.availableCount} of ${_newBoxAvailability!.portTotal} ports available',
+                                    style: context.text.bodySmall!.copyWith(
+                                      color: _newBoxAvailability!.isFull
+                                          ? AppTheme.dangerInkOf(context)
+                                          : AppTheme.secondaryInkOf(context),
+                                      fontWeight: _newBoxAvailability!.isFull
+                                          ? FontWeight.w600
+                                          : null,
+                                    ),
                                   ),
                                 ),
                               ),
+                            const SizedBox(height: 10),
+                            TextFormField(
+                              key: const ValueKey(
+                                  'service_order_new_vlan_field'),
+                              controller: _newVlanController,
+                              decoration: InputDecoration(
+                                labelText: 'New VLAN',
+                                hintText: order.vlan?.isNotEmpty == true
+                                    ? 'Current: ${order.vlan}'
+                                    : 'e.g. 100',
+                                prefixIcon:
+                                    const Icon(Icons.lan_outlined, size: 20),
+                              ),
                             ),
-                          const SizedBox(height: 10),
-                          TextFormField(
-                            key: const ValueKey('service_order_new_vlan_field'),
-                            controller: _newVlanController,
-                            decoration: InputDecoration(
-                              labelText: 'New VLAN',
-                              hintText: order.vlan?.isNotEmpty == true
-                                  ? 'Current: ${order.vlan}'
-                                  : 'e.g. 100',
-                              prefixIcon:
-                                  const Icon(Icons.lan_outlined, size: 20),
+                            const SizedBox(height: 10),
+                            PickerField(
+                              key: const ValueKey(
+                                  'service_order_new_plan_field'),
+                              label: 'New Plan (Migration / Upgrade)',
+                              value: _newPlan?.trim(),
+                              placeholder:
+                                  'Keep current (${order.plan ?? "None"})',
+                              icon: Icons.speed_rounded,
+                              onTap: () async {
+                                final picked =
+                                    await SearchablePickerSheet.show<String>(
+                                  context,
+                                  title: 'Select New Plan',
+                                  icon: Icons.speed_rounded,
+                                  searchHint: 'Filter broadband plans...',
+                                  items: planItems,
+                                  titleOf: (v) => v,
+                                  matches: (v, q) =>
+                                      v.toLowerCase().contains(q),
+                                  isSelected: (v) =>
+                                      v.toLowerCase() ==
+                                      (_newPlan ?? '').trim().toLowerCase(),
+                                  emptyMessage: (q) => 'No plan matching "$q"',
+                                );
+                                if (picked != null && mounted) {
+                                  setState(() => _newPlan = picked);
+                                  _markDirtyAndSave();
+                                }
+                              },
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          PickerField(
-                            key: const ValueKey('service_order_new_plan_field'),
-                            label: 'New Plan (Migration / Upgrade)',
-                            value: _newPlan?.trim(),
-                            placeholder:
-                                'Keep current (${order.plan ?? "None"})',
-                            icon: Icons.speed_rounded,
-                            onTap: () async {
-                              final picked =
-                                  await SearchablePickerSheet.show<String>(
-                                context,
-                                title: 'Select New Plan',
-                                icon: Icons.speed_rounded,
-                                searchHint: 'Filter broadband plans...',
-                                items: planItems,
-                                titleOf: (v) => v,
-                                matches: (v, q) => v.toLowerCase().contains(q),
-                                isSelected: (v) =>
-                                    v.toLowerCase() ==
-                                    (_newPlan ?? '').trim().toLowerCase(),
-                                emptyMessage: (q) => 'No plan matching "$q"',
-                              );
-                              if (picked != null && mounted) {
-                                setState(() => _newPlan = picked);
-                                _markDirtyAndSave();
-                              }
-                            },
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
             ],
           ],
         ),
@@ -5192,7 +5207,9 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                      isRetain ? 'New Modem Details' : 'Hardware Swap / Pullout',
+                      isRetain
+                          ? 'New Modem Details'
+                          : 'Hardware Swap / Pullout',
                       style: context.text.titleMedium),
                 ),
               ],
@@ -5762,7 +5779,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                           Expanded(
                             child: MaterialCounterRow(
                               name: entry.key,
-                              unit: sku?.consumeUnit ?? _unitForMaterial(entry.key),
+                              unit: sku?.consumeUnit ??
+                                  _unitForMaterial(entry.key),
                               count: entry.value,
                               vanStockBadge: badge.text,
                               vanStockColor: badge.color,
@@ -5787,8 +5805,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
                           IconButton(
                             key: ValueKey(
                                 'service_order_remove_material_${_materialKeySlug(entry.key)}'),
-                            constraints:
-                                const BoxConstraints(minWidth: 48, minHeight: 48),
+                            constraints: const BoxConstraints(
+                                minWidth: 48, minHeight: 48),
                             icon: const Icon(Icons.close_rounded, size: 20),
                             color: AppTheme.secondaryInkOf(context),
                             tooltip: 'Remove ${entry.key}',
@@ -5868,9 +5886,8 @@ class _ServiceOrderDetailScreenState extends State<ServiceOrderDetailScreen> {
   String? _missingCompletionBarSummary(ServiceOrderDto order) {
     final missing = _missingCompletionFields(order);
     if (missing.isEmpty) return null;
-    final missingPhotosCount = missing
-        .where((item) => item.endsWith(' photo'))
-        .length;
+    final missingPhotosCount =
+        missing.where((item) => item.endsWith(' photo')).length;
     /*
     final parts = <String>[
       for (final item in missing)

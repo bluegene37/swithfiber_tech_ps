@@ -82,23 +82,33 @@ class ApiClient {
   ///
   /// If the server's certificate is ever reissued, this fingerprint must be
   /// updated or the app will refuse to connect.
-  void _setupCertificatePinning() {
-    dio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient();
-        client.badCertificateCallback = (cert, host, port) =>
-            _fingerprintOf(cert) == AppConstants.pinnedApiCertSha256;
-        return client;
-      },
-    );
+  /// Creates an [HttpClient] pinned to [AppConstants.pinnedApiCertSha256].
+  ///
+  /// Certificates that verify normally (e.g. standard public CA certs or
+  /// non-TLS HTTP endpoints) never invoke [HttpClient.badCertificateCallback],
+  /// preserving local/HTTP dev and staging behavior while rejecting any
+  /// untrusted or swapped self-signed certificate.
+  static HttpClient createPinnedHttpClient({bool autoUncompress = true}) {
+    final client = HttpClient();
+    client.autoUncompress = autoUncompress;
+    client.badCertificateCallback = (cert, host, port) =>
+        certificateFingerprint(cert) == AppConstants.pinnedApiCertSha256;
+    return client;
   }
 
-  String _fingerprintOf(X509Certificate cert) => sha256
+  /// Uppercase colon-delimited SHA-256 fingerprint of [cert]'s DER bytes.
+  static String certificateFingerprint(X509Certificate cert) => sha256
       .convert(cert.der)
       .bytes
       .map((b) => b.toRadixString(16).padLeft(2, '0'))
       .join(':')
       .toUpperCase();
+
+  void _setupCertificatePinning() {
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () => createPinnedHttpClient(),
+    );
+  }
 
   /// Update base URL dynamically (e.g., from technician settings)
   /*

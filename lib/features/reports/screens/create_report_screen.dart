@@ -32,6 +32,8 @@ import '../../catalogs/services/catalog_service.dart';
 import '../../catalogs/widgets/router_model_picker.dart';
 import '../../jobs/models/job_order_model.dart';
 import '../../jobs/signals/jobs_signals.dart';
+import '../../lcp_nap/models/lcp_nap_model.dart';
+import '../../lcp_nap/services/nap_port_occupancy.dart';
 import '../../lcp_nap/services/nearest_nap_finder.dart';
 import '../../../core/widgets/serial_scanner_sheet.dart';
 import '../../inventory/models/inventory_models.dart';
@@ -154,7 +156,9 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   bool _loadingPortAvailability = false;
   int _availabilityEpoch = 0;
   List<NearestNapMatch> _nearestNaps = const [];
+  List<LcpNapDto> _cachedPlantLocations = const [];
   bool _nearestNapsFromDeviceGps = false;
+  bool _locatingNearestNaps = false;
 
   // Gene - Dec, 17, 2026: v16 inventory catalog, team van balances, SKU bindings, and serial match state
   List<InvCategoryDto> _invCategories = const [];
@@ -238,27 +242,62 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   Future<void> _loadNearestNaps() async {
-    final job = widget.reportSignals.selectedJobOrder.value;
-    final pos = LocationService.instance.lastKnownPosition;
-    final target = job?.latLng ??
-        (pos != null ? LatLng(pos.latitude, pos.longitude) : null);
-    if (target == null) return;
-    final fromDeviceGps = job?.latLng == null && pos != null;
     try {
       final locs = await widget
           .jobsSignals.repository.database.lcpNapLocationsDao
           .getAllLocations();
       if (!mounted) return;
-      final matches = NearestNapFinder.findNearest(
+      _cachedPlantLocations = locs;
+      final job = widget.reportSignals.selectedJobOrder.value;
+      final pos = LocationService.instance.lastKnownPosition;
+      final target = job?.latLng ??
+          (pos != null ? LatLng(pos.latitude, pos.longitude) : null);
+      if (target == null) return;
+      final fromDeviceGps = job?.latLng == null && pos != null;
+      final rawMatches = NearestNapFinder.findNearest(
         target: target,
         locations: locs,
         limit: 3,
       );
+      final occupiedIndex = buildOccupiedPortsIndex(
+        jobs: widget.jobsSignals.allJobs.value,
+      );
+      final matches = [
+        for (final m in rawMatches)
+          m.copyWith(
+            freePorts: countFreePorts(m.nap, occupiedIndex: occupiedIndex),
+            portTotal: m.nap.portTotal,
+          ),
+      ];
       setState(() {
         _nearestNaps = matches;
         _nearestNapsFromDeviceGps = fromDeviceGps;
       });
     } catch (_) {}
+  }
+
+  Future<void> _locateMeAndRefreshNearestNaps() async {
+    if (_locatingNearestNaps) return;
+    setState(() => _locatingNearestNaps = true);
+    try {
+      final pos = await LocationService.instance.getCurrentPosition();
+      if (!mounted) return;
+      if (pos == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content:
+                Text('Could not acquire GPS fix. Check location permissions.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+      await _loadNearestNaps();
+    } finally {
+      if (mounted) {
+        setState(() => _locatingNearestNaps = false);
+      }
+    }
   }
 
   @override
@@ -471,8 +510,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
       if (job != null && items.isNotEmpty) {
         final byId = {for (final i in items) i.id: i};
-        final existingLines =
-            await repo.getOrderMaterials('JOB_ORDER', job.id);
+        final existingLines = await repo.getOrderMaterials('JOB_ORDER', job.id);
         if (!mounted) return;
         for (final line in existingLines) {
           if (line.actionType != 'CONSUMED') continue;
@@ -545,12 +583,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       );
       final cleanSerial = _serialController.text.trim();
       if (cleanSerial.isNotEmpty) {
-        final matchedSerial =
-            (_matchedSerialUnit != null &&
-                    _matchedSerialUnit!.serialNumber.toUpperCase() ==
-                        cleanSerial.toUpperCase())
-                ? _matchedSerialUnit
-                : await repo.matchSerializedUnit(cleanSerial);
+        final matchedSerial = (_matchedSerialUnit != null &&
+                _matchedSerialUnit!.serialNumber.toUpperCase() ==
+                    cleanSerial.toUpperCase())
+            ? _matchedSerialUnit
+            : await repo.matchSerializedUnit(cleanSerial);
         InvItemDto? serialItem;
         if (matchedSerial != null) {
           final allSer = await repo.getSerializedItems();
@@ -1357,6 +1394,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _hasUnsavedChanges = false;
         _draftRestored = false;
       });
+      HapticFeedback.mediumImpact().catchError((_) {});
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Row(
@@ -1813,6 +1851,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (job.accountNo != null &&
+                    job.accountNo!.isNotEmpty &&
+                    job.accountNo != job.displayTicketNumber) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Account No. ${job.accountNo!}',
+                    key: const ValueKey('report_account_no_label'),
+                    style: context.text.labelMedium!.copyWith(
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ],
                 if (job.planName != null && job.planName!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Row(
@@ -1990,6 +2040,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (job.accountNo != null &&
+                    job.accountNo!.isNotEmpty &&
+                    job.accountNo != job.displayTicketNumber) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Account No. ${job.accountNo!}',
+                    key: const ValueKey('report_account_no_label'),
+                    style: context.text.labelMedium!.copyWith(
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                  ),
+                ],
                 /*
                 if (job.planName != null && job.planName!.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -2507,12 +2569,59 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
   Future<void> _showNapFilterDialog(
       BuildContext context, ReportSignals rep, bool isDark) async {
+    final selectedLcpRaw = rep.lcp.value!.trim();
+    final lcpVars = PortAvailabilityService.labelVariants(
+      selectedLcpRaw,
+      'lcp',
+    );
+    final cabinetLocations = <LcpNapDto>[
+      for (final loc in _cachedPlantLocations)
+        if (PortAvailabilityService.matchesLabelVariants(
+          [loc.lcp],
+          lcpVars,
+          'lcp',
+        ))
+          loc,
+    ];
+
+    final cabinetNapNames = <String>{
+      for (final loc in cabinetLocations)
+        if (loc.nap.trim().isNotEmpty) loc.nap.trim().toLowerCase(),
+    };
+    final cabinetFiltered = <NapDto>[
+      for (final n in _availableNaps)
+        if (cabinetNapNames.contains(n.name.trim().toLowerCase())) n,
+    ];
+    for (final loc in cabinetLocations) {
+      final napName = loc.nap.trim();
+      if (napName.isEmpty) continue;
+      final alreadyIncluded = cabinetFiltered.any(
+        (n) => n.name.trim().toLowerCase() == napName.toLowerCase(),
+      );
+      if (!alreadyIncluded) {
+        cabinetFiltered.add(
+          NapDto(
+            id: loc.id,
+            name: napName,
+            description: loc.lcpNap,
+          ),
+        );
+      }
+    }
+
+    final hasCabinetSubset =
+        cabinetFiltered.isNotEmpty &&
+        cabinetFiltered.length < _availableNaps.length;
+
     final picked = await SearchablePickerSheet.show<NapDto>(
       context,
       title: 'Select NAP Box',
       icon: Icons.hub_rounded,
       searchHint: 'Filter NAP list (e.g. 001, test)...',
-      items: _availableNaps,
+      items: hasCabinetSubset ? cabinetFiltered : _availableNaps,
+      allItems: hasCabinetSubset ? _availableNaps : null,
+      showAllLabel: 'Show all NAPs',
+      showFilteredLabel: 'Show $selectedLcpRaw NAPs only',
       titleOf: (n) => n.name,
       subtitleOf: (n) => n.description,
       matches: (n, q) =>
@@ -2623,7 +2732,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       final prev = rep.lcp.value;
       rep.lcp.value = picked.name;
       // Gene - Dec, 13, 2026: clear NAP, selected PORT, and stale occupancy when LCP changes
-      if (prev != null && prev.trim().toLowerCase() != picked.name.trim().toLowerCase()) {
+      if (prev != null &&
+          prev.trim().toLowerCase() != picked.name.trim().toLowerCase()) {
         rep.nap.value = null;
         rep.napPort.value = '';
         _availabilityEpoch++;
@@ -2735,7 +2845,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                               color: AppTheme.successInkOf(context),
                             ),
                             label: Text(
-                              '${match.nap.lcpNap} · ${LocationService.instance.formatDistance(match.distanceMeters)}',
+                              '${match.nap.lcpNap} · ${LocationService.instance.formatDistance(match.distanceMeters)}'
+                              '${match.freePorts != null ? ' · ${match.freePorts} free' : ''}',
                               style: context.text.labelMedium,
                             ),
                             onPressed: () {
@@ -2752,6 +2863,55 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             },
                           ),
                       ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ] else if (rep.selectedJobOrder.value?.latLng == null &&
+                LocationService.instance.lastKnownPosition == null) ...[
+              Container(
+                key: const ValueKey('report_locate_me_bar'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.fillOf(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.hairlineOf(context)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.near_me_rounded,
+                      size: 20,
+                      color: AppTheme.secondaryInkOf(context),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Find nearby LCP / NAP boxes using GPS',
+                        style: context.text.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      key: const ValueKey('report_locate_me_button'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: _locatingNearestNaps
+                          ? null
+                          : _locateMeAndRefreshNearestNaps,
+                      icon: _locatingNearestNaps
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.my_location_rounded, size: 20),
+                      label: Text(
+                        _locatingNearestNaps ? 'Locating…' : 'Locate me',
+                      ),
                     ),
                   ],
                 ),
@@ -2884,7 +3044,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             final nap = rep.nap.value?.trim() ?? '';
                             if (lcp.isNotEmpty && nap.isNotEmpty) {
                               unawaited(_portService.refreshUsedPorts());
-    unawaited(_loadNearestNaps());
+                              unawaited(_loadNearestNaps());
                               unawaited(
                                 _refreshBoxPortAvailability(
                                   lcp,
@@ -2924,9 +3084,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                           */
                           // Gene - Dec, 13, 2026: merge used_ports occupancy into PortTileGrid (no self-exclusion)
                           final avail = _boxAvailability;
-                          final names = (avail != null && avail.ports.isNotEmpty)
-                              ? [for (final p in avail.ports) p.port]
-                              : _availablePorts.map((p) => p.name).toList();
+                          final names =
+                              (avail != null && avail.ports.isNotEmpty)
+                                  ? [for (final p in avail.ports) p.port]
+                                  : _availablePorts.map((p) => p.name).toList();
                           final usedPorts = <String>{
                             ..._getUsedPorts(rep),
                             if (avail != null) ...avail.disabledPortNames,
@@ -3321,12 +3482,58 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       return;
     }
 
+    final selectedLcpRaw = rep.lcp.value!.trim();
+    final lcpVars = PortAvailabilityService.labelVariants(
+      selectedLcpRaw,
+      'lcp',
+    );
+    final cabinetLocations = <LcpNapDto>[
+      for (final loc in _cachedPlantLocations)
+        if (PortAvailabilityService.matchesLabelVariants(
+          [loc.lcp],
+          lcpVars,
+          'lcp',
+        ))
+          loc,
+    ];
+
+    final cabinetNapNames = <String>{
+      for (final loc in cabinetLocations)
+        if (loc.nap.trim().isNotEmpty) loc.nap.trim().toLowerCase(),
+    };
+    final cabinetFiltered = <NapDto>[
+      for (final n in _availableNaps)
+        if (cabinetNapNames.contains(n.name.trim().toLowerCase())) n,
+    ];
+    for (final loc in cabinetLocations) {
+      final napName = loc.nap.trim();
+      if (napName.isEmpty) continue;
+      final alreadyIncluded = cabinetFiltered.any(
+        (n) => n.name.trim().toLowerCase() == napName.toLowerCase(),
+      );
+      if (!alreadyIncluded) {
+        cabinetFiltered.add(
+          NapDto(
+            id: loc.id,
+            name: napName,
+            description: loc.lcpNap,
+          ),
+        );
+      }
+    }
+
+    final hasCabinetSubset = cabinetFiltered.isNotEmpty &&
+        cabinetFiltered.length < _availableNaps.length;
+
     final picked = await SearchablePickerSheet.show<NapDto>(
       context,
       title: 'Select NAP Box',
       icon: Icons.hub_rounded,
       searchHint: 'Filter NAP list (e.g. 001, test)...',
-      items: _availableNaps,
+      items: hasCabinetSubset ? cabinetFiltered : _availableNaps,
+      allItems: hasCabinetSubset ? _availableNaps : null,
+      showAllLabel: 'Show all NAPs',
+      showFilteredLabel: 'Show $selectedLcpRaw NAPs only',
       titleOf: (n) => n.name,
       subtitleOf: (n) => n.description,
       matches: (n, q) =>
@@ -3342,7 +3549,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       final selectedLcp = rep.lcp.value?.trim() ?? '';
       if (selectedLcp.isNotEmpty) {
         unawaited(_portService.refreshUsedPorts());
-    unawaited(_loadNearestNaps());
+        unawaited(_loadNearestNaps());
         unawaited(
           _refreshBoxPortAvailability(
             selectedLcp,
@@ -3556,6 +3763,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                 controller: _remarksController,
                                 maxLines: 4,
                                 minLines: 3,
+                                maxLength: 255,
                                 decoration: const InputDecoration(
                                   hintText:
                                       'Enter fiber splice details, cable distance, speedtest results...',
@@ -4310,7 +4518,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             child: MaterialCounterRow(
                               key: ValueKey('material_counter_$slug'),
                               name: entry.key,
-                              unit: sku?.consumeUnit ?? _unitForMaterial(entry.key),
+                              unit: sku?.consumeUnit ??
+                                  _unitForMaterial(entry.key),
                               count: entry.value,
                               vanStockBadge: badge.text,
                               vanStockColor: badge.color,

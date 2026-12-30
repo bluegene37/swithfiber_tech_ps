@@ -108,6 +108,15 @@ class CabinetNapsScreen extends StatelessWidget {
       builder: (context) {
         final naps = signals.groupedByLcp.value[cabinet] ?? const [];
         final ports = naps.fold<int>(0, (sum, n) => sum + n.portTotal);
+        final hasOccupancy =
+            jobsSignals != null || serviceOrdersSignals != null;
+        final occupiedIndex = hasOccupancy
+            ? buildOccupiedPortsIndex(
+                jobs: jobsSignals?.allJobs.value ?? const [],
+                serviceOrders:
+                    serviceOrdersSignals?.allOrders.value ?? const [],
+              )
+            : null;
         return Scaffold(
           appBar: AppBar(
             title: Text(cabinet, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -224,15 +233,10 @@ class CabinetNapsScreen extends StatelessWidget {
                         );
                       }
                       final nap = naps[index - 1];
-                      final hasOccupancy =
-                          jobsSignals != null || serviceOrdersSignals != null;
                       final free = hasOccupancy
                           ? countFreePorts(
                               nap,
-                              jobs: jobsSignals?.allJobs.value ?? const [],
-                              serviceOrders:
-                                  serviceOrdersSignals?.allOrders.value ??
-                                      const [],
+                              occupiedIndex: occupiedIndex,
                             )
                           : null;
                       final myPos = LocationService.instance.lastKnownPosition;

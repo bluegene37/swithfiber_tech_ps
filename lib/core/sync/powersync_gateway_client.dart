@@ -291,8 +291,7 @@ class PowerSyncUploadException implements Exception {
   // Gene - Dec, 13, 2026: expose 403 USER_MISMATCH and 409 activeSession for work clock conflicts
   bool get isForbidden => statusCode == 403;
 
-  bool get isUserMismatch =>
-      statusCode == 403 && errorCode == 'USER_MISMATCH';
+  bool get isUserMismatch => statusCode == 403 && errorCode == 'USER_MISMATCH';
 
   // Gene - Nov, 28, 2026: Identify non-blocking 409 Conflict responses (REASSIGNED / CANCELLED) and expose parsed serverRecord metadata.
   bool get isConflict => statusCode == 409;
@@ -438,11 +437,8 @@ class PowerSyncGatewayClient {
       ),
     );
     client.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final httpClient = HttpClient();
-        httpClient.autoUncompress = true;
-        return httpClient;
-      },
+      createHttpClient: () =>
+          ApiClient.createPinnedHttpClient(autoUncompress: true),
     );
     return client;
   }
@@ -688,9 +684,8 @@ class PowerSyncGatewayClient {
       ];
       final response = await _dio.get<dynamic>(
         url,
-        queryParameters: cleanTables.isEmpty
-            ? null
-            : {'tables': cleanTables.join(',')},
+        queryParameters:
+            cleanTables.isEmpty ? null : {'tables': cleanTables.join(',')},
         options: Options(
           headers: headers,
           validateStatus: (status) =>
@@ -1073,7 +1068,8 @@ class PowerSyncGatewayClient {
     };
     final res = await _workClockWrite(
       method: 'POST',
-      apiPath: '/api/v2/WorkClocks/by-uid/${Uri.encodeComponent(sessionUid)}/stop',
+      apiPath:
+          '/api/v2/WorkClocks/by-uid/${Uri.encodeComponent(sessionUid)}/stop',
       body: body,
       bearerToken: bearerToken,
       idempotencyKey: idempotencyKey,

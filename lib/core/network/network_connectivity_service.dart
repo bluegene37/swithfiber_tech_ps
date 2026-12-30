@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:signals_flutter/signals_flutter.dart';
 
 import '../sync/powersync_service.dart';
 
@@ -37,8 +38,18 @@ class NetworkConnectivityService {
   bool _isConnected = false;
   bool _isInitialized = false;
 
+  /// Reactive signal tracking whether the device/sync connection is online.
+  final Signal<bool> isConnectedSignal = signal<bool>(false);
+
   /// Whether the app is currently known to be connected/online.
   bool get isConnected => _isConnected;
+
+  void _setConnected(bool value) {
+    _isConnected = value;
+    if (isConnectedSignal.peek() != value) {
+      isConnectedSignal.value = value;
+    }
+  }
 
   /// Whether [initialize] has been called.
   bool get isInitialized => _isInitialized;
@@ -79,7 +90,7 @@ class NetworkConnectivityService {
     _isInitialized = true;
 
     if (connectionStream != null) {
-      _isConnected = initialConnected ?? false;
+      _setConnected(initialConnected ?? false);
       _subscription = connectionStream.listen(
         _handleConnectionChange,
         onError: (Object error, StackTrace stackTrace) {
@@ -114,7 +125,7 @@ class NetworkConnectivityService {
     var hasStreamEvent = false;
     if (PowerSyncService.instance.isInitialized &&
         PowerSyncService.instance.isReplicatedMode) {
-      _isConnected = initialConnected ?? PowerSyncService.instance.isConnected;
+      _setConnected(initialConnected ?? PowerSyncService.instance.isConnected);
       _subscription = PowerSyncService.instance.db.statusStream
           .map((status) => status.connected)
           .listen(
@@ -130,7 +141,7 @@ class NetworkConnectivityService {
         cancelOnError: false,
       );
     } else {
-      _isConnected = initialConnected ?? false;
+      _setConnected(initialConnected ?? false);
     }
 
     // Gene - Nov, 28, 2026: Also monitor OS connectivity via connectivity_plus so offline -> online restoration wakes lookups & PowerSync sync immediately (skipped in headless tests unless osConnectivityStream is injected).
@@ -156,8 +167,9 @@ class NetworkConnectivityService {
           unawaited(
             Connectivity().checkConnectivity().then((results) {
               if (!hasStreamEvent) {
-                _isConnected =
-                    results.any((r) => r != ConnectivityResult.none);
+                _setConnected(
+                  results.any((r) => r != ConnectivityResult.none),
+                );
               }
             }).catchError((_) {}),
           );
@@ -190,7 +202,7 @@ class NetworkConnectivityService {
   /// Internal handler for connection status changes.
   Future<void> _handleConnectionChange(bool connected) async {
     final wasConnected = _isConnected;
-    _isConnected = connected;
+    _setConnected(connected);
 
     // Trigger only on offline -> online transition
     if (!wasConnected && connected) {
@@ -226,7 +238,7 @@ class NetworkConnectivityService {
     _osSubscription?.cancel();
     _osSubscription = null;
     _listeners.clear();
-    _isConnected = false;
+    _setConnected(false);
     _isInitialized = false;
   }
 }

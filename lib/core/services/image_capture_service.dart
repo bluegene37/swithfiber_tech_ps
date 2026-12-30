@@ -1,10 +1,31 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils/data_url.dart';
 import 'exif_service.dart';
 import 'location_service.dart';
 import 'photo_storage_service.dart';
+
+Uint8List _injectGpsExifIsolateTask(
+  ({
+    Uint8List bytes,
+    double latitude,
+    double longitude,
+    double? altitude,
+    DateTime timestamp,
+    String? technicianEmail,
+  }) args,
+) {
+  return ExifService().injectGpsExif(
+    args.bytes,
+    latitude: args.latitude,
+    longitude: args.longitude,
+    altitude: args.altitude,
+    timestamp: args.timestamp,
+    technicianEmail: args.technicianEmail,
+  );
+}
 
 /// Captures a photo from the camera or gallery, compresses it (1280px, ~72% quality JPEG),
 /// injects GPS coordinates and technician metadata into EXIF, and writes/returns it cleanly.
@@ -31,9 +52,7 @@ class ImageCaptureService {
         _locationService = locationService ?? LocationService.instance,
         _exifService = exifService ?? ExifService.instance;
 
-  /// Null when the technician cancels.
-  /// Compresses the image and embeds GPS EXIF tags directly into the JPEG file.
-  Future<String?> pickAsDataUrl(
+  Future<({Uint8List bytes, String mimeType})?> _captureProcessedBytes(
     ImageSource source, {
     double? fallbackLat,
     double? fallbackLng,
@@ -81,35 +100,89 @@ class ImageCaptureService {
     // Only inject GPS EXIF if a verified GPS fix or explicit coordinates were acquired.
     // Never fall back to dummy/plant center coordinates to avoid spoofing unverified locations.
     if (lat != null && lng != null) {
-      bytes = _exifService.injectGpsExif(
-        bytes,
-        latitude: lat,
-        longitude: lng,
-        altitude: alt,
-        timestamp: DateTime.now(),
-        technicianEmail: technicianEmail,
-      );
+      final now = DateTime.now();
+      if (identical(_exifService, ExifService.instance)) {
+        try {
+          bytes = await compute(_injectGpsExifIsolateTask, (
+            bytes: bytes,
+            latitude: lat,
+            longitude: lng,
+            altitude: alt,
+            timestamp: now,
+            technicianEmail: technicianEmail,
+          ));
+        } catch (_) {
+          bytes = _exifService.injectGpsExif(
+            bytes,
+            latitude: lat,
+            longitude: lng,
+            altitude: alt,
+            timestamp: now,
+            technicianEmail: technicianEmail,
+          );
+        }
+      } else {
+        bytes = _exifService.injectGpsExif(
+          bytes,
+          latitude: lat,
+          longitude: lng,
+          altitude: alt,
+          timestamp: now,
+          technicianEmail: technicianEmail,
+        );
+      }
     }
 
-    return DataUrl.encode(bytes, mimeType: _mimeTypeFor(file));
+    return (bytes: bytes, mimeType: _mimeTypeFor(file));
+  }
+
+  /// Null when the technician cancels.
+  /// Compresses the image and embeds GPS EXIF tags directly into the JPEG file.
+  Future<String?> pickAsDataUrl(
+    ImageSource source, {
+    double? fallbackLat,
+    double? fallbackLng,
+    String? technicianEmail,
+  }) async {
+    final captured = await _captureProcessedBytes(
+      source,
+      fallbackLat: fallbackLat,
+      fallbackLng: fallbackLng,
+      technicianEmail: technicianEmail,
+    );
+    if (captured == null) return null;
+    return DataUrl.encode(captured.bytes, mimeType: captured.mimeType);
   }
 
   /// Captures a photo, compresses it to max 1280px / ~72% JPEG, injects EXIF,
-  /// and saves it directly into `<appDocumentsDir>/pending_media/<uuid>.jpg`.
+  /// and writes raw bytes directly to `<appDocumentsDir>/pending_media/<uuid>.<ext>`
+  /// without a redundant Base64 encode/decode roundtrip.
   Future<String?> pickAsPendingMediaFile(
     ImageSource source, {
     double? fallbackLat,
     double? fallbackLng,
     String? technicianEmail,
   }) async {
-    final dataUrl = await pickAsDataUrl(
+    final captured = await _captureProcessedBytes(
       source,
       fallbackLat: fallbackLat,
       fallbackLng: fallbackLng,
       technicianEmail: technicianEmail,
     );
-    if (dataUrl == null) return null;
-    return PhotoStorageService.instance.savePendingMediaFromValue(dataUrl);
+    if (captured == null) return null;
+    final ext = _extensionForMime(captured.mimeType);
+    return PhotoStorageService.instance.savePendingMediaBytes(
+      captured.bytes,
+      extension: ext,
+    );
+  }
+
+  static String _extensionForMime(String mimeType) {
+    final lower = mimeType.toLowerCase();
+    if (lower == 'image/png') return 'png';
+    if (lower == 'image/webp') return 'webp';
+    if (lower == 'image/gif') return 'gif';
+    return 'jpg';
   }
 
   static String _mimeTypeFor(XFile file) {

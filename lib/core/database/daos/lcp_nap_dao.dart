@@ -66,12 +66,22 @@ class LcpNapLocationsDao {
   }
 
   Future<LcpNapDto?> getLocationById(int id) async {
-    final byText = await getLocationByRowId(idText(id));
-    if (byText != null) return byText;
+    final row = await _db.getOptional(
+      'SELECT * FROM $table WHERE id = ? OR CAST(id AS INTEGER) = ? LIMIT 1',
+      [idText(id), id],
+    );
+    if (row != null) {
+      final dto = LcpNapDto.fromRow(row);
+      if (dto.id == id) return dto;
+    }
     if (id < 0) {
-      final all = await getAllLocations();
-      for (final loc in all) {
-        if (loc.id == id) return loc;
+      // Fallback only across non-numeric UUID rows (offline creations whose UI id is hashed).
+      final uuidRows = await _db.getAll(
+        "SELECT * FROM $table WHERE NOT (id GLOB '[0-9]*' OR id GLOB '-[0-9]*')",
+      );
+      for (final r in uuidRows) {
+        final dto = LcpNapDto.fromRow(r);
+        if (dto.id == id) return dto;
       }
     }
     return null;

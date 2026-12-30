@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
@@ -13,12 +15,12 @@ import '../../../core/services/map_navigation_service.dart';
 
 /// Picks a photo from the camera or gallery for one image field.
 ///
-/// Shows a thumbnail once a data URL is held, a "stored on server" state for
-/// values the app cannot render (paths uploaded from the web console), and an
-/// empty prompt otherwise. Tapping opens a sheet with capture, view and
+/// Shows a thumbnail once a data URL or local file is held, a "stored on server"
+/// state for values the app cannot render (paths uploaded from the web console),
+/// and an empty prompt otherwise. Tapping opens a sheet with capture, view and
 /// remove actions. [pick] is injected so tests can supply an image without a
 /// device camera.
-class PhotoCaptureTile extends StatelessWidget {
+class PhotoCaptureTile extends StatefulWidget {
   final String label;
   final String hint;
   final IconData icon;
@@ -36,13 +38,96 @@ class PhotoCaptureTile extends StatelessWidget {
     required this.onChanged,
   });
 
-  bool get _hasValue => value?.trim().isNotEmpty == true;
+  @override
+  State<PhotoCaptureTile> createState() => _PhotoCaptureTileState();
+}
+
+class _PhotoCaptureTileState extends State<PhotoCaptureTile> {
+  Uint8List? _cachedBytes;
+  Future<ExifMetadata?>? _exifFuture;
+  bool _isResolving = false;
+  int _resolveEpoch = 0;
+
+  bool get _hasValue => widget.value?.trim().isNotEmpty == true;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveValue();
+  }
+
+  @override
+  void didUpdateWidget(covariant PhotoCaptureTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      _resolveValue();
+    }
+  }
+
+  void _resolveValue() {
+    final epoch = ++_resolveEpoch;
+    final raw = widget.value?.trim() ?? '';
+    if (raw.isEmpty) {
+      _cachedBytes = null;
+      _exifFuture = null;
+      _isResolving = false;
+      return;
+    }
+
+    if (DataUrl.isDataUrl(raw)) {
+      final decoded = DataUrl.decode(raw);
+      _cachedBytes = (decoded != null && decoded.isNotEmpty) ? decoded : null;
+      _exifFuture = _cachedBytes != null
+          ? ExifService.instance.extractExif(_cachedBytes!)
+          : null;
+      _isResolving = false;
+      return;
+    }
+
+    if (!PhotoStorageService.instance.isCapturedImage(raw)) {
+      // Remote server reference path (e.g. "uploads/...").
+      _cachedBytes = null;
+      _exifFuture = null;
+      _isResolving = false;
+      return;
+    }
+
+    _cachedBytes = null;
+    _exifFuture = null;
+    _isResolving = true;
+    _readLocalFileAsync(raw, epoch);
+  }
+
+  Future<void> _readLocalFileAsync(String raw, int epoch) async {
+    final loaded = await Zone.root.run(() async {
+      try {
+        final filePath =
+            raw.startsWith('file://') ? Uri.parse(raw).toFilePath() : raw;
+        final file = File(filePath);
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isNotEmpty) {
+            return bytes;
+          }
+        }
+      } catch (_) {}
+      return null;
+    });
+
+    if (!mounted || epoch != _resolveEpoch) return;
+    setState(() {
+      _isResolving = false;
+      _cachedBytes = loaded;
+      _exifFuture =
+          loaded != null ? ExifService.instance.extractExif(loaded) : null;
+    });
+  }
 
   Future<void> _capture(BuildContext context, ImageSource source) async {
     try {
-      final result = await pick(source);
+      final result = await widget.pick(source);
       if (result == null) return;
-      onChanged(result);
+      widget.onChanged(result);
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -60,8 +145,7 @@ class PhotoCaptureTile extends StatelessWidget {
   }
 
   Future<void> _showActions(BuildContext context) async {
-    final bytes = PhotoStorageService.instance.resolveBytes(value) ??
-        DataUrl.decode(value);
+    final bytes = _cachedBytes;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final action = await showModalBottomSheet<_PhotoAction>(
@@ -75,29 +159,12 @@ class PhotoCaptureTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              /*
-              const SizedBox(height: 8),
-              // iOS Grabber Pill
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4.5,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF38383A)
-                        : const Color(0xFFD1D1D6),
-                    borderRadius: BorderRadius.circular(2.5),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              */
               // Gene - Nov, 30, 2026: Removed manual grabber pill because AppTheme.bottomSheetTheme sets showDragHandle: true.
               const SizedBox(height: 4),
               ListTile(
-                title: Text(label,
+                title: Text(widget.label,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text(hint),
+                subtitle: Text(widget.hint),
               ),
               ListTile(
                 leading: const Icon(CupertinoIcons.camera_fill,
@@ -140,25 +207,29 @@ class PhotoCaptureTile extends StatelessWidget {
       case _PhotoAction.gallery:
         await _capture(context, ImageSource.gallery);
       case _PhotoAction.view:
-        await showPhotoViewer(context, bytes!, title: label);
+        if (bytes != null) {
+          await showPhotoViewer(context, bytes, title: widget.label);
+        }
       case _PhotoAction.remove:
-        onChanged('');
+        widget.onChanged('');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bytes = PhotoStorageService.instance.resolveBytes(value) ??
-        DataUrl.decode(value);
-    final onServer = _hasValue && bytes == null;
+    final bytes = _cachedBytes;
+    final onServer = _hasValue &&
+        bytes == null &&
+        !_isResolving &&
+        !PhotoStorageService.instance.isCapturedImage(widget.value);
 
     return InkWell(
       // Tapping a photo opens it full screen, where it can be zoomed. An
       // empty tile has nothing to show, so it goes straight to the camera.
       // Retaking and removing stay on the overlay button and a long press.
       onTap: bytes != null
-          ? () => showPhotoViewer(context, bytes, title: label)
+          ? () => showPhotoViewer(context, bytes, title: widget.label)
           : () => _showActions(context),
       onLongPress: () => _showActions(context),
       borderRadius: BorderRadius.circular(12),
@@ -191,8 +262,8 @@ class PhotoCaptureTile extends StatelessWidget {
                         Positioned(
                           top: 6,
                           left: 6,
-                          child: FutureBuilder<ExifMetadata>(
-                            future: ExifService.instance.extractExif(bytes),
+                          child: FutureBuilder<ExifMetadata?>(
+                            future: _exifFuture,
                             builder: (context, snapshot) {
                               final hasGps = snapshot.data?.hasGps == true;
                               final color = hasGps
@@ -277,28 +348,39 @@ class PhotoCaptureTile extends StatelessWidget {
                   : Center(
                       // Sized to fit the repair form's three-across tiles
                       // at phone width, where the label wraps to two lines.
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            onServer ? Icons.cloud_done_rounded : icon,
-                            size: 24,
-                            color:
-                                onServer ? AppTheme.success : AppTheme.primary,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            onServer ? 'Stored on server' : 'Tap to add photo',
-                            textAlign: TextAlign.center,
-                            style: context.text.labelMedium!.copyWith(
-                              color: onServer
-                                  ? AppTheme.successInkOf(context)
-                                  : AppTheme.secondaryInkOf(context),
+                      child: _isResolving
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  onServer
+                                      ? Icons.cloud_done_rounded
+                                      : widget.icon,
+                                  size: 24,
+                                  color: onServer
+                                      ? AppTheme.success
+                                      : AppTheme.primary,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  onServer
+                                      ? 'Stored on server'
+                                      : 'Tap to add photo',
+                                  textAlign: TextAlign.center,
+                                  style: context.text.labelMedium!.copyWith(
+                                    color: onServer
+                                        ? AppTheme.successInkOf(context)
+                                        : AppTheme.secondaryInkOf(context),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        ],
-                      ),
                     ),
             ),
             Padding(
@@ -307,7 +389,7 @@ class PhotoCaptureTile extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      label,
+                      widget.label,
                       style: context.text.labelLarge,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

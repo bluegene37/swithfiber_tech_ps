@@ -1,7 +1,10 @@
 import 'dart:convert';
 // Gene - Nov, 28, 2026: Added dart:io and package:path for streaming multipart files from pending_attachments, and disabled legacy crypto HS256 dev-key signing (RS256-only).
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
+import 'dart:ui' show IsolateNameServer;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 /*
 import 'package:crypto/crypto.dart';
 */
@@ -59,6 +62,46 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
   /// Optional per-entry upload handler callback for individual CRUD mutations.
   Future<void> Function(CrudEntry entry)? onEntryUpload;
 
+  /// Name registered in [IsolateNameServer] while a foreground isolate is
+  /// actively connected or uploading via PowerSync.
+  static const String foregroundSyncPortName =
+      'switchfiber_powersync_foreground_sync';
+
+  static ReceivePort? _foregroundConnectionPort;
+  static int _foregroundUploadDepth = 0;
+  static Future<void>? _inIsolateUploadLock;
+
+  /// Whether another (or current) isolate has marked foreground PowerSync sync
+  /// as active via [IsolateNameServer].
+  static bool get isForegroundSyncActive =>
+      IsolateNameServer.lookupPortByName(foregroundSyncPortName) != null;
+
+  /// Registers the foreground sync port marker in [IsolateNameServer].
+  static void registerForegroundSyncMarker() {
+    if (isForegroundSyncActive) return;
+    _foregroundConnectionPort ??= ReceivePort();
+    IsolateNameServer.registerPortWithName(
+      _foregroundConnectionPort!.sendPort,
+      foregroundSyncPortName,
+    );
+  }
+
+  /// Unregisters the foreground sync port marker from [IsolateNameServer].
+  static void unregisterForegroundSyncMarker() {
+    IsolateNameServer.removePortNameMapping(foregroundSyncPortName);
+    _foregroundConnectionPort?.close();
+    _foregroundConnectionPort = null;
+  }
+
+  @visibleForTesting
+  static void resetForegroundSyncGuardForTesting() {
+    _foregroundUploadDepth = 0;
+    _inIsolateUploadLock = null;
+    unregisterForegroundSyncMarker();
+  }
+
+  final bool _registerForegroundMarker;
+
   // Gene - Nov, 28, 2026: Accept v12 DAOs and AuthService while preserving optional devSecretKey constructor compatibility.
   SwitchFiberBackendConnector({
     SecureStorageService? storage,
@@ -77,7 +120,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
     this.onUnauthorized,
     this.onUpload,
     this.onEntryUpload,
-  /*
+    bool registerForegroundMarker = true,
+    /*
   })  : _storage = storage ?? SecureStorageService(),
         _endpoint = endpoint ?? AppConstants.defaultPowerSyncEndpoint,
         _gatewayClient = _resolveGatewayClient(gatewayClient, gatewayUrl);
@@ -97,10 +141,11 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
 
   bool get hasEndpoint => _endpoint.trim().isNotEmpty;
   */
-  // Gene - Dec, 11, 2026: read Staging/Live PowerSync endpoint and gateway dynamically from AppEnvironment
+    // Gene - Dec, 11, 2026: read Staging/Live PowerSync endpoint and gateway dynamically from AppEnvironment
   })  : _storage = storage ?? SecureStorageService(),
         _explicitEndpoint = endpoint?.trim(),
-        _gatewayClient = _resolveGatewayClient(gatewayClient, gatewayUrl);
+        _gatewayClient = _resolveGatewayClient(gatewayClient, gatewayUrl),
+        _registerForegroundMarker = registerForegroundMarker;
 
   static PowerSyncGatewayClient? _resolveGatewayClient(
     PowerSyncGatewayClient? provided,
@@ -192,9 +237,7 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       invalidateCredentials();
       final fresh = await prefetchCredentials();
       final freshUser = fresh?.userId?.trim().toLowerCase() ?? '';
-      if (fresh != null &&
-          freshUser.isNotEmpty &&
-          freshUser != active.userId) {
+      if (fresh != null && freshUser.isNotEmpty && freshUser != active.userId) {
         invalidateCredentials();
         return fetchCredentials();
       }
@@ -893,6 +936,51 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
 
   @override
   Future<void> uploadData(PowerSyncDatabase database) async {
+    final previous = _inIsolateUploadLock;
+    final currentLock = _runUploadSerialized(database, previous);
+    _inIsolateUploadLock = currentLock;
+    try {
+      await currentLock;
+    } finally {
+      if (identical(_inIsolateUploadLock, currentLock)) {
+        _inIsolateUploadLock = null;
+      }
+    }
+  }
+
+  Future<void> _runUploadSerialized(
+    PowerSyncDatabase database,
+    Future<void>? previous,
+  ) async {
+    if (previous != null) {
+      try {
+        await previous;
+      } catch (_) {}
+    }
+
+    var acquiredUploadMarker = false;
+    if (_registerForegroundMarker) {
+      _foregroundUploadDepth++;
+      if (!isForegroundSyncActive) {
+        registerForegroundSyncMarker();
+        acquiredUploadMarker = true;
+      }
+    }
+    try {
+      await _uploadDataImpl(database);
+    } finally {
+      if (_registerForegroundMarker) {
+        if (_foregroundUploadDepth > 0) {
+          _foregroundUploadDepth--;
+        }
+        if (acquiredUploadMarker && _foregroundUploadDepth == 0) {
+          unregisterForegroundSyncMarker();
+        }
+      }
+    }
+  }
+
+  Future<void> _uploadDataImpl(PowerSyncDatabase database) async {
     final handler = onUpload;
     final entryHandler = onEntryUpload;
 
@@ -1654,6 +1742,20 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       }
 
       if (e.isPermanent) {
+        // Delete matching pending_attachments so orphaned photos never loop
+        // infinitely in _uploadStandalonePendingAttachments after a permanent 4xx.
+        if (pendingAttachments != null) {
+          if (attachmentIdsToDelete.isNotEmpty) {
+            await pendingAttachments!.deleteByIds(
+              attachmentIdsToDelete,
+              deleteFiles: true,
+            );
+          }
+          await pendingAttachments!.deleteForEntity(table, rawId);
+          if (targetId != rawId) {
+            await pendingAttachments!.deleteForEntity(table, targetId);
+          }
+        }
         // Permanent 4xx rejections (excluding 401/408/409/429) must not stall FIFO.
         return _GroupUploadOutcome.permanentErrorSkipped;
       }
@@ -1806,9 +1908,8 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
       return _GroupUploadOutcome.succeeded;
     } on PowerSyncUploadException catch (e) {
       if (e.isConflict || e.isForbidden) {
-        final conflictReason = e.isForbidden
-            ? (e.errorCode ?? 'NOT_ASSIGNED')
-            : e.conflictCode;
+        final conflictReason =
+            e.isForbidden ? (e.errorCode ?? 'NOT_ASSIGNED') : e.conflictCode;
         final snapshot = e.activeSession ??
             e.serverRecord ??
             <String, dynamic>{
@@ -1824,7 +1925,14 @@ class SwitchFiberBackendConnector extends PowerSyncBackendConnector {
           serverSnapshot: jsonEncode(snapshot),
           localPayload: jsonEncode(group.dirtyData),
         );
-        if (group.hasPut) {
+        final normalizedCode = e.errorCode?.trim().toUpperCase();
+        final isExplicitConflictDelete = e.isConflict ||
+            e.isNotAssigned ||
+            (e.isForbidden &&
+                (normalizedCode == 'CANCELLED' ||
+                    normalizedCode == 'REASSIGNED')) ||
+            (table == 'work_clock_sessions' && e.isUserMismatch);
+        if (group.hasPut && isExplicitConflictDelete) {
           try {
             await database.execute(
               'DELETE FROM $table WHERE id = ?',

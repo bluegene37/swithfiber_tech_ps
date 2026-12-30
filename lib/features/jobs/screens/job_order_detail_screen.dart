@@ -111,9 +111,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     final active = wc.myActiveSessionFor(WorkClockEntityType.jobOrder, job.id);
     final picked = await showWorkClockStopSheet(
       context,
-      initialPauseReason: job.hasCompletedReport
-          ? WorkClockPauseReasons.completed
-          : null,
+      initialPauseReason:
+          job.hasCompletedReport ? WorkClockPauseReasons.completed : null,
       orderLabel: job.displayTicketNumber,
       elapsedSeconds: active?.elapsedSecondsAt(DateTime.now().toUtc()),
     );
@@ -435,7 +434,8 @@ class JobOrderDetailScreen extends StatelessWidget {
                   child: WorkClockCard(
                     entityType: WorkClockEntityType.jobOrder,
                     entityId: job.id,
-                    orderLabel: '${job.displayTicketNumber} · ${job.customerName}',
+                    orderLabel:
+                        '${job.displayTicketNumber} · ${job.customerName}',
                     workClockSignals: wc,
                     canStartClock: !readOnly && job.canActivate,
                     hasOtherActiveOrder: hasOther,
@@ -552,7 +552,8 @@ class JobOrderDetailScreen extends StatelessWidget {
               /*
               _buildCustomerCard(context, job, isDark),
               */
-              _buildCustomerCard(context, job, isDark, canAct: _canActOnJob(job)),
+              _buildCustomerCard(context, job, isDark,
+                  canAct: _canActOnJob(job)),
               const SizedBox(height: 14),
 
               // Gene - Dec, 13, 2026: show active work_assignments team/user assignees or legacy fallback when populated
@@ -1147,9 +1148,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     final reason = job.isRescheduled ? job.statusRemarks?.trim() : null;
     */
     // Gene - Dec, 14, 2026: display status remarks reason on Failed jobs too
-    final reason = (job.isRescheduled || job.isFailed)
-        ? job.statusRemarks?.trim()
-        : null;
+    final reason =
+        (job.isRescheduled || job.isFailed) ? job.statusRemarks?.trim() : null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -1295,9 +1295,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     if (change.status == JobStatus.failed) {
       if (!context.mounted) return;
       final reasonText = change.statusRemarks?.trim();
-      final reasonNote = (reasonText != null && reasonText.isNotEmpty)
-          ? ' ($reasonText)'
-          : '';
+      final reasonNote =
+          (reasonText != null && reasonText.isNotEmpty) ? ' ($reasonText)' : '';
       final confirmed = await showConfirmDialog(
         context,
         title: 'Mark as Failed?',
@@ -3379,8 +3378,9 @@ class JobOrderDetailScreen extends StatelessWidget {
       BuildContext context, JobOrderDto job, bool isDark) {
     final start = normalizeTimingTimestamp(job.startTimeStamp);
     final end = normalizeTimingTimestamp(job.endTimeStamp);
-    final range =
-        (start != null && end != null) ? ' (${formatTimingRange(start, end)})' : '';
+    final range = (start != null && end != null)
+        ? ' (${formatTimingRange(start, end)})'
+        : '';
     return Container(
       key: const ValueKey('job_ready_to_complete_banner'),
       width: double.infinity,
@@ -3615,10 +3615,10 @@ class JobOrderDetailScreen extends StatelessWidget {
   Widget _buildActivatedNote(
       BuildContext context, JobOrderDto job, bool isDark) {
     final isFailed = job.isFailed;
-    final when = isFailed ? (job.dateInstalled ?? job.modifiedDate) : job.dateInstalled;
-    final prefix = isFailed
-        ? 'Failed'
-        : (job.isCompleted ? 'Completed' : 'Activated');
+    final when =
+        isFailed ? (job.dateInstalled ?? job.modifiedDate) : job.dateInstalled;
+    final prefix =
+        isFailed ? 'Failed' : (job.isCompleted ? 'Completed' : 'Activated');
     final reason = isFailed ? job.statusRemarks?.trim() : null;
     final baseLabel = when == null
         ? prefix
@@ -3631,18 +3631,14 @@ class JobOrderDetailScreen extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: isFailed
-            ? (isDark
-                ? const Color(0xFF3B1215)
-                : AppTheme.dangerSubtle)
+            ? (isDark ? const Color(0xFF3B1215) : AppTheme.dangerSubtle)
             : (isDark
                 ? const Color(0xFF059669).withValues(alpha: 0.2)
                 : AppTheme.successSubtle),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isFailed
-              ? (isDark
-                  ? const Color(0xFF7F1D1D)
-                  : const Color(0xFFFECACA))
+              ? (isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA))
               : (isDark
                   ? const Color(0xFF059669).withValues(alpha: 0.4)
                   : const Color(0xFFBBF7D0)),
@@ -3690,7 +3686,8 @@ class JobOrderDetailScreen extends StatelessWidget {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Mark as Completed?',
-      message: '${job.displayTicketNumber} for ${job.customerName} will be marked '
+      message:
+          '${job.displayTicketNumber} for ${job.customerName} will be marked '
           'Completed and moved to your job history. This cannot be undone '
           'from the app.',
       confirmLabel: 'Complete',
@@ -3700,6 +3697,7 @@ class JobOrderDetailScreen extends StatelessWidget {
     final result = await jobsSignals.completeJob(job);
     await jobsSignals.reloadFromLocal();
     if (!context.mounted) return;
+    HapticFeedback.mediumImpact().catchError((_) {});
 
     // The completion is written locally first and only then pushed. Reporting
     // success off the local write alone told technicians the office had the
@@ -4661,7 +4659,8 @@ class _NearestNapItemRow extends StatelessWidget {
       barangay: nap.barangay,
       city: nap.city,
     );
-    final distLabel = LocationService.instance.formatDistance(match.distanceMeters);
+    final distLabel =
+        LocationService.instance.formatDistance(match.distanceMeters);
     final total = match.portTotal ?? nap.portTotal;
     final portsLabel = match.freePorts != null
         ? '${match.freePorts}/$total free'

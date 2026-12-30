@@ -24,6 +24,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
   final bool Function(T item)? isDisabled;
   final String? Function(T item)? badgeOf;
   final Widget? headerBanner;
+  final List<T>? allItems;
+  final String? showAllLabel;
+  final String? showFilteredLabel;
 
   /// What to say when nothing matches; receives the typed query.
   final String Function(String query) emptyMessage;
@@ -42,6 +45,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
     this.isDisabled,
     this.badgeOf,
     this.headerBanner,
+    this.allItems,
+    this.showAllLabel,
+    this.showFilteredLabel,
   });
 
   /// Presents the sheet and resolves to the tapped item, or null when the
@@ -60,6 +66,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
     bool Function(T item)? isDisabled,
     String? Function(T item)? badgeOf,
     Widget? headerBanner,
+    List<T>? allItems,
+    String? showAllLabel,
+    String? showFilteredLabel,
   }) {
     return showModalBottomSheet<T>(
       context: context,
@@ -80,6 +89,9 @@ class SearchablePickerSheet<T> extends StatefulWidget {
         isDisabled: isDisabled,
         badgeOf: badgeOf,
         headerBanner: headerBanner,
+        allItems: allItems,
+        showAllLabel: showAllLabel,
+        showFilteredLabel: showFilteredLabel,
       ),
     );
   }
@@ -92,6 +104,7 @@ class SearchablePickerSheet<T> extends StatefulWidget {
 class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  bool _showAll = false;
 
   @override
   void dispose() {
@@ -105,9 +118,11 @@ class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
     final bg = isDark ? AppTheme.darkCard : Colors.white;
     final textTheme = Theme.of(context).textTheme;
 
+    final activeItems =
+        (_showAll && widget.allItems != null) ? widget.allItems! : widget.items;
     final filtered = _query.isEmpty
-        ? widget.items
-        : widget.items
+        ? activeItems
+        : activeItems
             .where((item) => widget.matches(item, _query.toLowerCase()))
             .toList();
 
@@ -173,6 +188,32 @@ class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
               ),
             ),
             const SizedBox(height: 8),
+            if (widget.allItems != null && widget.allItems!.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('picker_show_all_toggle'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => setState(() => _showAll = !_showAll),
+                    icon: Icon(
+                      _showAll
+                          ? Icons.filter_alt_rounded
+                          : Icons.list_alt_rounded,
+                      size: 20,
+                    ),
+                    label: Text(
+                      _showAll
+                          ? (widget.showFilteredLabel ?? 'Filter by cabinet')
+                          : (widget.showAllLabel ?? 'Show all'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             if (widget.headerBanner != null) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -240,9 +281,8 @@ class _SearchablePickerSheetState<T> extends State<SearchablePickerSheet<T>> {
                                   : (selected
                                       ? AppTheme.brandInkOf(context)
                                       : null),
-                              decoration: disabled
-                                  ? TextDecoration.lineThrough
-                                  : null,
+                              decoration:
+                                  disabled ? TextDecoration.lineThrough : null,
                             ),
                           ),
                           subtitle: subtitle != null && subtitle.isNotEmpty

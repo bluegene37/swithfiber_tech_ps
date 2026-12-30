@@ -141,18 +141,28 @@ class BackgroundSyncService {
         syncConflicts: database.syncConflictsDao,
         localIdMap: database.localIdMapDao,
         authService: authService,
+        registerForegroundMarker: false,
       );
 
       if (!connector.hasGateway) {
         return true;
       }
 
-      final deadline = DateTime.now().add(const Duration(seconds: 22));
-      for (var i = 0; i < 5; i++) {
-        if (DateTime.now().isAfter(deadline)) break;
-        final pendingUploads = await powerSync.countPendingUploads();
-        if (pendingUploads <= 0) break;
-        await connector.uploadData(powerSync.db);
+      if (SwitchFiberBackendConnector.isForegroundSyncActive) {
+        debugPrint(
+          'BackgroundSyncService: foreground PowerSync sync active; skipping duplicate uploadData.',
+        );
+      } else {
+        final deadline = DateTime.now().add(const Duration(seconds: 22));
+        for (var i = 0; i < 5; i++) {
+          if (DateTime.now().isAfter(deadline) ||
+              SwitchFiberBackendConnector.isForegroundSyncActive) {
+            break;
+          }
+          final pendingUploads = await powerSync.countPendingUploads();
+          if (pendingUploads <= 0) break;
+          await connector.uploadData(powerSync.db);
+        }
       }
 
       final lookupsSync = LookupsSyncService(

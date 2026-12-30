@@ -44,6 +44,7 @@ import '../teams/signals/teams_signals.dart';
 // Gene - Dec, 13, 2026: import shared WorkClockSignals for v15 work clocks across tabs
 import '../work_clocks/signals/work_clock_signals.dart';
 import '../toolkit/screens/toolkit_screen.dart';
+import 'widgets/pending_sync_queue_sheet.dart';
 
 /// Main technician navigation shell: five bottom tabs, one shared bar on both
 /// platforms (DESIGN.md, Navigation). There is no drawer, so nothing is reachable
@@ -90,6 +91,7 @@ class _TechnicianShellState extends State<TechnicianShell>
   static const int _tabSettings = 4;
 
   int _currentIndex = _tabScheduled;
+  final List<bool> _visitedTabs = [true, false, false, false, false];
   late final ReportSignals _reportSignals;
   late final ServiceOrdersSignals _serviceOrdersSignals;
   late final void Function() _disposeEmailSync;
@@ -107,6 +109,7 @@ class _TechnicianShellState extends State<TechnicianShell>
   SyncStatus? _psStatus;
   bool _reauthDialogVisible = false;
   int _pendingUploadsCount = 0;
+  int _pendingCrudCount = 0;
   int _pendingAttachmentCount = 0;
   Timer? _autoSyncTimer;
   Timer? _bannerDismissTimer;
@@ -339,10 +342,10 @@ class _TechnicianShellState extends State<TechnicianShell>
 
     _disposeGpsContextEffect = effect(() {
       final user = widget.authSignals.currentUser.value;
-      final activeClocks = (widget.workClockSignals ??
-              widget.jobsSignals.workClocks)
-          .myActiveSessions
-          .value;
+      final activeClocks =
+          (widget.workClockSignals ?? widget.jobsSignals.workClocks)
+              .myActiveSessions
+              .value;
       final teams = widget.teamsSignals?.myTeams.value ?? const [];
       final envMode = AppEnvironment.instance.mode.value;
       final primaryTeamId = teams.isNotEmpty
@@ -385,14 +388,26 @@ class _TechnicianShellState extends State<TechnicianShell>
     }
   }
 
+  void _selectTab(int index) {
+    setState(() {
+      _visitedTabs[index] = true;
+      _currentIndex = index;
+    });
+  }
+
   Future<void> _refreshPendingUploadsCount() async {
     if (!PowerSyncService.instance.isInitialized ||
         !PowerSyncService.instance.isReplicatedMode) {
       return;
     }
+    final crud = await PowerSyncService.instance.countPendingCrud();
     final count = await PowerSyncService.instance.countPendingUploads();
-    if (mounted && count != _pendingUploadsCount) {
-      setState(() => _pendingUploadsCount = count);
+    if (mounted &&
+        (count != _pendingUploadsCount || crud != _pendingCrudCount)) {
+      setState(() {
+        _pendingCrudCount = crud;
+        _pendingUploadsCount = count;
+      });
     }
   }
 
@@ -612,7 +627,7 @@ class _TechnicianShellState extends State<TechnicianShell>
   void _viewAlertJob(JobOrderDto job) {
     widget.jobsSignals.dismissAlert();
     if (_currentIndex != _tabScheduled) {
-      setState(() => _currentIndex = _tabScheduled);
+      _selectTab(_tabScheduled);
     }
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -632,7 +647,7 @@ class _TechnicianShellState extends State<TechnicianShell>
     widget.jobsSignals.markJobAsRead(job.id);
     widget.jobsSignals.dismissAlert();
     if (_currentIndex != _tabScheduled) {
-      setState(() => _currentIndex = _tabScheduled);
+      _selectTab(_tabScheduled);
     }
     /*
     // Gene - Nov, 26, 2026: Land on Today list instead of pushing unstarted JobOrderDetailScreen.
@@ -658,7 +673,7 @@ class _TechnicianShellState extends State<TechnicianShell>
   void _viewAlertServiceOrder(ServiceOrderDto order) {
     _serviceOrdersSignals.dismissAlert();
     if (_currentIndex != _tabRepairs) {
-      setState(() => _currentIndex = _tabRepairs);
+      _selectTab(_tabRepairs);
     }
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -675,7 +690,7 @@ class _TechnicianShellState extends State<TechnicianShell>
     _serviceOrdersSignals.markOrderAsRead(order.id);
     _serviceOrdersSignals.dismissAlert();
     if (_currentIndex != _tabRepairs) {
-      setState(() => _currentIndex = _tabRepairs);
+      _selectTab(_tabRepairs);
     }
     /*
     // Gene - Nov, 26, 2026: Land on Repairs list instead of pushing unstarted ServiceOrderDetailScreen.
@@ -702,58 +717,48 @@ class _TechnicianShellState extends State<TechnicianShell>
     );
   }
 
+  Widget _buildTabScreen(int index) {
+    final jobs = widget.jobsSignals;
+    final auth = widget.authSignals;
+    return switch (index) {
+      _tabScheduled => JobOrdersScreen(
+          jobsSignals: jobs,
+          authSignals: auth,
+          lcpNapSignals: widget.lcpNapSignals,
+          serviceOrdersSignals: _serviceOrdersSignals,
+          teamsSignals: widget.teamsSignals,
+          workClockSignals: widget.workClockSignals ?? jobs.workClocks,
+          onSelectJobForReport: _openReportForJob,
+        ),
+      _tabRepairs => ServiceOrdersScreen(
+          signals: _serviceOrdersSignals,
+          lcpNapSignals: widget.lcpNapSignals,
+          jobsSignals: jobs,
+          teamsSignals: widget.teamsSignals,
+          workClockSignals: widget.workClockSignals ?? jobs.workClocks,
+        ),
+      _tabLcpNap => LcpNapListScreen(
+          signals: widget.lcpNapSignals,
+          jobsSignals: jobs,
+          serviceOrdersSignals: _serviceOrdersSignals,
+        ),
+      _tabToolkit => const ToolkitScreen(),
+      _ => SettingsScreen(
+          authSignals: auth,
+          jobsSignals: jobs,
+          serviceOrdersSignals: _serviceOrdersSignals,
+          lcpNapSignals: widget.lcpNapSignals,
+          syncConflictsSignals: widget.syncConflictsSignals,
+          lookupsSyncService: widget.lookupsSyncService,
+          teamsSignals: widget.teamsSignals,
+          workClockSignals: widget.workClockSignals ?? jobs.workClocks,
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final jobs = widget.jobsSignals;
-    final auth = widget.authSignals;
-
-    final screens = [
-      JobOrdersScreen(
-        jobsSignals: jobs,
-        authSignals: auth,
-        lcpNapSignals: widget.lcpNapSignals,
-        serviceOrdersSignals: _serviceOrdersSignals,
-        teamsSignals: widget.teamsSignals,
-        workClockSignals: widget.workClockSignals ?? jobs.workClocks,
-        onSelectJobForReport: _openReportForJob,
-      ),
-      /*
-      ServiceOrdersScreen(
-        signals: _serviceOrdersSignals,
-      ),
-      LcpNapListScreen(signals: widget.lcpNapSignals),
-      const ToolkitScreen(),
-      SettingsScreen(
-        authSignals: auth,
-        jobsSignals: jobs,
-      ),
-      */
-      // Gene - Nov, 23, 2026: Wire cross-feature signals into Repairs, Plant, and Me for port occupancy, pole deep links, and combined sync queue.
-      ServiceOrdersScreen(
-        signals: _serviceOrdersSignals,
-        lcpNapSignals: widget.lcpNapSignals,
-        jobsSignals: jobs,
-        teamsSignals: widget.teamsSignals,
-        workClockSignals: widget.workClockSignals ?? jobs.workClocks,
-      ),
-      LcpNapListScreen(
-        signals: widget.lcpNapSignals,
-        jobsSignals: jobs,
-        serviceOrdersSignals: _serviceOrdersSignals,
-      ),
-      const ToolkitScreen(),
-      SettingsScreen(
-        authSignals: auth,
-        jobsSignals: jobs,
-        serviceOrdersSignals: _serviceOrdersSignals,
-        lcpNapSignals: widget.lcpNapSignals,
-        syncConflictsSignals: widget.syncConflictsSignals,
-        lookupsSyncService: widget.lookupsSyncService,
-        teamsSignals: widget.teamsSignals,
-        workClockSignals: widget.workClockSignals ?? jobs.workClocks,
-      ),
-    ];
-
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -769,7 +774,15 @@ class _TechnicianShellState extends State<TechnicianShell>
                   removeTop: hasStrip,
                   child: Stack(
                     children: [
-                      screens[_currentIndex],
+                      IndexedStack(
+                        index: _currentIndex,
+                        children: [
+                          for (var i = 0; i < 5; i++)
+                            _visitedTabs[i]
+                                ? _buildTabScreen(i)
+                                : const SizedBox.shrink(),
+                        ],
+                      ),
                       _buildNewJobAlertBanner(context),
                     ],
                   ),
@@ -795,27 +808,13 @@ class _TechnicianShellState extends State<TechnicianShell>
     return !powerSync.isStatusSynced(status);
   }
 
-  /*
-  bool _hasSyncStatusStrip() {
-    final conflictsCount =
-        widget.syncConflictsSignals?.unresolvedCount.value ?? 0;
-    final needsReauth = widget.authSignals.reauthRequired.value;
-    final localPending = widget.jobsSignals.unsyncedCount.value +
-        _serviceOrdersSignals.allOrders.value.where((o) => !o.isSynced).length +
-        widget.lcpNapSignals.unsyncedCount.value;
-    final pendingUploads = PowerSyncService.instance.isReplicatedMode
-        ? (_pendingUploadsCount > _pendingAttachmentCount
-            ? _pendingUploadsCount
-            : _pendingAttachmentCount)
-        : localPending;
-    return conflictsCount > 0 || pendingUploads > 0 || needsReauth;
-  }
-  */
   bool _hasSyncStatusStrip() {
     final conflictsCount =
         widget.syncConflictsSignals?.unresolvedCount.value ?? 0;
     final needsReauth = widget.authSignals.reauthRequired.value;
     final waitingInitialSync = _isWaitingForInitialSync();
+    final isOffline =
+        !NetworkConnectivityService.instance.isConnectedSignal.value;
     final localPending = widget.jobsSignals.unsyncedCount.value +
         _serviceOrdersSignals.allOrders.value.where((o) => !o.isSynced).length +
         widget.lcpNapSignals.unsyncedCount.value;
@@ -824,10 +823,35 @@ class _TechnicianShellState extends State<TechnicianShell>
             ? _pendingUploadsCount
             : _pendingAttachmentCount)
         : localPending;
-    return conflictsCount > 0 ||
+    return isOffline ||
+        conflictsCount > 0 ||
         pendingUploads > 0 ||
         needsReauth ||
         waitingInitialSync;
+  }
+
+  Future<void> _openPendingSyncQueueSheet({
+    required int crudCount,
+    required int attachmentsCount,
+    required DateTime? lastSyncedAt,
+    required bool isOnline,
+  }) async {
+    await PendingSyncQueueSheet.show(
+      context,
+      crudCount: crudCount,
+      attachmentsCount: attachmentsCount,
+      lastSyncedAt: lastSyncedAt,
+      isOnline: isOnline,
+      onSyncNow: () async {
+        if (PowerSyncService.instance.isReplicatedMode) {
+          await PowerSyncService.instance.reconnect();
+          await widget.lookupsSyncService?.sync(ignoreEtag: true);
+        } else {
+          await _triggerBackgroundSync(force: true);
+        }
+        await _refreshPendingUploadsCount();
+      },
+    );
   }
 
   Widget _buildSyncStatusStrip(BuildContext context, bool isDark) {
@@ -837,6 +861,8 @@ class _TechnicianShellState extends State<TechnicianShell>
             widget.syncConflictsSignals?.unresolvedCount.value ?? 0;
         final needsReauth = widget.authSignals.reauthRequired.value;
         final waitingInitialSync = _isWaitingForInitialSync();
+        final isNetworkConnected =
+            NetworkConnectivityService.instance.isConnectedSignal.value;
         final syncStatus = _psStatus ??
             (PowerSyncService.instance.isInitialized
                 ? PowerSyncService.instance.currentStatus
@@ -846,13 +872,17 @@ class _TechnicianShellState extends State<TechnicianShell>
                 .where((o) => !o.isSynced)
                 .length +
             widget.lcpNapSignals.unsyncedCount.value;
-        final pendingUploads = PowerSyncService.instance.isReplicatedMode
+        final isReplicated = PowerSyncService.instance.isReplicatedMode;
+        final pendingUploads = isReplicated
             ? (_pendingUploadsCount > _pendingAttachmentCount
                 ? _pendingUploadsCount
                 : _pendingAttachmentCount)
             : localPending;
+        final crudQueueCount = isReplicated ? _pendingCrudCount : localPending;
+        final lastSyncedAt = syncStatus?.lastSyncedAt ?? _lastSyncCompletedAt;
 
-        if (conflictsCount <= 0 &&
+        if (isNetworkConnected &&
+            conflictsCount <= 0 &&
             pendingUploads <= 0 &&
             !needsReauth &&
             !waitingInitialSync) {
@@ -867,6 +897,44 @@ class _TechnicianShellState extends State<TechnicianShell>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (!isNetworkConnected)
+                  Semantics(
+                    label: 'Offline status: changes saved locally',
+                    child: Container(
+                      key: const ValueKey('offline_status_banner'),
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.warningSubtleBgOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppTheme.warningSubtleBorderOf(context),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.cloud_off_rounded,
+                            size: 20,
+                            color: AppTheme.warningInkOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Offline — changes saved locally',
+                              style: context.text.labelMedium!.copyWith(
+                                color: AppTheme.warningInkOf(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (waitingInitialSync && !needsReauth)
                   _buildBackgroundInitialSyncBanner(context, syncStatus),
                 if (needsReauth)
@@ -964,35 +1032,65 @@ class _TechnicianShellState extends State<TechnicianShell>
                     ),
                   ),
                 if (pendingUploads > 0)
-                  Container(
-                    key: const ValueKey('pending_uploads_pill'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.fillOf(context),
+                  Semantics(
+                    button: true,
+                    label:
+                        '$pendingUploads pending upload${pendingUploads == 1 ? '' : 's'}, tap to view sync queue',
+                    child: InkWell(
+                      key: const ValueKey('pending_uploads_pill'),
+                      onTap: () => _openPendingSyncQueueSheet(
+                        crudCount: crudQueueCount,
+                        attachmentsCount: _pendingAttachmentCount,
+                        lastSyncedAt: lastSyncedAt,
+                        isOnline: isNetworkConnected,
+                      ),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.hairlineOf(context)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.cloud_upload,
-                          size: 20,
-                          color: AppTheme.infoInkOf(context),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '$pendingUploads pending upload${pendingUploads == 1 ? '' : 's'}',
-                            style: context.text.labelMedium!.copyWith(
-                              color: AppTheme.inkOf(context),
-                            ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.fillOf(context),
+                            borderRadius: BorderRadius.circular(10),
+                            border:
+                                Border.all(color: AppTheme.hairlineOf(context)),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                CupertinoIcons.cloud_upload,
+                                size: 20,
+                                color: AppTheme.infoInkOf(context),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '$pendingUploads pending upload${pendingUploads == 1 ? '' : 's'}',
+                                  style: context.text.labelMedium!.copyWith(
+                                    color: AppTheme.inkOf(context),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                'Queue',
+                                style: context.text.labelLarge!.copyWith(
+                                  color: AppTheme.infoInkOf(context),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                                color: AppTheme.infoInkOf(context),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
               ],
@@ -1554,7 +1652,7 @@ class _TechnicianShellState extends State<TechnicianShell>
           onTap: () {
             if (_currentIndex != index) {
               HapticFeedback.selectionClick();
-              setState(() => _currentIndex = index);
+              _selectTab(index);
               _triggerBackgroundSync(force: true);
             } else if (index == _tabScheduled ||
                 index == _tabRepairs ||

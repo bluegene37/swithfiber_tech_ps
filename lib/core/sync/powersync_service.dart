@@ -137,7 +137,8 @@ class PowerSyncService {
   Stream<SyncStatus>? get statusStream =>
       statusStreamOverrideForTesting ?? _db?.statusStream;
 
-  SyncStatus? get currentStatus => statusOverrideForTesting ?? _db?.currentStatus;
+  SyncStatus? get currentStatus =>
+      statusOverrideForTesting ?? _db?.currentStatus;
 
   /*
   bool get hasSynced => currentStatus?.hasSynced == true;
@@ -828,6 +829,7 @@ class PowerSyncService {
       try {
         await Zone.root.run(() => database.connect(connector: connector));
         _connectionRequested = true;
+        SwitchFiberBackendConnector.registerForegroundSyncMarker();
       } catch (_) {
         // Offline or initial network failure: PowerSync client retries automatically.
       }
@@ -946,6 +948,7 @@ class PowerSyncService {
         await _ensureAssignedStreamsSubscribed(database);
         await Zone.root.run(() => database.connect(connector: connector));
         _connectionRequested = true;
+        SwitchFiberBackendConnector.registerForegroundSyncMarker();
       } catch (_) {
         // Offline or initial network failure: PowerSync retries automatically.
       }
@@ -1169,8 +1172,10 @@ class PowerSyncService {
     } catch (_) {}
   }
 
-  Future<void> _disconnectAndClearLocked({SecureStorageService? storage}) =>
-      _wipeSideCachesAndOwner(storage: storage, wipeDbInZone: true);
+  Future<void> _disconnectAndClearLocked({SecureStorageService? storage}) {
+    SwitchFiberBackendConnector.unregisterForegroundSyncMarker();
+    return _wipeSideCachesAndOwner(storage: storage, wipeDbInZone: true);
+  }
 
   // Gene - Dec, 5, 2026: test helpers to attach an in-memory/temp DB and reset singleton state between tests
   @visibleForTesting
@@ -1194,6 +1199,7 @@ class PowerSyncService {
 
   @visibleForTesting
   Future<void> resetForTesting({bool closeDb = true}) async {
+    SwitchFiberBackendConnector.unregisterForegroundSyncMarker();
     final pending = _pendingConnectionOp;
     if (pending != null) {
       try {
@@ -1237,6 +1243,7 @@ class PowerSyncService {
   Future<void> disconnect() {
     return _serializeConnectionOp(() async {
       _connectionRequested = false;
+      SwitchFiberBackendConnector.unregisterForegroundSyncMarker();
       _connector?.invalidateCredentials();
       final database = _db;
       if (database != null && !database.closed) {

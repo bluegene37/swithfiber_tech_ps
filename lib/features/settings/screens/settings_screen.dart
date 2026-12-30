@@ -49,6 +49,7 @@ import '../../teams/signals/teams_signals.dart';
 import '../../teams/widgets/assignment_widgets.dart';
 // Gene - Dec, 13, 2026: import shared WorkClockSignals for My Clock History screen
 import '../../work_clocks/signals/work_clock_signals.dart';
+import '../../shell/widgets/pending_sync_queue_sheet.dart';
 
 /// Settings & Technician Terminal Diagnostics screen.
 class SettingsScreen extends StatefulWidget {
@@ -276,7 +277,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-            /*
+              /*
             // iOS Grabber Pill
             Center(
               child: Container(
@@ -292,11 +293,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 14),
             */
-            // Gene - Nov, 23, 2026: Removed manual drag handle pill because AppTheme.bottomSheetTheme sets showDragHandle: true.
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                /*
+              // Gene - Nov, 23, 2026: Removed manual drag handle pill because AppTheme.bottomSheetTheme sets showDragHandle: true.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  /*
                 Row(
                   children: [
                     const Icon(CupertinoIcons.speedometer,
@@ -324,60 +325,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 */
-                // Gene - Dec, 19, 2026: wrap sheet title for 200% text scale and use a 48dp close IconButton
-                Expanded(
-                  child: Row(
-                    children: [
-                      const Icon(CupertinoIcons.speedometer,
-                          color: AppTheme.primary, size: 22),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'GPON Optical Power Standards',
-                          style: ctx.text.titleSmall,
+                  // Gene - Dec, 19, 2026: wrap sheet title for 200% text scale and use a 48dp close IconButton
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(CupertinoIcons.speedometer,
+                            color: AppTheme.primary, size: 22),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'GPON Optical Power Standards',
+                            style: ctx.text.titleSmall,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: Icon(
-                    CupertinoIcons.xmark,
-                    size: 24,
-                    color: isDark ? Colors.white : AppTheme.darkSlate,
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: Icon(
+                      CupertinoIcons.xmark,
+                      size: 24,
+                      color: isDark ? Colors.white : AppTheme.darkSlate,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            _buildStandardRow(
-              title: 'Optimal / Pass (-12.0 to -24.0 dBm)',
-              description:
-                  'Target range for all fiber installations. Ensures maximum throughput and stability.',
-              color: AppTheme.success,
-              subtle: AppTheme.successSubtle,
-            ),
-            const SizedBox(height: 10),
-            _buildStandardRow(
-              title: 'Marginal (-24.0 to -27.0 dBm)',
-              description:
-                  'Service operational but approaching attenuation floor. Clean connectors & check bend radius.',
-              color: AppTheme.warning,
-              subtle: AppTheme.warningSubtle,
-            ),
-            const SizedBox(height: 10),
-            _buildStandardRow(
-              title: 'Faulty / Out of Spec (< -27.0 or > -8.0 dBm)',
-              description:
-                  'Excessive insertion loss or saturation. Re-splice drop cable or inspect NAP splitter port.',
-              color: AppTheme.danger,
-              subtle: AppTheme.dangerSubtle,
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              _buildStandardRow(
+                title: 'Optimal / Pass (-12.0 to -24.0 dBm)',
+                description:
+                    'Target range for all fiber installations. Ensures maximum throughput and stability.',
+                color: AppTheme.success,
+                subtle: AppTheme.successSubtle,
+              ),
+              const SizedBox(height: 10),
+              _buildStandardRow(
+                title: 'Marginal (-24.0 to -27.0 dBm)',
+                description:
+                    'Service operational but approaching attenuation floor. Clean connectors & check bend radius.',
+                color: AppTheme.warning,
+                subtle: AppTheme.warningSubtle,
+              ),
+              const SizedBox(height: 10),
+              _buildStandardRow(
+                title: 'Faulty / Out of Spec (< -27.0 or > -8.0 dBm)',
+                description:
+                    'Excessive insertion loss or saturation. Re-splice drop cable or inspect NAP splitter port.',
+                color: AppTheme.danger,
+                subtle: AppTheme.dangerSubtle,
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1037,9 +1038,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final teams = ts != null
                   ? ts.myTeams.value
                   : [
-                      for (final t in widget
-                              .authSignals.currentUser.value?.teams ??
-                          const [])
+                      for (final t
+                          in widget.authSignals.currentUser.value?.teams ??
+                              const [])
                         UserTeamProfile(
                           id: t.id,
                           code: t.code,
@@ -1137,13 +1138,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final pending = gps.pendingCount.value;
               final gpsError = gps.lastError.value?.trim() ?? '';
               final oemWarning = gps.oemBatteryWarning.value;
-              final activeClock = (widget.workClockSignals ??
-                      widget.jobsSignals.workClocks)
-                  .myActiveSessions
-                  .value
-                  .isNotEmpty;
+              final activeClock =
+                  (widget.workClockSignals ?? widget.jobsSignals.workClocks)
+                      .myActiveSessions
+                      .value
+                      .isNotEmpty;
               final canToggle = cfg.trackingEnabled && !activeClock;
-              final needsDisclosure = st == GpsTrackingStatus.disclosureRequired;
+              final needsDisclosure =
+                  st == GpsTrackingStatus.disclosureRequired;
               final isLocationOff = st == GpsTrackingStatus.locationDisabled;
               final isPermissionDenied =
                   st == GpsTrackingStatus.permissionDenied;
@@ -1175,7 +1177,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     rowKey: const ValueKey('settings_gps_tracking_row'),
                     icon: CupertinoIcons.location_circle_fill,
                     iconBg: cfg.trackingEnabled
-                        ? (isLocationOff || isPermissionDenied || needsDisclosure
+                        ? (isLocationOff ||
+                                isPermissionDenied ||
+                                needsDisclosure
                             ? AppTheme.warning
                             : AppTheme.success)
                         : AppTheme.warning,
@@ -1264,7 +1268,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       height: 0.5,
                       thickness: 0.5,
                       indent: 14,
-                      color: isDark ? AppTheme.borderDark : AppTheme.borderLight,
+                      color:
+                          isDark ? AppTheme.borderDark : AppTheme.borderLight,
                     ),
                   // Gene - Dec, 19, 2026: guide Android users on aggressive OEMs to whitelist background GPS
                   if (oemWarning != null)
@@ -1591,6 +1596,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             engineLabel,
                             CupertinoIcons.layers_alt,
                             badgeColor: engineColor,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildMetricRow(
+                            'Last Synced',
+                            formatRelativeSyncTime(syncStatus?.lastSyncedAt),
+                            CupertinoIcons.clock,
                           ),
                           // Gene - Dec, 11, 2026: flag non-production PowerSync server in offline storage diagnostics
                           if (env.powerSyncIsStaging) ...[
@@ -2040,7 +2051,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: AppConstants.developerPrimaryDisplayUrl,
                   isDark: isDark,
                   showDivider: true,
-                  onTap: () => _openExternalUrl(AppConstants.developerPrimaryUrl),
+                  onTap: () =>
+                      _openExternalUrl(AppConstants.developerPrimaryUrl),
                   trailing: Padding(
                     padding: const EdgeInsets.only(left: 8),
                     child: Icon(

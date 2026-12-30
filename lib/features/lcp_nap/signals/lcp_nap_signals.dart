@@ -71,6 +71,7 @@ class LcpNapSignals {
       completer.complete();
     }
   }
+
   // Gene - Nov, 11, 2026: Monotonic revision counter incremented whenever remote/pending sync or photo mutations complete so mounted detail screens auto-refresh photos without app restart.
   final Signal<int> photoSyncRevision = signal<int>(0);
 
@@ -190,27 +191,34 @@ class LcpNapSignals {
   // --- Initialization & Methods ---
 
   void _init() {
-    _driftSubscription = repository.watchLocations().listen((locations) {
-      allLocations.value = locations;
+    _driftSubscription = repository.watchLocations().listen(
+      (locations) {
+        if (_isDisposed) return;
+        allLocations.value = locations;
 
-      /*
-      final currentSelected = selectedLocation.value;
-      if (currentSelected != null) {
-        final match =
-            locations.where((l) => l.id == currentSelected.id).firstOrNull;
-        if (match != null) {
+        /*
+        final currentSelected = selectedLocation.value;
+        if (currentSelected != null) {
+          final match =
+              locations.where((l) => l.id == currentSelected.id).firstOrNull;
+          if (match != null) {
+            selectedLocation.value = match;
+          }
+        }
+        */
+        // Gene - Nov, 13, 2026: Clear selectedLocation if the previously selected LCP NAP site was deleted from live/local storage.
+        final currentSelected = selectedLocation.value;
+        if (currentSelected != null) {
+          final match =
+              locations.where((l) => l.id == currentSelected.id).firstOrNull;
           selectedLocation.value = match;
         }
-      }
-      */
-      // Gene - Nov, 13, 2026: Clear selectedLocation if the previously selected LCP NAP site was deleted from live/local storage.
-      final currentSelected = selectedLocation.value;
-      if (currentSelected != null) {
-        final match =
-            locations.where((l) => l.id == currentSelected.id).firstOrNull;
-        selectedLocation.value = match;
-      }
-    });
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (_isDisposed) return;
+        errorMessage.value = error.toString();
+      },
+    );
   }
 
   /// Trigger remote API synchronization.

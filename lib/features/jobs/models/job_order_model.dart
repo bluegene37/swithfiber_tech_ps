@@ -557,7 +557,8 @@ class JobOrderDto {
         int.tryParse(cached.trim()) == null) {
       return cached;
     }
-    final targetPlanId = (planId != null && planId! > 0) ? planId : numericLocal;
+    final targetPlanId =
+        (planId != null && planId! > 0) ? planId : numericLocal;
     if (targetPlanId != null && targetPlanId > 0) {
       final catalogName = CatalogService.instance.findPlanName(targetPlanId);
       if (catalogName != null && catalogName.isNotEmpty) {
@@ -796,8 +797,7 @@ class JobOrderDto {
       if (vlan?.trim().isNotEmpty != true && (vlanId == null || vlanId! <= 0))
         'VLAN',
       if (connectionType.trim().isEmpty) 'Connection Type',
-      if (modemRouterSN?.trim().isNotEmpty != true)
-        'Modem / ONT Serial Number',
+      if (modemRouterSN?.trim().isNotEmpty != true) 'Modem / ONT Serial Number',
       if (routerModel?.trim().isNotEmpty != true) 'Approved ONT Model',
     ];
     final skipMediaForReplicated = allowReplicatedMediaWhenDone &&
@@ -1045,8 +1045,9 @@ class JobOrderDto {
     if (_usageType != null && _usageType.trim().isNotEmpty) {
       return _usageType.trim();
     }
-    final raw =
-        _rawText('usageType') ?? _rawText('UsageType') ?? _rawText('usage_type');
+    final raw = _rawText('usageType') ??
+        _rawText('UsageType') ??
+        _rawText('usage_type');
     if (raw != null && raw.trim().isNotEmpty) {
       return raw.trim();
     }
@@ -1097,6 +1098,21 @@ class JobOrderDto {
 
   static bool _isFabricatedJoTicket(String value) =>
       value.trim().toUpperCase().startsWith('JO-');
+
+  /// Distinct subscriber account number when present on the backend record.
+  String? get accountNo {
+    final raw = _rawText('accountNo') ??
+        _rawText('AccountNo') ??
+        _rawText('account_no') ??
+        _rawText('accountNumber');
+    if (raw != null &&
+        raw.trim().isNotEmpty &&
+        raw.trim() != '0' &&
+        !_isFabricatedJoTicket(raw)) {
+      return raw.trim();
+    }
+    return null;
+  }
 
   /// Display-only ticket fallback; never written back into `ticket_number` or `accountNo`.
   String get displayTicketNumber {
@@ -1648,6 +1664,17 @@ class JobOrderDto {
       return null;
     }();
 
+    final parsedLcpId = rowIntOrNull(row['lcp_id']);
+    final rawLcp = rowText(row['lcp'])?.trim();
+    final rawLcpIdText = rowText(row['lcp_id'])?.trim();
+    final resolvedLcp = (rawLcp != null && rawLcp.isNotEmpty)
+        ? rawLcp
+        : (parsedLcpId == null &&
+                rawLcpIdText != null &&
+                rawLcpIdText.isNotEmpty)
+            ? rawLcpIdText
+            : null;
+
     return JobOrderDto(
       id: rowInt(row['id']),
       ticketNumber: rowText(row['ticket_number']) ?? '',
@@ -1690,13 +1717,13 @@ class JobOrderDto {
       opticalPower: rowDouble(row['optical_power']),
       modemRouterSN: rowText(row['modem_router_sn']),
       routerModel: rowText(row['router_model']),
-      lcpId: rowIntOrNull(row['lcp_id']),
+      lcpId: parsedLcpId,
       napId: rowIntOrNull(row['nap_id']),
       nap: rowText(row['nap']),
       portId: rowText(row['port_id']),
       vlanId: rowIntOrNull(row['vlan_id']),
       // Gene - Nov, 28, 2026: Hydrate lcp, port, vlan strings from PowerSync v13 SQLite row.
-      lcp: rowText(row['lcp']),
+      lcp: resolvedLcp,
       port: rowText(row['port']),
       vlan: rowText(row['vlan']),
       dateInstalled: rowDate(row['date_installed']),
@@ -1881,7 +1908,8 @@ class JobOrderDto {
 
     return {
       'id': idText(id),
-      'ticket_number': _isFabricatedJoTicket(ticketNumber) ? '' : ticketNumber.trim(),
+      'ticket_number':
+          _isFabricatedJoTicket(ticketNumber) ? '' : ticketNumber.trim(),
       'customer_name': customerName,
       'contact_number': contactNumber,
       'address': address,
@@ -2959,6 +2987,8 @@ class JobOrderDto {
       houseFront: offHouse,
       materialsUsed: materialsUsed,
       assignedEmail: assignedEmail,
+      assignedTeamId: assignedTeamId,
+      modifiedBy: modifiedBy,
       modifiedDate: modifiedDate,
       startTimeStamp: startTimeStamp,
       endTimeStamp: endTimeStamp,

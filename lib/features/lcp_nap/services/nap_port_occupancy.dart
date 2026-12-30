@@ -156,13 +156,275 @@ LcpNapDto? findMatchingNapLocation(
   return null;
 }
 
+class _IndexedOccupancyRecord {
+  final int orderSequence;
+  final OccupiedPortInfo info;
+  final int? lcpId;
+  final String? lcpName;
+
+  const _IndexedOccupancyRecord({
+    required this.orderSequence,
+    required this.info,
+    this.lcpId,
+    this.lcpName,
+  });
+}
+
+/// Precomputed O(1) lookup index for occupied ports across a collection of
+/// [JobOrderDto]s, [ServiceOrderDto]s, and optional external lookup port sets.
+class NapOccupiedPortsIndex {
+  final Map<int, List<_IndexedOccupancyRecord>> _byLocationId;
+  final Map<String, List<_IndexedOccupancyRecord>> _byLcpNapCompact;
+  final Map<String, List<_IndexedOccupancyRecord>> _byNapCompact;
+  final Map<int, List<_IndexedOccupancyRecord>> _byNapNum;
+  final Map<String, Set<int>> _usedPortsLookup;
+
+  const NapOccupiedPortsIndex._({
+    required Map<int, List<_IndexedOccupancyRecord>> byLocationId,
+    required Map<String, List<_IndexedOccupancyRecord>> byLcpNapCompact,
+    required Map<String, List<_IndexedOccupancyRecord>> byNapCompact,
+    required Map<int, List<_IndexedOccupancyRecord>> byNapNum,
+    required Map<String, Set<int>> usedPortsLookup,
+  })  : _byLocationId = byLocationId,
+        _byLcpNapCompact = byLcpNapCompact,
+        _byNapCompact = byNapCompact,
+        _byNapNum = byNapNum,
+        _usedPortsLookup = usedPortsLookup;
+
+  /// Resolves occupied port entries (1..[location.portTotal]) for [location]
+  /// in O(1) amortized time matching [computeNapPortOccupancy] semantics.
+  Map<int, OccupiedPortInfo> occupiedFor(LcpNapDto location) {
+    final occupied = <int, OccupiedPortInfo>{};
+    final total = location.portTotal;
+    if (total <= 0) return occupied;
+
+    final matched = <_IndexedOccupancyRecord>[];
+    final byId = _byLocationId[location.id];
+    if (byId != null) {
+      matched.addAll(byId);
+    }
+
+    final compactLocLcpNap = _compact(location.lcpNap);
+    if (compactLocLcpNap.isNotEmpty) {
+      final byCombo = _byLcpNapCompact[compactLocLcpNap];
+      if (byCombo != null) {
+        matched.addAll(byCombo);
+      }
+    }
+
+    final compactLocNap = _compact(location.nap);
+    final napNum = _extractNumber(location.nap, 'nap');
+    final seenNapCandidates = <_IndexedOccupancyRecord>[];
+
+    if (compactLocNap.isNotEmpty) {
+      final list = _byNapCompact[compactLocNap];
+      if (list != null) seenNapCandidates.addAll(list);
+    }
+    if (napNum != null) {
+      final list = _byNapNum[napNum];
+      if (list != null) seenNapCandidates.addAll(list);
+    }
+
+    for (final candidate in seenNapCandidates) {
+      if (_lcpMatches(
+        location,
+        lcpId: candidate.lcpId,
+        lcpName: candidate.lcpName,
+      )) {
+        matched.add(candidate);
+      }
+    }
+
+    if (matched.length > 1) {
+      matched.sort((a, b) => a.orderSequence.compareTo(b.orderSequence));
+    }
+
+    for (final entry in matched) {
+      final portNum = entry.info.portNumber;
+      if (portNum < 1 || portNum > total) continue;
+      occupied.putIfAbsent(portNum, () => entry.info);
+    }
+
+    if (_usedPortsLookup.isNotEmpty) {
+      final lcpCompact = _compact(location.lcp);
+      final keys = <String>[
+        if (compactLocLcpNap.isNotEmpty) compactLocLcpNap,
+        if (lcpCompact.isNotEmpty && compactLocNap.isNotEmpty)
+          '$lcpCompact|$compactLocNap',
+      ];
+      for (final key in keys) {
+        final ports = _usedPortsLookup[key];
+        if (ports == null) continue;
+        for (final portNum in ports) {
+          if (portNum < 1 || portNum > total) continue;
+          occupied.putIfAbsent(
+            portNum,
+            () => OccupiedPortInfo(
+              portNumber: portNum,
+              portLabel: 'PORT ${portNum.toString().padLeft(3, '0')}',
+              subscriberName: 'Assigned subscriber',
+              reference: 'USED_PORTS',
+              status: 'Used',
+            ),
+          );
+        }
+      }
+    }
+
+    return occupied;
+  }
+}
+
+/// Builds a [NapOccupiedPortsIndex] once per list computation in O(J + S) time
+/// so rendering N NAP cards is O(N + J + S) instead of O(N * (J + S)).
+NapOccupiedPortsIndex buildOccupiedPortsIndex({
+  List<JobOrderDto> jobs = const [],
+  List<ServiceOrderDto> serviceOrders = const [],
+  Map<String, Set<int>>? usedPortsLookup,
+}) {
+  final byLocationId = <int, List<_IndexedOccupancyRecord>>{};
+  final byLcpNapCompact = <String, List<_IndexedOccupancyRecord>>{};
+  final byNapCompact = <String, List<_IndexedOccupancyRecord>>{};
+  final byNapNum = <int, List<_IndexedOccupancyRecord>>{};
+  var seq = 0;
+
+  void indexRecord({
+    required OccupiedPortInfo info,
+    int? napId,
+    String? napName,
+    int? lcpId,
+    String? lcpName,
+  }) {
+    final record = _IndexedOccupancyRecord(
+      orderSequence: seq++,
+      info: info,
+      lcpId: lcpId,
+      lcpName: lcpName,
+    );
+
+    if (napId != null && napId > 0) {
+      byLocationId.putIfAbsent(napId, () => []).add(record);
+      byNapNum.putIfAbsent(napId, () => []).add(record);
+    }
+
+    final cleanNap = napName?.trim() ?? '';
+    if (cleanNap.isNotEmpty && cleanNap != '0') {
+      final compactTarget = _compact(cleanNap);
+      if (compactTarget.isNotEmpty) {
+        byLcpNapCompact.putIfAbsent(compactTarget, () => []).add(record);
+        byNapCompact.putIfAbsent(compactTarget, () => []).add(record);
+      }
+      final parsedNapNum = _extractNumber(cleanNap, 'nap');
+      if (parsedNapNum != null && parsedNapNum != napId) {
+        byNapNum.putIfAbsent(parsedNapNum, () => []).add(record);
+      }
+    }
+  }
+
+  for (final job in jobs) {
+    if (job.isRescheduled && !job.hasCompletedReport) continue;
+    final lowerStatus = job.status.trim().toLowerCase();
+    if (lowerStatus.contains('cancel')) continue;
+
+    final portNum = parsePortNumber(job.portId);
+    if (portNum == null) continue;
+
+    indexRecord(
+      info: OccupiedPortInfo(
+        portNumber: portNum,
+        portLabel: job.portId!.trim(),
+        subscriberName: job.customerName,
+        reference: job.displayTicketNumber,
+        status: job.status,
+      ),
+      napId: job.napId,
+      napName: job.nap,
+      lcpId: job.lcpId,
+    );
+  }
+
+  for (final order in serviceOrders) {
+    if (order.isHistory) continue;
+    final effNap =
+        (order.newNAP?.trim().isNotEmpty == true) ? order.newNAP : order.nap;
+    final effLcp =
+        (order.newLCP?.trim().isNotEmpty == true) ? order.newLCP : order.lcp;
+    final effPort =
+        (order.newPORT?.trim().isNotEmpty == true) ? order.newPORT : order.port;
+
+    final portNum = parsePortNumber(effPort);
+    if (portNum == null) continue;
+
+    indexRecord(
+      info: OccupiedPortInfo(
+        portNumber: portNum,
+        portLabel: effPort!.trim(),
+        subscriberName: order.fullName,
+        reference: 'SO-${order.id.toString().padLeft(4, '0')}',
+        status: order.supportStatus,
+        isServiceOrder: true,
+      ),
+      napName: effNap,
+      lcpName: effLcp,
+    );
+  }
+
+  final normalizedLookup = <String, Set<int>>{};
+  if (usedPortsLookup != null) {
+    for (final entry in usedPortsLookup.entries) {
+      final rawKey = entry.key.trim();
+      if (rawKey.isEmpty || entry.value.isEmpty) continue;
+      if (rawKey.contains('|')) {
+        final parts = rawKey.split('|');
+        final key =
+            '${_compact(parts.first)}|${_compact(parts.sublist(1).join('|'))}';
+        normalizedLookup.putIfAbsent(key, () => <int>{}).addAll(entry.value);
+      } else {
+        normalizedLookup
+            .putIfAbsent(_compact(rawKey), () => <int>{})
+            .addAll(entry.value);
+      }
+    }
+  }
+
+  return NapOccupiedPortsIndex._(
+    byLocationId: byLocationId,
+    byLcpNapCompact: byLcpNapCompact,
+    byNapCompact: byNapCompact,
+    byNapNum: byNapNum,
+    usedPortsLookup: normalizedLookup,
+  );
+}
+
+/// Resolves occupied ports for [location] using a precomputed [occupiedIndex]
+/// when supplied, or scanning [jobs] and [serviceOrders] otherwise.
+Map<int, OccupiedPortInfo> resolveOccupiedPorts({
+  required LcpNapDto location,
+  List<JobOrderDto> jobs = const [],
+  List<ServiceOrderDto> serviceOrders = const [],
+  NapOccupiedPortsIndex? occupiedIndex,
+}) {
+  if (occupiedIndex != null) {
+    return occupiedIndex.occupiedFor(location);
+  }
+  return computeNapPortOccupancy(
+    location: location,
+    jobs: jobs,
+    serviceOrders: serviceOrders,
+  );
+}
+
 /// Computes occupied port entries (1..[location.portTotal]) by cross-referencing
-/// cached [jobs] and [serviceOrders].
+/// cached [jobs] and [serviceOrders], or via a precomputed [occupiedIndex].
 Map<int, OccupiedPortInfo> computeNapPortOccupancy({
   required LcpNapDto location,
   List<JobOrderDto> jobs = const [],
   List<ServiceOrderDto> serviceOrders = const [],
+  NapOccupiedPortsIndex? occupiedIndex,
 }) {
+  if (occupiedIndex != null) {
+    return occupiedIndex.occupiedFor(location);
+  }
   final occupied = <int, OccupiedPortInfo>{};
   final total = location.portTotal;
   if (total <= 0) return occupied;
@@ -241,11 +503,13 @@ int countFreePorts(
   LcpNapDto location, {
   List<JobOrderDto> jobs = const [],
   List<ServiceOrderDto> serviceOrders = const [],
+  NapOccupiedPortsIndex? occupiedIndex,
 }) {
-  final used = computeNapPortOccupancy(
+  final used = resolveOccupiedPorts(
     location: location,
     jobs: jobs,
     serviceOrders: serviceOrders,
+    occupiedIndex: occupiedIndex,
   ).length;
   return (location.portTotal - used).clamp(0, location.portTotal);
 }
